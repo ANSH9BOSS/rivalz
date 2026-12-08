@@ -1,0 +1,116 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    background-color: var(--rivalz-obsidian);
+    color: var(--rivalz-ivory);
+    font-family: var(--font-sans);
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
+    font-family: var(--font-sans);
+    letter-spacing: 0.008em;
+    overflow-x: clip;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-sans-body {
+  font-family: var(--font-sans);
+}
+
+.font-mono-tech {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle procedural SVG grain overlay */
+.rivalz-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
+}
+
+/* Subtle halftone grid */
+.rivalz-halftone {
+  background-image: radial-gradient(rgba(245, 245, 245, 0.07) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Focus ring consistency */
+.rivalz-focus:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 3px;
+}
+
+/* Hide native cursor only when custom cursor is actively attached, preserving text selection cursor */
+html.rivalz-custom-cursor,
+html.rivalz-custom-cursor * {
+  cursor: none !important;
+}
+
+html.rivalz-custom-cursor p,
+html.rivalz-custom-cursor h1,
+html.rivalz-custom-cursor h2,
+html.rivalz-custom-cursor h3,
+html.rivalz-custom-cursor h4,
+html.rivalz-custom-cursor h5,
+html.rivalz-custom-cursor h6,
+html.rivalz-custom-cursor code,
+html.rivalz-custom-cursor pre,
+html.rivalz-custom-cursor input,
+html.rivalz-custom-cursor textarea,
+html.rivalz-custom-cursor [contenteditable="true"] {
+  cursor: text !important;
+}
+
+html.rivalz-custom-cursor a,
+html.rivalz-custom-cursor a *,
+html.rivalz-custom-cursor button,
+html.rivalz-custom-cursor button *,
+html.rivalz-custom-cursor [role="button"],
+html.rivalz-custom-cursor [role="button"] *,
+html.rivalz-custom-cursor [data-cursor] {
+  cursor: none !important;
+}
+
+@keyframes rivalz-light-sweep {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateX(210%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.rivalz-sweep-sheen {
+  animation: rivalz-light-sweep 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}

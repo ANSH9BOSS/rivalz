@@ -1,0 +1,71 @@
+:root {
+  /* Restrained Rivalz SMP Palette */
+  --rivalz-bg: #08080b;
+  --rivalz-obsidian: #111116;
+  --rivalz-surface: #111116;
+  --rivalz-text: #f5f4f7;
+  --rivalz-secondary: #a3a0aa;
+  --rivalz-muted: #76737d;
+  --rivalz-purple: #8b32e8;
+  --rivalz-violet: #39106b;
+
+  /* Active Theme Tokens */
+  --theme-bg: #08080b;
+  --theme-surface: #111116;
+  --theme-elevated: #17171e;
+  --theme-text: #f5f4f7;
+  --theme-text-muted: #a3a0aa;
+  --theme-accent: #8b32e8;
+  --theme-accent-deep: #39106b;
+  --theme-accent-soft: #c9a7f5;
+  --theme-border: rgba(245, 244, 247, 0.09);
+  --theme-border-strong: rgba(245, 244, 247, 0.18);
+
+  /* Typography Families */
+  --font-display: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Fluid Type Scale */
+  --text-hero: clamp(3rem, 6vw, 5.25rem);
+  --text-display: clamp(2.25rem, 4.5vw, 4rem);
+  --text-title: clamp(1.375rem, 2.2vw, 2rem);
+  --text-body: clamp(0.9375rem, 1vw, 1.0625rem);
+
+  /* Motion Timing */
+  --ease-luxury: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-competitive: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-experimental: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+[data-concept='corrupted'] {
+  --theme-accent: #8b32e8;
+  --theme-accent-deep: #39106b;
+  --theme-accent-soft: #c9a7f5;
+  --theme-border: rgba(139, 50, 232, 0.22);
+}
+
+[data-concept='ranked'] {
+  --theme-accent: #c7ab6c;
+  --theme-accent-deep: #5e4f2d;
+  --theme-accent-soft: #e6dcc0;
+  --theme-border: rgba(245, 244, 247, 0.14);
+}
+
+[data-concept='weapons'] {
+  --theme-accent: #cc443b;
+  --theme-accent-deep: #631b17;
+  --theme-accent-soft: #e8948e;
+  --theme-border: rgba(204, 68, 59, 0.22);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

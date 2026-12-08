@@ -1,0 +1,94 @@
+import React from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { CONCEPT_LIST, CONCEPT_THEMES } from '../design-system/themes/concepts';
+import { EditorialReveal } from '../components/typography/EditorialText';
+import { Button } from '../components/ui/Button';
+import type { ConceptId } from '../types/brand';
+
+export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
+  conceptId,
+}) => {
+  const theme = CONCEPT_THEMES[conceptId];
+
+  return (
+    <div
+      data-concept={conceptId}
+      className="mx-auto max-w-[1360px] px-5 pt-28 pb-24 md:px-10 md:pt-36 md:pb-32"
+    >
+      <div className="mb-14 flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-white/[0.08]">
+        <Button variant="textLink" to="/concepts">
+          <ArrowLeft size={14} />
+          <span>All Concepts</span>
+        </Button>
+
+        <div className="flex items-center gap-6">
+          {CONCEPT_LIST.map((item) => (
+            <Button
+              key={item.id}
+              variant="textLink"
+              to={`/concepts/${item.id}`}
+              className={
+                item.id === conceptId ? 'text-[#F5F4F7]' : 'text-[#76737D]'
+              }
+            >
+              {item.id}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
+        <div className="lg:col-span-7 space-y-6">
+          <p
+            className="text-sm font-medium"
+            style={{ color: theme.palette.highlight }}
+          >
+            Concept {theme.code}
+          </p>
+          <EditorialReveal personality={theme.motionPersonality}>
+            <h1 className="font-display text-[clamp(2.75rem,6vw,5rem)] font-bold tracking-[-0.015em] leading-[0.92] text-[#F5F4F7]">
+              {theme.name}
+            </h1>
+          </EditorialReveal>
+          <p className="max-w-[50ch] text-base md:text-lg leading-relaxed text-[#A3A0AA]">
+            {theme.visualDirection}
+          </p>
+        </div>
+
+        <div className="lg:col-span-5 space-y-10 lg:pt-8">
+          <div className="border-t border-white/[0.08] pt-6 space-y-6 text-sm">
+            <div>
+              <p className="text-xs text-[#76737D]">Primary Material</p>
+              <p className="mt-1.5 text-[#F5F4F7]">
+                {theme.materialProfile.primaryFinish}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-[#76737D]">Lighting Mood</p>
+              <p className="mt-1.5 text-[#F5F4F7]">
+                {theme.materialProfile.lightingMood}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-[#76737D]">Palette</p>
+              <div className="mt-3 flex items-center gap-2">
+                {Object.values(theme.palette).map((hex) => (
+                  <span
+                    key={hex}
+                    className="h-2 flex-1"
+                    style={{ backgroundColor: hex }}
+                    title={hex}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <p className="border-t border-white/[0.08] pt-6 text-xs text-[#76737D] leading-relaxed">
+            {theme.statusNote}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,154 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { QUALITY_STORAGE_KEY } from '../../config/audio';
+import type { QualityLevel } from '../../types/brand';
+import {
+  detectHardwareCapabilities,
+  getQualityProfile,
+  selectAutomaticQuality,
+  type HardwareCapabilities,
+  type QualityProfile,
+} from './PerformanceEngine';
+
+interface PerformanceContextValue {
+  capabilities: HardwareCapabilities;
+  qualityLevel: QualityLevel;
+  manualOverride: QualityLevel | 'auto';
+  profile: QualityProfile;
+  measuredFps: number | null;
+  isPageVisible: boolean;
+  setManualOverride: (override: QualityLevel | 'auto') => void;
+}
+
+const PerformanceContext = createContext<PerformanceContextValue | null>(null);
+
+const VALID_OVERRIDES = new Set<QualityLevel | 'auto'>([
+  'auto',
+  'ultra',
+  'high',
+  'balanced',
+  'low',
+  'minimal',
+  'static',
+]);
+
+export const PerformanceProvider: React.FC<{ children: React.ReactNode }> = ({
+  children,
+}) => {
+  const [capabilities, setCapabilities] = useState<HardwareCapabilities>(() =>
+    detectHardwareCapabilities(),
+  );
+  const [manualOverride, setManualOverrideState] = useState<QualityLevel | 'auto'>(() => {
+    try {
+      const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY);
+      if (saved && VALID_OVERRIDES.has(saved as QualityLevel | 'auto')) {
+        return saved as QualityLevel | 'auto';
+      }
+    } catch {
+      // ignore storage failures
+    }
+    return 'auto';
+  });
+  const [measuredFps, setMeasuredFps] = useState<number | null>(null);
+  const [isPageVisible, setIsPageVisible] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.visibilityState === 'visible' : true,
+  );
+
+  useEffect(() => {
+    const onResize = () => {
+      setCapabilities(detectHardwareCapabilities());
+    };
+    const onVisibility = () => {
+      setIsPageVisible(document.visibilityState === 'visible');
+    };
+    const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onReducedChange = () => {
+      setCapabilities(detectHardwareCapabilities());
+    };
+
+    window.addEventListener('resize', onResize, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    reducedQuery.addEventListener('change', onReducedChange);
+
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibility);
+      reducedQuery.removeEventListener('change', onReducedChange);
+    };
+  }, []);
+
+  // Measure initial frame pacing for 1.5s when visible and non-software WebGL
+  useEffect(() => {
+    if (!isPageVisible || capabilities.reducedMotion || capabilities.isSoftwareGl) {
+      return;
+    }
+
+    let rafId = 0;
+    let frameCount = 0;
+    const startTime = performance.now();
+
+    const sample = (now: number) => {
+      frameCount += 1;
+      const elapsed = now - startTime;
+      if (elapsed >= 1400) {
+        const fps = Math.round((frameCount * 1000) / elapsed);
+        setMeasuredFps(fps);
+        return;
+      }
+      rafId = requestAnimationFrame(sample);
+    };
+
+    rafId = requestAnimationFrame(sample);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPageVisible, capabilities.reducedMotion, capabilities.isSoftwareGl]);
+
+  const setManualOverride = (next: QualityLevel | 'auto') => {
+    setManualOverrideState(next);
+    try {
+      window.localStorage.setItem(QUALITY_STORAGE_KEY, next);
+    } catch {
+      // ignore storage failures
+    }
+  };
+
+  const qualityLevel: QualityLevel = useMemo(() => {
+    if (manualOverride !== 'auto') {
+      if (!capabilities.webglSupported && manualOverride !== 'static') {
+        return 'static';
+      }
+      return manualOverride;
+    }
+    return selectAutomaticQuality(capabilities, measuredFps);
+  }, [manualOverride, capabilities, measuredFps]);
+
+  const profile = useMemo(
+    () => getQualityProfile(qualityLevel, capabilities),
+    [qualityLevel, capabilities],
+  );
+
+  const value = useMemo<PerformanceContextValue>(
+    () => ({
+      capabilities,
+      qualityLevel,
+      manualOverride,
+      profile,
+      measuredFps,
+      isPageVisible,
+      setManualOverride,
+    }),
+    [capabilities, qualityLevel, manualOverride, profile, measuredFps, isPageVisible],
+  );
+
+  return (
+    <PerformanceContext.Provider value={value}>
+      {children}
+    </PerformanceContext.Provider>
+  );
+};
+
+export function usePerformance(): PerformanceContextValue {
+  const ctx = useContext(PerformanceContext);
+  if (!ctx) {
+    throw new Error('usePerformance must be used inside PerformanceProvider');
+  }
+  return ctx;
+}
