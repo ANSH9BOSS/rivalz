@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Copy } from 'lucide-react';
 import { BRAND_CONFIG } from '../config/brand';
 import { useCopyServerIp } from '../hooks/useCopyServerIp';
+import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
 import { rivalzService } from '../services/rivalzService';
 import type { ServiceConnectionStatus } from '../types/services';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
@@ -15,6 +16,7 @@ interface PlaceholderRoutePageProps {
   summary: string;
   integrationTarget: 'minecraft' | 'discord' | 'static-pending';
   showDiscordAction?: boolean;
+  minecraftAssetId?: string;
 }
 
 export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
@@ -23,6 +25,7 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
   summary,
   integrationTarget,
   showDiscordAction = false,
+  minecraftAssetId,
 }) => {
   const { serverAddress, copied, copyIp } = useCopyServerIp();
   const [status, setStatus] = useState<ServiceConnectionStatus>('loading');
@@ -74,7 +77,20 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
       </div>
 
       <div className="max-w-4xl space-y-5 pb-14 border-b border-white/[0.08]">
-        <p className="text-sm font-medium text-[#8429E8]">{eyebrow}</p>
+        <div className="flex items-center gap-3">
+          {minecraftAssetId && (
+            <div className="flex h-9 w-9 items-center justify-center border border-white/[0.12] bg-[#0B0A10]">
+              <img
+                src={minecraftAssetEngine.getSpriteUrl(minecraftAssetId)}
+                alt={title}
+                width={16}
+                height={16}
+                className="pixel-art h-5 w-5 select-none"
+              />
+            </div>
+          )}
+          <p className="text-sm font-medium text-[#8429E8]">{eyebrow}</p>
+        </div>
         <EditorialReveal personality="luxury">
           <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
             {title}

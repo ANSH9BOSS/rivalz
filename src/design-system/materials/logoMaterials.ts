@@ -24,9 +24,8 @@ function seededRand(seed: number): () => number {
 }
 
 /**
- * Ultra-HD (4096x2048 on Ultra) RIVALZ front surface (sRGB).
- * Reproduces the authentic official logo's vibrant electric purple & magenta depth
- * with sharp crystalline facet specular bands — never flat grey or pastel pink.
+ * Crisp high-resolution RIVALZ front surface (sRGB).
+ * Uses pure GPU-friendly vector gradients & polygon sheen (zero slow nested fillRect loops).
  */
 function createRivalzSurfaceTexture(
   width: number,
@@ -39,7 +38,6 @@ function createRivalzSurfaceTexture(
   const ctx = canvas.getContext('2d');
 
   if (ctx) {
-    // Rich saturated royal-violet -> electric-purple -> deep amethyst body
     const grad = ctx.createLinearGradient(0, 0, 0, height);
     grad.addColorStop(0.0, '#D46EFF');
     grad.addColorStop(0.16, '#AD3BFF');
@@ -49,7 +47,6 @@ function createRivalzSurfaceTexture(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle magenta radiance across lower-mid crystalline shoulder
     const magentaGlow = ctx.createLinearGradient(0, height * 0.45, 0, height * 0.92);
     magentaGlow.addColorStop(0.0, 'rgba(224, 64, 251, 0.0)');
     magentaGlow.addColorStop(0.45, 'rgba(218, 62, 248, 0.28)');
@@ -57,7 +54,6 @@ function createRivalzSurfaceTexture(
     ctx.fillStyle = magentaGlow;
     ctx.fillRect(0, height * 0.45, width, height * 0.47);
 
-    // Crisp angular crystalline specular sheen facets matching official Rivalz artwork
     const drawCrystalBeam = (
       xTop: number,
       wTop: number,
@@ -87,28 +83,11 @@ function createRivalzSurfaceTexture(
     drawCrystalBeam(0.54, 0.11, 0.16, 0.46);
     drawCrystalBeam(0.8, 0.08, 0.13, 0.42);
 
-    // Crisp top bevel rim illumination
     const topRim = ctx.createLinearGradient(0, 0, 0, height * 0.14);
     topRim.addColorStop(0.0, 'rgba(255, 250, 255, 0.44)');
     topRim.addColorStop(1.0, 'rgba(255, 250, 255, 0.0)');
     ctx.fillStyle = topRim;
     ctx.fillRect(0, 0, width, height * 0.14);
-
-    // Subtle crystalline micro-grain (no blurry pixel blocks)
-    const rand = seededRand(71043);
-    const step = Math.max(4, Math.floor(width / 384));
-    for (let y = 0; y < height; y += step * 2) {
-      for (let x = 0; x < width; x += step * 2) {
-        const n = rand();
-        if (n > 0.74) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.022)';
-          ctx.fillRect(x, y, step, step);
-        } else if (n < 0.22) {
-          ctx.fillStyle = 'rgba(24, 6, 48, 0.035)';
-          ctx.fillRect(x, y, step, step);
-        }
-      }
-    }
   }
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -123,10 +102,6 @@ function createRivalzSurfaceTexture(
   return texture;
 }
 
-/**
- * High-resolution SMP front surface (sRGB):
- * Crisp luminous alabaster white upper half transitioning cleanly into saturated violet below.
- */
 function createSmpSurfaceTexture(
   width: number,
   height: number,
@@ -147,7 +122,6 @@ function createSmpSurfaceTexture(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle crisp angular white crystal sheen across SMP
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(width * 0.22, 0);
@@ -175,9 +149,6 @@ function createSmpSurfaceTexture(
   return texture;
 }
 
-/**
- * Crisp mineral amethyst roughness & Sobel tangent-space normal maps (linear NoColorSpace).
- */
 function createMineralDetailMaps(
   size: number,
   anisotropy: number,
@@ -214,14 +185,16 @@ function createMineralDetailMaps(
   normCanvas.height = size;
   const nCtx = normCanvas.getContext('2d')!;
   const nImg = nCtx.createImageData(size, size);
-
-  const at = (x: number, y: number) =>
-    heights[((y % size) + size) % size * size + (((x % size) + size) % size)];
+  const mask = size - 1;
 
   for (let y = 0; y < size; y++) {
+    const ym = (y - 1) & mask;
+    const yp = (y + 1) & mask;
     for (let x = 0; x < size; x++) {
-      const dX = at(x + 1, y) - at(x - 1, y);
-      const dY = at(x, y + 1) - at(x, y - 1);
+      const xm = (x - 1) & mask;
+      const xp = (x + 1) & mask;
+      const dX = heights[y * size + xp] - heights[y * size + xm];
+      const dY = heights[yp * size + x] - heights[ym * size + x];
       let nx = -dX * 1.1;
       let ny = -dY * 1.1;
       let nz = 1.0;
@@ -267,17 +240,16 @@ export function createRivalzLogoMaterials(
   const isLightweight = quality === 'low' || quality === 'minimal';
 
   const aniso = Math.min(maxAnisotropy, isUltra ? 16 : isHigh ? 8 : 4);
-  const frontW = isUltra ? 4096 : isHigh ? 2048 : isLightweight ? 1024 : 2048;
+  const frontW = isUltra ? 2048 : isHigh ? 1024 : 512;
   const frontH = Math.floor(frontW / 2);
-  const smpW = isUltra ? 2048 : isHigh ? 1024 : 512;
+  const smpW = isUltra ? 1024 : 512;
   const smpH = Math.floor(smpW / 2);
-  const detailSize = isUltra ? 512 : 256;
+  const detailSize = isUltra ? 256 : 128;
 
   const rivalzTexture = createRivalzSurfaceTexture(frontW, frontH, aniso);
   const smpTexture = createSmpSurfaceTexture(smpW, smpH, aniso);
   const { roughnessMap, normalMap } = createMineralDetailMaps(detailSize, aniso);
 
-  // High-gloss anodized amethyst physical crystal finish with anisotropic bevel shimmer
   const rivalzFront = new THREE.MeshPhysicalMaterial({
     map: rivalzTexture,
     roughnessMap: isLightweight ? null : roughnessMap,
@@ -294,7 +266,6 @@ export function createRivalzLogoMaterials(
     envMapIntensity: 1.05,
   });
 
-  // Rich deep violet extruded sides (zero grey wash-out)
   const rivalzSide = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#2B075C'),
     roughnessMap: isLightweight ? null : roughnessMap,
@@ -307,7 +278,6 @@ export function createRivalzLogoMaterials(
     envMapIntensity: 0.92,
   });
 
-  // Crisp luminous chamfered bevel catchlights
   const rivalzBevel = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#CB7BFF'),
     roughness: 0.16,

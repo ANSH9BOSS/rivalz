@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowDown, Check, Copy } from 'lucide-react';
+import { ArrowDown, Check, Copy, Volume2, VolumeX } from 'lucide-react';
 import * as THREE from 'three';
 import { BRAND_CONFIG } from '../config/brand';
-import { CONCEPT_LIST } from '../design-system/themes/concepts';
 import { useAudio } from '../engine/audio/AudioContext';
 import { useIntro } from '../engine/intro/IntroContext';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { useCopyServerIp } from '../hooks/useCopyServerIp';
-import type { ConceptId } from '../types/brand';
-import { ThreeRealmsHeroScene } from '../scenes/hero/ThreeRealmsHeroScene';
+import { heroAmbientAudio } from '../scenes/hero/HeroAmbientAudio';
+import {
+  HERO_TIMELINE_CONFIG,
+  clamp01,
+  computeHeroTimelineState,
+  type HeroTimelineState,
+} from '../scenes/hero/heroTimelineConfig';
+import { RivalzHeroLogoScene } from '../scenes/hero/RivalzHeroLogoScene';
+import { ConceptLogoShowcase } from '../components/concepts/ConceptLogoShowcase';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
 import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
@@ -20,89 +25,55 @@ import { ArrowDiagonalIcon } from '../components/ui/Icons';
 
 gsap.registerPlugin(ScrollTrigger);
 
-const REALM_META: Record<
-  ConceptId,
-  { label: string; accent: string; path: string; positionClass: string }
-> = {
-  corrupted: {
-    label: 'Corrupted SMP',
-    accent: '#A855F7',
-    path: '/concepts/corrupted',
-    positionClass: 'left-6 md:left-12 bottom-[29%] md:bottom-[34%] text-left',
-  },
-  ranked: {
-    label: 'Ranked SMP',
-    accent: '#E2E8F8',
-    path: '/concepts/ranked',
-    positionClass: 'left-1/2 -translate-x-1/2 top-[84px] md:top-[92px] text-center',
-  },
-  weapons: {
-    label: 'Weapons SMP',
-    accent: '#FF7830',
-    path: '/concepts/weapons',
-    positionClass: 'right-6 md:right-12 bottom-[29%] md:bottom-[34%] text-right',
-  },
-};
-
 export const HomePage: React.FC<{
   onHeroReady?: () => void;
 }> = ({ onHeroReady }) => {
   const { capabilities } = usePerformance();
   const { introPhase, setHeroReady } = useIntro();
   const { playSfx } = useAudio();
-  const {
-    navigateWithTransition,
-    registerRealmFlightDriver,
-    registerHeroUiRetract,
-  } = useRouteTransition();
+  const { registerHeroUiRetract } = useRouteTransition();
   const { serverAddress, copied, copyIp } = useCopyServerIp();
 
-  const heroSectionRef = useRef<HTMLElement>(null);
-  const heroCopyRef = useRef<HTMLDivElement>(null);
+  const heroTrackRef = useRef<HTMLElement>(null);
   const overviewRef = useRef<HTMLElement>(null);
   const heroScrollProgressRef = useRef<number>(0);
   const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const hoveredRealmRef = useRef<ConceptId | null>(null);
-  const flightRealmRef = useRef<ConceptId | null>(null);
 
-  const [hoveredRealm, setHoveredRealm] = useState<ConceptId | null>(null);
+  // Direct DOM refs for 60fps compositor updates (zero per-frame React re-renders)
+  const progressRailFillRef = useRef<HTMLDivElement>(null);
+  const chapterNavRef = useRef<HTMLDivElement>(null);
+  const firstPanelRef = useRef<HTMLDivElement>(null);
+  const secondPanelRef = useRef<HTMLDivElement>(null);
+  const ctaGroupRef = useRef<HTMLDivElement>(null);
+
   const [heroUiRetracting, setHeroUiRetracting] = useState(false);
   const [discordDialogOpen, setDiscordDialogOpen] = useState(false);
+  const [activeChapter, setActiveChapter] = useState(0);
+  const [captionPhase, setCaptionPhase] = useState<'opening' | 'pillars'>('opening');
+  const [panelInteractive, setPanelInteractive] = useState(false);
+  const [heroAudioEnabled, setHeroAudioEnabled] = useState(false);
+
+  const lastChapterRef = useRef(0);
+  const lastCaptionRef = useRef<'opening' | 'pillars'>('opening');
+  const lastInteractiveRef = useRef(false);
 
   const handleSceneReady = useCallback(() => {
     setHeroReady(true);
     onHeroReady?.();
   }, [setHeroReady, onHeroReady]);
 
-  // Register 3D realm camera flight + hero UI retraction drivers with TransitionContext
   useEffect(() => {
-    registerRealmFlightDriver({
-      startFlight: (realm) => {
-        flightRealmRef.current = realm;
-      },
-      clearFlight: () => {
-        flightRealmRef.current = null;
-      },
-    });
     registerHeroUiRetract((retracting) => {
       setHeroUiRetracting(retracting);
     });
 
     return () => {
-      registerRealmFlightDriver(null);
       registerHeroUiRetract(null);
-      flightRealmRef.current = null;
+      heroAmbientAudio.disable();
     };
-  }, [registerRealmFlightDriver, registerHeroUiRetract]);
+  }, [registerHeroUiRetract]);
 
-  const setActiveHoverRealm = useCallback((next: ConceptId | null) => {
-    if (hoveredRealmRef.current !== next) {
-      hoveredRealmRef.current = next;
-      setHoveredRealm(next);
-    }
-  }, []);
-
-  // Normalized pointer tracking for camera & layered parallax across desktop hero
+  // Pointer-responsive subtle WebGL light & camera parallax
   useEffect(() => {
     if (capabilities.isTouchDevice) return;
     const onMove = (e: PointerEvent) => {
@@ -114,7 +85,6 @@ export const HomePage: React.FC<{
     const onLeave = () => {
       pointerRef.current.x = 0;
       pointerRef.current.y = 0;
-      setActiveHoverRealm(null);
     };
     window.addEventListener('pointermove', onMove, { passive: true });
     document.addEventListener('pointerleave', onLeave);
@@ -122,29 +92,93 @@ export const HomePage: React.FC<{
       window.removeEventListener('pointermove', onMove);
       document.removeEventListener('pointerleave', onLeave);
     };
-  }, [capabilities.isTouchDevice, setActiveHoverRealm]);
+  }, [capabilities.isTouchDevice]);
 
-  // Scroll-driven camera depth choreography without hijacking page scroll
+  // Native smooth scroll progress calculation across multi-phase Hero Track (Lenis & native scroll friendly)
   useEffect(() => {
-    if (!heroSectionRef.current) return;
-    const trigger = ScrollTrigger.create({
-      trigger: heroSectionRef.current,
-      start: 'top top',
-      end: 'bottom top',
-      scrub: true,
-      onUpdate: (self) => {
-        heroScrollProgressRef.current = self.progress;
-        if (heroCopyRef.current && !capabilities.reducedMotion) {
-          const p = self.progress;
-          heroCopyRef.current.style.opacity = String(Math.max(0, 1 - p * 1.65));
-          heroCopyRef.current.style.transform = `translate3d(0, ${(p * -22).toFixed(1)}px, 0)`;
-        }
-      },
-    });
-    return () => {
-      trigger.kill();
+    const updateScrollProgress = () => {
+      const el = heroTrackRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+      const raw = clamp01(-rect.top / scrollable);
+      heroScrollProgressRef.current = raw;
     };
-  }, [capabilities.reducedMotion]);
+
+    updateScrollProgress();
+    window.addEventListener('scroll', updateScrollProgress, { passive: true });
+    window.addEventListener('resize', updateScrollProgress, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', updateScrollProgress);
+      window.removeEventListener('resize', updateScrollProgress);
+    };
+  }, []);
+
+  // Direct DOM synchronization driven from damped WebGL animation frame
+  const handleTimelineFrame = useCallback((st: HeroTimelineState) => {
+    if (progressRailFillRef.current) {
+      progressRailFillRef.current.style.transform = `scaleY(${Math.max(0.03, st.progress).toFixed(4)})`;
+    }
+
+    if (chapterNavRef.current) {
+      const navAlpha = clamp01(1 - (st.firstPanelOpacity * 1.15 + st.secondPanelOpacity * 1.15));
+      chapterNavRef.current.style.opacity = navAlpha.toFixed(3);
+      chapterNavRef.current.style.pointerEvents = navAlpha > 0.25 ? 'auto' : 'none';
+    }
+
+    if (firstPanelRef.current) {
+      const enter = st.firstPanelProgress;
+      const exit = st.firstPanelExitProgress;
+      const opacity = st.firstPanelOpacity;
+      const yShift = (1 - enter) * 26 - exit * 22;
+      firstPanelRef.current.style.opacity = opacity.toFixed(3);
+      firstPanelRef.current.style.transform = `translate3d(0, ${yShift.toFixed(1)}px, 0)`;
+      firstPanelRef.current.style.visibility = opacity > 0.01 ? 'visible' : 'hidden';
+    }
+
+    if (secondPanelRef.current) {
+      const enter = st.secondPanelProgress;
+      const opacity = st.secondPanelOpacity;
+      const yShift = (1 - enter) * 28;
+      secondPanelRef.current.style.opacity = opacity.toFixed(3);
+      secondPanelRef.current.style.transform = `translate3d(0, ${yShift.toFixed(1)}px, 0)`;
+      secondPanelRef.current.style.visibility = opacity > 0.01 ? 'visible' : 'hidden';
+    }
+
+    if (ctaGroupRef.current) {
+      const ctaAlpha = st.ctaOpacity;
+      const ctaY = (1 - st.ctaProgress) * 16;
+      ctaGroupRef.current.style.opacity = ctaAlpha.toFixed(3);
+      ctaGroupRef.current.style.transform = `translate3d(0, ${ctaY.toFixed(1)}px, 0)`;
+    }
+
+    heroAmbientAudio.updateScroll(st.progress);
+
+    if (lastChapterRef.current !== st.activeChapterIndex) {
+      lastChapterRef.current = st.activeChapterIndex;
+      setActiveChapter(st.activeChapterIndex);
+      if (st.progress < 0.65) {
+        heroAmbientAudio.triggerChapterCue(st.activeChapterIndex);
+      }
+    }
+
+    if (lastCaptionRef.current !== st.captionPhase) {
+      lastCaptionRef.current = st.captionPhase;
+      setCaptionPhase(st.captionPhase);
+    }
+
+    const canInteractCta = st.ctaOpacity > 0.45;
+    if (lastInteractiveRef.current !== canInteractCta) {
+      lastInteractiveRef.current = canInteractCta;
+      setPanelInteractive(canInteractCta);
+    }
+  }, []);
+
+  // Sync initial frame once cleanly for static / reducedMotion environments
+  useEffect(() => {
+    handleTimelineFrame(computeHeroTimelineState(heroScrollProgressRef.current));
+  }, [handleTimelineFrame]);
 
   useEffect(() => {
     if (capabilities.reducedMotion || !overviewRef.current) return;
@@ -173,33 +207,35 @@ export const HomePage: React.FC<{
     });
   };
 
-  const navigateToRealm = (realm: ConceptId) => {
+  const scrollToChapter = (targetProgress: number) => {
     playSfx('click');
-    navigateWithTransition(REALM_META[realm].path, { realmCameraHint: realm });
+    const el = heroTrackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const docTop = window.scrollY + rect.top;
+    const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+    const targetY = docTop + clamp01(targetProgress) * scrollable;
+    window.scrollTo({
+      top: targetY,
+      behavior: capabilities.reducedMotion ? 'auto' : 'smooth',
+    });
   };
 
-  const handleConceptClick = (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    path: string,
-    realm: ConceptId,
-  ) => {
-    if (
-      e.metaKey ||
-      e.ctrlKey ||
-      e.shiftKey ||
-      e.altKey ||
-      e.button !== 0
-    ) {
-      return;
-    }
-    e.preventDefault();
-    navigateWithTransition(path, { realmCameraHint: realm });
+  const toggleHeroAudio = () => {
+    const next = !heroAudioEnabled;
+    setHeroAudioEnabled(next);
+    heroAmbientAudio.setEnabled(next);
   };
 
-  const headlineVisible = introPhase !== 'active' && !heroUiRetracting;
-  const actionsVisible = introPhase === 'done' && !heroUiRetracting;
+  const overlayReady = introPhase !== 'active' && !heroUiRetracting;
+  const captionText =
+    captionPhase === 'pillars'
+      ? 'THREE CONCEPTS. ONE WORLD OF RIVALRY.'
+      : 'BUILT FOR RIVALS.';
 
-  const activeRealmSpec = hoveredRealm ? REALM_META[hoveredRealm] : null;
+  const trackHeightClass = capabilities.reducedMotion
+    ? 'h-[135vh]'
+    : 'h-[260vh] md:h-[320vh] lg:h-[400vh]';
 
   return (
     <>
@@ -208,206 +244,248 @@ export const HomePage: React.FC<{
         onClose={() => setDiscordDialogOpen(false)}
       />
 
-      {/* 1. RIVALZ SMP THREE REALMS 3D HERO */}
+      {/* 1. HERO ENGINE V4 — SCROLL-DRIVEN WEBGL CINEMATIC EXPERIENCE */}
       <section
-        ref={heroSectionRef}
-        aria-label="Rivalz SMP Three Realms hero"
-        className="relative h-[100dvh] min-h-[680px] w-full overflow-hidden bg-[#08070B] flex flex-col justify-end"
+        ref={heroTrackRef}
+        aria-label="Rivalz SMP cinematic hero experience"
+        className={`relative w-full bg-[#050507] ${trackHeightClass}`}
       >
-        {/* Fullscreen Interactive Three Realms 3D Stage + Centered Box3 Rivalz Logo */}
-        <div className="absolute inset-0 z-0">
-          <ThreeRealmsHeroScene
-            pointerRef={pointerRef}
-            hoveredRealmRef={hoveredRealmRef}
-            flightRealmRef={flightRealmRef}
-            externalScrollProgressRef={heroScrollProgressRef}
-            onSceneReady={handleSceneReady}
-          />
+        {/* Screen-reader semantic statement stream */}
+        <div className="sr-only">
+          <h1>RivalzSmp — Built for Rivals. No Limits. Your Legacy.</h1>
+          <p>
+            Three Concepts. Endless Rivalries. Explore Corrupted SMP, Ranked SMP and
+            Weapons SMP on a semi-private Minecraft SMP built for rivals.
+          </p>
         </div>
 
-        {/* Lower cinematic readability gradient */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%] z-[5] bg-gradient-to-t from-[#08070B] via-[#08070B]/62 to-transparent"
-        />
+        {/* Persistent Sticky WebGL & Editorial Stage */}
+        <div className="sticky top-0 h-[100svh] min-h-[600px] w-full overflow-hidden bg-[#050507]">
+          {/* Subtle Atmospheric Film Grain */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1] rivalz-grain opacity-60"
+          />
 
-        {/* Desktop Interactive Realm Zones (preserve center 3D logo drag space) */}
-        {actionsVisible && (
-          <div className="pointer-events-none absolute inset-0 z-10 hidden md:block">
-            <button
-              type="button"
-              onMouseEnter={() => {
-                setActiveHoverRealm('corrupted');
-                playSfx('hover');
-              }}
-              onMouseLeave={() => setActiveHoverRealm(null)}
-              onFocus={() => setActiveHoverRealm('corrupted')}
-              onBlur={() => setActiveHoverRealm(null)}
-              onClick={() => navigateToRealm('corrupted')}
-              data-cursor="navigation"
-              aria-label="Enter Corrupted SMP realm"
-              className="pointer-events-auto absolute left-0 top-[72px] bottom-36 w-[26%] bg-transparent border-0 outline-none rivalz-focus"
-            />
-            <button
-              type="button"
-              onMouseEnter={() => {
-                setActiveHoverRealm('ranked');
-                playSfx('hover');
-              }}
-              onMouseLeave={() => setActiveHoverRealm(null)}
-              onFocus={() => setActiveHoverRealm('ranked')}
-              onBlur={() => setActiveHoverRealm(null)}
-              onClick={() => navigateToRealm('ranked')}
-              data-cursor="navigation"
-              aria-label="Enter Ranked SMP realm"
-              className="pointer-events-auto absolute left-[28%] right-[28%] top-[72px] h-[22%] bg-transparent border-0 outline-none rivalz-focus"
-            />
-            <button
-              type="button"
-              onMouseEnter={() => {
-                setActiveHoverRealm('weapons');
-                playSfx('hover');
-              }}
-              onMouseLeave={() => setActiveHoverRealm(null)}
-              onFocus={() => setActiveHoverRealm('weapons')}
-              onBlur={() => setActiveHoverRealm(null)}
-              onClick={() => navigateToRealm('weapons')}
-              data-cursor="navigation"
-              aria-label="Enter Weapons SMP realm"
-              className="pointer-events-auto absolute right-0 top-[72px] bottom-36 w-[26%] bg-transparent border-0 outline-none rivalz-focus"
+          {/* Single Unified WebGL Canvas: Void Backdrop + Particles + Curved Ribbons + Persistent 3D Logo */}
+          <div
+            className={`absolute inset-0 z-[2] transition-all duration-500 ${
+              heroUiRetracting ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
+            }`}
+          >
+            <RivalzHeroLogoScene
+              pointerRef={pointerRef}
+              externalScrollProgressRef={heroScrollProgressRef}
+              freezeTimeline={heroUiRetracting}
+              onTimelineFrame={handleTimelineFrame}
+              onSceneReady={handleSceneReady}
             />
           </div>
-        )}
 
-        {/* Single Contextual Subtle Realm Label (visible ONLY when a realm is actively hovered/focused) */}
-        {actionsVisible && activeRealmSpec && (
-          <div
-            aria-live="polite"
-            className={`pointer-events-none absolute z-20 transition-all duration-300 ${activeRealmSpec.positionClass}`}
+          {/* Left Minimal Chapter Index (01..05) */}
+          <nav
+            ref={chapterNavRef}
+            aria-label="Hero sequence chapters"
+            className={`hidden md:flex absolute left-6 lg:left-10 top-1/2 -translate-y-1/2 z-20 flex-col gap-3.5 transition-opacity duration-300 ${
+              overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
           >
-            <span className="inline-flex items-center gap-2 text-xs font-medium tracking-[0.16em] uppercase text-[#F4F2F7]">
-              <span
-                className="h-1.5 w-1.5"
-                style={{ backgroundColor: activeRealmSpec.accent }}
-                aria-hidden="true"
+            {HERO_TIMELINE_CONFIG.words.map((word) => {
+              const isActive = activeChapter === word.index;
+              return (
+                <button
+                  key={word.chapter}
+                  type="button"
+                  onClick={() => scrollToChapter(word.centerProgress)}
+                  aria-label={`Jump to chapter ${word.chapter}: ${word.text}`}
+                  aria-current={isActive ? 'step' : undefined}
+                  className="group flex items-center gap-2.5 text-left py-1 rivalz-focus"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`h-[1px] transition-all duration-300 ${
+                      isActive
+                        ? 'w-5 bg-[#932EFF]'
+                        : 'w-2.5 bg-white/25 group-hover:w-4 group-hover:bg-white/60'
+                    }`}
+                  />
+                  <span
+                    className={`font-mono-tech text-[11px] tracking-[0.16em] tabular-nums transition-colors duration-200 ${
+                      isActive
+                        ? 'text-[#F5F2F8]'
+                        : 'text-[#8E8899]/65 group-hover:text-[#F5F2F8]'
+                    }`}
+                  >
+                    {word.chapter}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Minimal Vertical Scroll Progress Rail */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute right-5 md:right-8 top-1/2 -translate-y-1/2 z-20 transition-opacity duration-500 ${
+              overlayReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <div className="h-24 md:h-32 w-[2px] bg-white/12 overflow-hidden">
+              <div
+                ref={progressRailFillRef}
+                className="h-full w-full bg-[#932EFF] origin-top will-change-transform"
+                style={{ transform: 'scaleY(0.03)' }}
               />
-              <span>{activeRealmSpec.label}</span>
-              <ArrowDiagonalIcon size={12} className="opacity-80" />
+            </div>
+          </div>
+
+          {/* PHASE THREE — Left Integrated Editorial Panel (0.72 .. 0.88) */}
+          <div
+            ref={firstPanelRef}
+            className="pointer-events-none absolute z-20 left-5 right-5 bottom-20 md:bottom-auto md:right-auto md:left-12 lg:left-20 md:top-1/2 md:-translate-y-1/2 max-w-[440px] will-change-transform"
+            style={{ opacity: 0, visibility: 'hidden' }}
+          >
+            <p className="text-xs font-medium tracking-[0.16em] uppercase text-[#932EFF] mb-3">
+              Three Realms
+            </p>
+            <h2
+              className="text-[clamp(1.85rem,3.6vw,3.15rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
+              style={{ fontFamily: "'Anton', var(--font-display)" }}
+            >
+              Three Concepts. Endless Rivalries.
+            </h2>
+            <p className="mt-4 max-w-[36ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
+              Explore Corrupted SMP, Ranked SMP and Weapons SMP.
+            </p>
+          </div>
+
+          {/* PHASE FOUR — Right Integrated Editorial Panel + Functional CTAs (0.88 .. 1.00) */}
+          <div
+            ref={secondPanelRef}
+            className="pointer-events-none absolute z-20 left-5 right-5 bottom-16 md:bottom-auto md:left-auto md:right-12 lg:right-20 md:top-1/2 md:-translate-y-1/2 max-w-[470px] will-change-transform"
+            style={{ opacity: 0, visibility: 'hidden' }}
+          >
+            <p className="text-xs font-medium tracking-[0.16em] uppercase text-[#932EFF] mb-3">
+              Semi-Private SMP
+            </p>
+            <h2
+              className="text-[clamp(1.95rem,3.8vw,3.35rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
+              style={{ fontFamily: "'Anton', var(--font-display)" }}
+            >
+              Your World. Your Rivalry.
+            </h2>
+            <p className="mt-4 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
+              A semi-private Minecraft SMP built for rivals.
+            </p>
+
+            {/* Functional Actions Reveal (0.95 .. 1.00) */}
+            <div
+              ref={ctaGroupRef}
+              className={`mt-7 flex flex-col items-start gap-4 will-change-transform ${
+                panelInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+              }`}
+              style={{ opacity: 0 }}
+            >
+              <div className="flex flex-wrap items-center gap-3.5">
+                {BRAND_CONFIG.discordInviteUrl ? (
+                  <Button
+                    variant="primary"
+                    href={BRAND_CONFIG.discordInviteUrl}
+                    external
+                    className="group"
+                  >
+                    <span>Join Discord</span>
+                    <ArrowDiagonalIcon
+                      size={13}
+                      className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    onClick={() => setDiscordDialogOpen(true)}
+                    className="group"
+                  >
+                    <span>Join Discord</span>
+                    <ArrowDiagonalIcon
+                      size={13}
+                      className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    />
+                  </Button>
+                )}
+
+                <Button variant="outlined" to="/concepts" className="group">
+                  <span>Explore Concepts</span>
+                </Button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void copyIp()}
+                data-cursor="copy"
+                aria-label={`Copy server address ${serverAddress}`}
+                className="group inline-flex items-center gap-2.5 py-1 text-xs font-mono-tech tracking-[0.06em] text-[#C4C0CE] hover:text-[#FFFFFF] transition-colors rivalz-focus"
+              >
+                <span>{serverAddress}</span>
+                {copied ? (
+                  <span className="inline-flex items-center gap-1 text-[#A855F7]">
+                    <Check size={13} />
+                    <span>Copied</span>
+                  </span>
+                ) : (
+                  <Copy
+                    size={13}
+                    className="text-[#8E8899] group-hover:text-[#F5F2F8] transition-colors"
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Centered Dynamic Editorial Caption */}
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center transition-opacity duration-500 ${
+              overlayReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <span className="font-mono-tech text-[11px] tracking-[0.22em] uppercase text-[#8E8899] whitespace-nowrap">
+              {captionText}
             </span>
           </div>
-        )}
 
-        {/* Centered Lower Interface Hierarchy: Tagline -> Primary Buttons -> Server IP */}
-        <div
-          ref={heroCopyRef}
-          className="pointer-events-none relative z-20 mx-auto w-full max-w-[920px] px-5 pb-6 md:px-10 md:pb-8 flex flex-col items-center text-center will-change-transform"
-        >
-          {/* Touch/mobile subtle realm quick jump links (single clean row, minimal ink) */}
-          {actionsVisible && (
-            <div className="pointer-events-auto mb-3.5 flex md:hidden items-center justify-center gap-5 text-[11px] font-medium tracking-[0.12em] uppercase text-[#A4A0AC]">
-              {(['corrupted', 'ranked', 'weapons'] as ConceptId[]).map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => navigateToRealm(id)}
-                  className="hover:text-[#F4F2F7] transition-colors py-1 rivalz-focus"
-                >
-                  {id}
-                </button>
-              ))}
-            </div>
-          )}
-
+          {/* Bottom Left Optional Hero Ambient Audio Toggle (Default OFF) */}
           <div
-            className={`transition-all duration-500 ${
-              headlineVisible
-                ? 'opacity-100 translate-y-0'
-                : 'opacity-0 translate-y-3'
-            }`}
-          >
-            <h1 className="font-display text-[clamp(1.75rem,3.4vw,2.85rem)] font-bold tracking-[-0.02em] leading-[1.06] text-[#FFFFFF]">
-              {BRAND_CONFIG.tagline}
-            </h1>
-          </div>
-
-          <div
-            onMouseEnter={() => setActiveHoverRealm(null)}
-            className={`mt-5 flex flex-wrap items-center justify-center gap-3.5 transition-all duration-500 ${
-              actionsVisible
-                ? 'pointer-events-auto opacity-100 translate-y-0'
-                : 'pointer-events-none opacity-0 translate-y-2'
-            }`}
-          >
-            {BRAND_CONFIG.discordInviteUrl ? (
-              <Button
-                variant="primary"
-                href={BRAND_CONFIG.discordInviteUrl}
-                external
-                className="group"
-              >
-                <span>Join Discord</span>
-                <ArrowDiagonalIcon
-                  size={13}
-                  className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                />
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                onClick={() => setDiscordDialogOpen(true)}
-                className="group"
-              >
-                <span>Join Discord</span>
-                <ArrowDiagonalIcon
-                  size={13}
-                  className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                />
-              </Button>
-            )}
-
-            <Button variant="outlined" to="/concepts" className="group">
-              <span>Explore Concepts</span>
-            </Button>
-          </div>
-
-          {/* Copyable Server Address + Minimal Scroll Hint */}
-          <div
-            onMouseEnter={() => setActiveHoverRealm(null)}
-            className={`mt-4 flex flex-col items-center gap-3 transition-all duration-500 delay-75 ${
-              actionsVisible
-                ? 'pointer-events-auto opacity-100'
-                : 'pointer-events-none opacity-0'
+            className={`absolute bottom-5 left-5 md:left-10 z-30 transition-opacity duration-500 ${
+              overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
             <button
               type="button"
-              onClick={() => void copyIp()}
-              data-cursor="copy"
-              aria-label={`Copy server address ${serverAddress}`}
-              className="group inline-flex items-center gap-2.5 py-1 px-2 text-xs font-mono-tech tracking-[0.06em] text-[#C4C0CE] hover:text-[#FFFFFF] transition-colors rivalz-focus"
+              onClick={toggleHeroAudio}
+              aria-pressed={heroAudioEnabled}
+              aria-label={heroAudioEnabled ? 'Mute ambient hero sound' : 'Enable ambient hero sound'}
+              className="inline-flex items-center gap-2 py-1.5 px-2.5 text-[11px] font-mono-tech tracking-[0.08em] uppercase text-[#8E8899] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
             >
-              <span>{serverAddress}</span>
-              {copied ? (
-                <span className="inline-flex items-center gap-1 text-[#A855F7]">
-                  <Check size={13} />
-                  <span>Copied</span>
-                </span>
-              ) : (
-                <Copy
-                  size={13}
-                  className="text-[#726E7C] group-hover:text-[#F4F2F7] transition-colors"
-                />
-              )}
+              {heroAudioEnabled ? <Volume2 size={13} className="text-[#932EFF]" /> : <VolumeX size={13} />}
+              <span>{heroAudioEnabled ? 'Audio On' : 'Audio Off'}</span>
             </button>
+          </div>
 
+          {/* Bottom Right Direct Continue / Skip Control */}
+          <div
+            className={`absolute bottom-5 right-5 md:right-8 z-30 transition-opacity duration-500 ${
+              overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+          >
             <button
               type="button"
               onClick={scrollToOverview}
               data-cursor="clickable"
-              aria-label="Scroll to server overview"
-              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#726E7C] hover:text-[#F4F2F7] transition-colors rivalz-focus"
+              aria-label="Skip scroll intro to overview"
+              className="inline-flex items-center gap-1.5 py-1.5 px-2.5 text-[11px] font-mono-tech tracking-[0.12em] uppercase text-[#8E8899] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
             >
-              <span>Scroll</span>
+              <span>Explore Concepts</span>
               <ArrowDown size={12} />
             </button>
           </div>
@@ -468,10 +546,10 @@ export const HomePage: React.FC<{
         </div>
       </section>
 
-      {/* 3. CONCEPT WORLDS */}
+      {/* 3. CONCEPT WORLDS — Interactive Concept Logo Presentations */}
       <section className="relative border-t border-white/[0.08] bg-[#08070B]">
         <div className="mx-auto max-w-[1360px] px-5 py-24 md:px-10 md:py-32">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-10 border-b border-white/[0.08]">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-10 border-b border-white/[0.08] mb-10">
             <div>
               <p className="text-sm font-medium text-[#8429E8] mb-2">
                 SMP Concepts
@@ -488,50 +566,7 @@ export const HomePage: React.FC<{
             </Button>
           </div>
 
-          <div className="divide-y divide-white/[0.08]">
-            {CONCEPT_LIST.map((concept) => (
-              <Link
-                key={concept.id}
-                to={`/concepts/${concept.id}`}
-                onClick={(e) =>
-                  handleConceptClick(e, `/concepts/${concept.id}`, concept.id)
-                }
-                onMouseEnter={() => playSfx('hover')}
-                data-cursor="navigation"
-                className="group grid grid-cols-1 md:grid-cols-12 gap-5 py-8 md:py-10 items-center transition-colors hover:bg-[#121017]/65 rivalz-focus"
-              >
-                <div className="md:col-span-2 flex items-center gap-4">
-                  <span className="font-mono-tech text-xs text-[#726E7C] tabular-nums">
-                    {concept.code}
-                  </span>
-                  <span
-                    className="h-2.5 w-2.5"
-                    style={{ backgroundColor: concept.palette.accent }}
-                    aria-hidden="true"
-                  />
-                </div>
-
-                <div className="md:col-span-5">
-                  <h3 className="font-display text-2xl md:text-3xl font-bold tracking-[-0.02em] text-[#F4F2F7] group-hover:text-[#A855F7] transition-colors">
-                    {concept.name}
-                  </h3>
-                </div>
-
-                <div className="md:col-span-4">
-                  <p className="text-sm text-[#A4A0AC] leading-relaxed">
-                    {concept.tagline}
-                  </p>
-                </div>
-
-                <div className="md:col-span-1 flex md:justify-end">
-                  <ArrowDiagonalIcon
-                    size={16}
-                    className="text-[#726E7C] group-hover:text-[#F4F2F7] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                  />
-                </div>
-              </Link>
-            ))}
-          </div>
+          <ConceptLogoShowcase />
         </div>
       </section>
     </>

@@ -15,7 +15,16 @@ export type SoundEffectKind =
   | 'intro-assemble'
   | 'intro-impact'
   | 'intro-reveal'
-  | 'intro-enter';
+  | 'intro-enter'
+  | 'weapon-dagger'
+  | 'weapon-blade'
+  | 'weapon-mace'
+  | 'weapon-metallic'
+  | 'watt-charge'
+  | 'watt-drain'
+  | 'watt-unlock'
+  | 'watt-critical'
+  | 'watt-reset';
 
 class RivalzSoundEngine {
   private ctx: AudioContext | null = null;
@@ -183,6 +192,59 @@ class RivalzSoundEngine {
       this.tone(ctx, 'sine', 110, 110, 0.75, vol, now);
       this.tone(ctx, 'triangle', 164.81, 164.81, 0.75, vol * 0.7, now + 0.03);
       this.tone(ctx, 'sine', 220, 220, 0.8, vol * 0.6, now + 0.06);
+      return;
+    }
+
+    if (kind === 'weapon-dagger') {
+      this.tone(ctx, 'sine', 640, 1280, 0.11, this.prefs.sfxVolume * 0.08, now);
+      this.tone(ctx, 'triangle', 420, 210, 0.14, this.prefs.sfxVolume * 0.06, now + 0.04);
+      return;
+    }
+
+    if (kind === 'weapon-blade') {
+      this.tone(ctx, 'sine', 165, 330, 0.34, this.prefs.transitionVolume * 0.09, now);
+      this.tone(ctx, 'triangle', 98, 65, 0.38, this.prefs.transitionVolume * 0.08, now + 0.05);
+      return;
+    }
+
+    if (kind === 'weapon-mace') {
+      this.tone(ctx, 'triangle', 110, 38, 0.42, this.prefs.transitionVolume * 0.14, now);
+      this.tone(ctx, 'sine', 220, 146.83, 0.22, this.prefs.sfxVolume * 0.06, now + 0.08);
+      return;
+    }
+
+    if (kind === 'weapon-metallic') {
+      this.tone(ctx, 'triangle', 440, 520, 0.06, this.prefs.sfxVolume * 0.045, now);
+      return;
+    }
+
+    if (kind === 'watt-charge') {
+      this.tone(ctx, 'sine', 220, 440, 0.18, this.prefs.sfxVolume * 0.085, now);
+      this.tone(ctx, 'triangle', 440, 660, 0.14, this.prefs.sfxVolume * 0.05, now + 0.06);
+      return;
+    }
+
+    if (kind === 'watt-drain') {
+      this.tone(ctx, 'triangle', 260, 96, 0.22, this.prefs.sfxVolume * 0.09, now);
+      return;
+    }
+
+    if (kind === 'watt-unlock') {
+      const vol = this.prefs.transitionVolume * 0.11;
+      this.tone(ctx, 'sine', 196, 392, 0.35, vol, now);
+      this.tone(ctx, 'triangle', 392, 587.33, 0.42, vol * 0.8, now + 0.08);
+      this.tone(ctx, 'sine', 783.99, 783.99, 0.45, vol * 0.55, now + 0.16);
+      return;
+    }
+
+    if (kind === 'watt-critical') {
+      this.tone(ctx, 'sawtooth', 98, 44, 0.38, this.prefs.sfxVolume * 0.08, now);
+      this.tone(ctx, 'triangle', 146, 73, 0.28, this.prefs.sfxVolume * 0.09, now + 0.04);
+      return;
+    }
+
+    if (kind === 'watt-reset') {
+      this.tone(ctx, 'sine', 330, 185, 0.2, this.prefs.sfxVolume * 0.065, now);
       return;
     }
 

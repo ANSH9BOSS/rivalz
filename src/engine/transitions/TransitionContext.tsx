@@ -87,17 +87,30 @@ function resolveRouteMeta(pathname: string): {
   return { kind: 'luxury', label: 'Rivalz SMP' };
 }
 
-function resolveRealmFromPath(pathname: string): ConceptId | null {
-  if (pathname === '/concepts/corrupted') return 'corrupted';
-  if (pathname === '/concepts/ranked') return 'ranked';
-  if (pathname === '/concepts/weapons') return 'weapons';
-  return null;
-}
-
 function normalizeTargetPath(to: string): string {
   const [rawPath] = to.split(/[?#]/);
   if (!rawPath) return '/';
   return rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+}
+
+/** Preloads lazy route bundles under shutter cover so destinations never flash unloaded fallbacks */
+function preloadRouteModule(targetPath: string): Promise<void> {
+  let promise: Promise<unknown> | null = null;
+  if (targetPath === '/concepts/corrupted') {
+    promise = import('../../pages/CorruptedExperiencePage');
+  } else if (targetPath === '/concepts') {
+    promise = import('../../pages/ConceptsPage');
+  } else if (targetPath === '/concepts/ranked' || targetPath === '/concepts/weapons') {
+    promise = import('../../pages/ConceptDetailPage');
+  } else if (targetPath === '/apply') {
+    promise = import('../../pages/ApplyPage');
+  } else if (targetPath.startsWith('/dashboard')) {
+    promise = import('../../pages/DashboardPage');
+  } else if (targetPath !== '/') {
+    promise = import('../../pages/PlaceholderRoutePage');
+  }
+  if (!promise) return Promise.resolve();
+  return promise.then(() => undefined).catch(() => undefined);
 }
 
 export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -274,13 +287,8 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       const isMobile = capabilities.isMobileViewport;
       const reducedMotion = capabilities.reducedMotion;
       const isLightweight = meta.kind === 'dashboard' || reducedMotion;
-      const flightRealm = opts?.realmCameraHint ?? resolveRealmFromPath(targetPath);
-      const shouldFlyFromHome =
-        fromPath === '/' &&
-        flightRealm !== null &&
-        !fromMenu &&
-        !isLightweight &&
-        Boolean(realmFlightRef.current);
+      const shouldRetractHomeHero =
+        fromPath === '/' && !fromMenu && !isLightweight;
 
       const transitionRecord: ActiveTransitionMeta = {
         id: runId,
@@ -311,6 +319,9 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
 
       setActiveTransition(transitionRecord);
 
+      // Start lazy route module preload immediately so Suspense settles before reveal
+      const preloadPromise = preloadRouteModule(targetPath);
+
       // If user redirected mid-transition while shutters are already covering the viewport,
       // jump straight to route swap & open cleanly
       const alreadyCovered =
@@ -324,10 +335,8 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
           playSfx('transition');
         }
 
-        // Start 3D camera realm fly-in (and Ranked silver gates opening) + hero UI retraction
-        if (shouldFlyFromHome && flightRealm) {
+        if (shouldRetractHomeHero) {
           heroUiRetractRef.current?.(true);
-          realmFlightRef.current?.startFlight(flightRealm);
         }
 
         await Promise.all([
@@ -338,9 +347,9 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
               })
             : Promise.resolve(),
           (async () => {
-            if (shouldFlyFromHome) {
+            if (shouldRetractHomeHero) {
               await new Promise<void>((r) =>
-                window.setTimeout(r, isMobile ? 190 : 280),
+                window.setTimeout(r, isMobile ? 70 : 110),
               );
               if (runIdRef.current !== runId) return;
             }
@@ -361,6 +370,10 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       if (runIdRef.current !== runId) return;
 
       setPhaseSynced('COVERED');
+      // Wait for target lazy bundle under dark shutters (bounded by watchdog)
+      await preloadPromise;
+      if (runIdRef.current !== runId) return;
+
       opts?.closeMenu?.();
       realmFlightRef.current?.clearFlight();
       heroUiRetractRef.current?.(false);
@@ -370,10 +383,10 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       navigate(to);
       window.scrollTo(0, 0);
 
-      // Allow React router & Suspense DOM mount to settle under cover
+      // Allow React router & destination scene mount to settle cleanly under shutters
       await new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => {
-          window.setTimeout(resolve, isLightweight ? 20 : 48);
+          window.setTimeout(resolve, isLightweight ? 20 : 56);
         });
       });
 

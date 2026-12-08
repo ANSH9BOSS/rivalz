@@ -1,14 +1,34 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { CONCEPT_LIST, CONCEPT_THEMES } from '../design-system/themes/concepts';
+import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
 import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
 import type { ConceptId } from '../types/brand';
+
+const CONCEPT_MINECRAFT_SPRITES: Record<ConceptId, { id: string; label: string }[]> = {
+  corrupted: [
+    { id: 'minecraft:obsidian', label: 'Obsidian' },
+    { id: 'minecraft:crying_obsidian', label: 'Crying Obsidian' },
+    { id: 'rivalz:item/watt_2', label: 'Watt' },
+  ],
+  ranked: [
+    { id: 'minecraft:diamond_chestplate', label: 'Combat Kit' },
+    { id: 'minecraft:emerald', label: 'Standing Tier' },
+    { id: 'minecraft:netherite_sword', label: 'Duelist Blade' },
+  ],
+  weapons: [
+    { id: 'minecraft:mace', label: 'Mace Class' },
+    { id: 'minecraft:netherite_sword', label: 'Blade Class' },
+    { id: 'minecraft:netherite_ingot', label: 'Forged Metal' },
+  ],
+};
 
 export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
   conceptId,
 }) => {
   const theme = CONCEPT_THEMES[conceptId];
+  const sprites = CONCEPT_MINECRAFT_SPRITES[conceptId];
 
   return (
     <div
@@ -53,6 +73,26 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
           <p className="max-w-[50ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
             {theme.visualDirection}
           </p>
+
+          <div className="pt-2 flex flex-wrap items-center gap-3">
+            {sprites.map((item) => (
+              <div
+                key={item.id}
+                className="inline-flex items-center gap-2.5 border border-white/[0.1] bg-[#0B0A10] px-3 py-2"
+              >
+                <img
+                  src={minecraftAssetEngine.getSpriteUrl(item.id)}
+                  alt={item.label}
+                  width={16}
+                  height={16}
+                  className="pixel-art w-5 h-5 select-none"
+                />
+                <span className="font-mono-tech text-[11px] uppercase tracking-[0.12em] text-[#C8C3D4]">
+                  {item.label}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="lg:col-span-5 space-y-10 lg:pt-8">

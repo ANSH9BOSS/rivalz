@@ -76,7 +76,7 @@ export const PerformanceProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
-  // Delay frame pacing probe until after initial shader compile & texture upload settle
+  // Measure rolling frame rate in Automatic mode and auto-adapt if FPS drops below smooth threshold
   useEffect(() => {
     if (
       manualOverride !== 'auto' ||
@@ -89,24 +89,29 @@ export const PerformanceProvider: React.FC<{ children: React.ReactNode }> = ({
 
     let rafId = 0;
     let frameCount = 0;
-    let startTime = 0;
+    let windowStart = 0;
+    let cancelled = false;
 
     const beginTimer = window.setTimeout(() => {
-      startTime = performance.now();
+      if (cancelled) return;
+      windowStart = performance.now();
       const sample = (now: number) => {
+        if (cancelled) return;
         frameCount += 1;
-        const elapsed = now - startTime;
-        if (elapsed >= 1600) {
+        const elapsed = now - windowStart;
+        if (elapsed >= 1100) {
           const fps = Math.round((frameCount * 1000) / elapsed);
-          setMeasuredFps(fps);
-          return;
+          setMeasuredFps((prev) => (prev === null ? fps : Math.round(prev * 0.4 + fps * 0.6)));
+          frameCount = 0;
+          windowStart = now;
         }
         rafId = requestAnimationFrame(sample);
       };
       rafId = requestAnimationFrame(sample);
-    }, 2400);
+    }, 1000);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(beginTimer);
       if (rafId) cancelAnimationFrame(rafId);
     };

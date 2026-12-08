@@ -3,7 +3,6 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BRAND_CONFIG } from '../../config/brand';
 import { THREE_REALMS_BACKDROPS } from '../../config/realmsAssets';
-import { createRealmPbrAtlas } from '../../design-system/materials/realmTextures';
 import { useAudio } from '../../engine/audio/AudioContext';
 import { useIntro } from '../../engine/intro/IntroContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
@@ -18,11 +17,14 @@ import {
   type LogoBoxBounds,
   type LogoDragControlState,
 } from '../logo/RivalzLogo3D';
-import { CorruptedRealm3D } from '../realms/CorruptedRealm3D';
-import { RankedRealm3D } from '../realms/RankedRealm3D';
-import { ReflectiveForeground3D } from '../realms/ReflectiveForeground3D';
-import { createThreeRealmsSkyMaterial } from '../realms/realmShaders';
-import { WeaponsRealm3D } from '../realms/WeaponsRealm3D';
+import {
+  createCelestialBeamMaterial,
+  createCloudWispMaterial,
+  createEmberParticleMaterial,
+  createHeatDistortionMaterial,
+  createPanoramicRealmsMaterial,
+  createPortalAuraMaterial,
+} from '../realms/realmShaders';
 
 export interface ThreeRealmsFlightController {
   flyToRealm: (realm: ConceptId | null) => void;
@@ -39,46 +41,232 @@ interface ExtendedDragState extends LogoDragControlState {
   pinchStartZoom: number;
 }
 
+const BACKDROP_Z = -9.5;
+
+function createFallbackTexture(): THREE.DataTexture {
+  const data = new Uint8Array([8, 7, 11, 255]);
+  const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 /**
- * Native 4K procedural atmospheric Sky Dome + Distant Horizon Mountain Silhouette shader.
- * Eliminates stretched low-resolution raster artifacts by computing crisp stars, volumetric storm clouds,
- * celestial light openings, and far mountain ridges directly at native GPU drawing-buffer resolution.
+ * Pure GLSL living Three Realms atmospheric stage:
+ * 1) High-detail panoramic backdrop with depth-weighted parallax, portal shimmer, magma heat distortion & wet-stone reflections
+ * 2) Multi-depth drifting atmospheric cloud wisps
+ * 3) Celestial moonlight shaft over central royal citadel
+ * 4) Localized left purple portal glow + right volcanic heat plume + GPU rising ember sparks
+ * ZERO primitive/low-poly 3D environmental models.
  */
-const ThreeRealmsSkyDome: React.FC<{
-  pointerRef: React.MutableRefObject<{ x: number; y: number }>;
-  introProgressRef: React.MutableRefObject<number>;
-  flightRealmRef: React.MutableRefObject<ConceptId | null>;
+const LivingThreeRealmsAtmosphere: React.FC<{
+  isPortrait: boolean;
+  isMinimal: boolean;
+  quality: QualityLevel;
+  profile: QualityProfile;
   reducedMotion: boolean;
-  onSkyReady: () => void;
+  pointerRef: React.MutableRefObject<{ x: number; y: number }>;
+  scrollProgressRef: React.MutableRefObject<number>;
+  introProgressRef: React.MutableRefObject<number>;
+  corruptedHoverRef: React.MutableRefObject<number>;
+  rankedHoverRef: React.MutableRefObject<number>;
+  weaponsHoverRef: React.MutableRefObject<number>;
+  flightRealmRef: React.MutableRefObject<ConceptId | null>;
+  onBackdropReady: () => void;
 }> = ({
-  pointerRef,
-  introProgressRef,
-  flightRealmRef,
+  isPortrait,
+  isMinimal,
+  quality,
+  profile,
   reducedMotion,
-  onSkyReady,
+  pointerRef,
+  scrollProgressRef,
+  introProgressRef,
+  corruptedHoverRef,
+  rankedHoverRef,
+  weaponsHoverRef,
+  flightRealmRef,
+  onBackdropReady,
 }) => {
-  const skyMat = useMemo(() => createThreeRealmsSkyMaterial(), []);
+  const { camera, size, gl } = useThree();
+
+  const backdropMeshRef = useRef<THREE.Mesh>(null);
+  const cloudARef = useRef<THREE.Mesh>(null);
+  const cloudBRef = useRef<THREE.Mesh>(null);
+  const beamRef = useRef<THREE.Mesh>(null);
+  const portalAuraRef = useRef<THREE.Mesh>(null);
+  const heatPlumeRef = useRef<THREE.Mesh>(null);
+
+  const fallbackTex = useMemo(() => createFallbackTexture(), []);
+  const backdropMat = useMemo(
+    () => createPanoramicRealmsMaterial(fallbackTex),
+    [fallbackTex],
+  );
+  const cloudAMat = useMemo(() => createCloudWispMaterial('#BAC4DF'), []);
+  const cloudBMat = useMemo(() => createCloudWispMaterial('#8A7AA8'), []);
+  const celestialMat = useMemo(() => createCelestialBeamMaterial(), []);
+  const portalAuraMat = useMemo(() => createPortalAuraMaterial(), []);
+  const heatPlumeMat = useMemo(() => createHeatDistortionMaterial(), []);
+  const emberMat = useMemo(() => createEmberParticleMaterial(), []);
+
+  const emberCount = useMemo(() => {
+    if (isMinimal) return 18;
+    if (quality === 'ultra') return 56;
+    if (quality === 'high') return 40;
+    return 28;
+  }, [isMinimal, quality]);
+
+  const emberGeo = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(emberCount * 3);
+    const seeds = new Float32Array(emberCount);
+    const sizes = new Float32Array(emberCount);
+
+    let seedState = 94713;
+    const nextRand = () => {
+      seedState = (seedState * 48271) % 2147483647;
+      return (seedState - 1) / 2147483646;
+    };
+
+    for (let i = 0; i < emberCount; i++) {
+      const spreadX = isPortrait ? 1.4 + nextRand() * 2.8 : 3.2 + nextRand() * 4.4;
+      const baseY = isPortrait ? -2.9 + nextRand() * 1.4 : -2.6 + nextRand() * 1.6;
+      const baseZ = -4.9 + nextRand() * 2.1;
+
+      positions[i * 3] = spreadX;
+      positions[i * 3 + 1] = baseY;
+      positions[i * 3 + 2] = baseZ;
+      seeds[i] = nextRand();
+      sizes[i] = 1.6 + nextRand() * 2.4;
+    }
+
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    return geo;
+  }, [emberCount, isPortrait]);
+
+  const maxAniso = useMemo(
+    () => Math.min(gl.capabilities.getMaxAnisotropy(), profile.anisotropy),
+    [gl, profile.anisotropy],
+  );
+
+  // Load crisp Three Realms panoramic artwork with mipmaps & max anisotropy
+  useEffect(() => {
+    let cancelled = false;
+    let loadedTex: THREE.Texture | null = null;
+    const src = isPortrait
+      ? THREE_REALMS_BACKDROPS.mobile
+      : THREE_REALMS_BACKDROPS.desktop;
+
+    const loader = new THREE.TextureLoader();
+    loader.load(
+      src,
+      (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+
+        loadedTex = tex;
+        const img = tex.image as { width?: number; height?: number } | undefined;
+        const w = Math.max(1, img?.width || (isPortrait ? 768 : 1376));
+        const h = Math.max(1, img?.height || (isPortrait ? 1376 : 768));
+
+        backdropMat.uniforms.uMap.value = tex;
+        backdropMat.uniforms.uHasMap.value = 1;
+        backdropMat.uniforms.uTexAspect.value = w / h;
+        backdropMat.uniforms.uTexelSize.value.set(1 / w, 1 / h);
+        backdropMat.uniforms.uIsPortrait.value = isPortrait ? 1 : 0;
+        onBackdropReady();
+      },
+      undefined,
+      () => {
+        if (!cancelled) {
+          onBackdropReady();
+        }
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      backdropMat.uniforms.uMap.value = fallbackTex;
+      backdropMat.uniforms.uHasMap.value = 0;
+      loadedTex?.dispose();
+    };
+  }, [isPortrait, maxAniso, backdropMat, fallbackTex, onBackdropReady]);
 
   useEffect(() => {
-    onSkyReady();
     return () => {
-      skyMat.dispose();
+      fallbackTex.dispose();
+      backdropMat.dispose();
+      cloudAMat.dispose();
+      cloudBMat.dispose();
+      celestialMat.dispose();
+      portalAuraMat.dispose();
+      heatPlumeMat.dispose();
+      emberMat.dispose();
+      emberGeo.dispose();
     };
-  }, [skyMat, onSkyReady]);
+  }, [
+    fallbackTex,
+    backdropMat,
+    cloudAMat,
+    cloudBMat,
+    celestialMat,
+    portalAuraMat,
+    heatPlumeMat,
+    emberMat,
+    emberGeo,
+  ]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const t = reducedMotion ? 0 : state.clock.getElapsedTime();
-    skyMat.uniforms.uTime.value = t;
-    skyMat.uniforms.uIntro.value = THREE.MathUtils.clamp(
-      introProgressRef.current,
-      0,
-      1,
-    );
-    skyMat.uniforms.uPointer.value.set(
+    const introP = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
+    const scrollP = THREE.MathUtils.clamp(scrollProgressRef.current, 0, 1);
+    const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
+
+    // Size panoramic backdrop accurately to current camera frustum with parallax overscan
+    const distToBackdrop = Math.max(4, camera.position.z - BACKDROP_Z);
+    const fovRad = THREE.MathUtils.degToRad(38);
+    const visibleH = 2 * Math.tan(fovRad / 2) * distToBackdrop;
+    const visibleW = visibleH * aspect;
+    const overscan = 1.18;
+
+    if (backdropMeshRef.current) {
+      backdropMeshRef.current.scale.set(
+        visibleW * overscan,
+        visibleH * overscan,
+        1,
+      );
+      backdropMeshRef.current.position.set(
+        camera.position.x * 0.42,
+        camera.position.y * 0.36,
+        BACKDROP_Z,
+      );
+    }
+
+    backdropMat.uniforms.uTime.value = t;
+    backdropMat.uniforms.uIntro.value = introP;
+    backdropMat.uniforms.uPlaneAspect.value = aspect;
+    backdropMat.uniforms.uIsPortrait.value = isPortrait ? 1 : 0;
+    backdropMat.uniforms.uPointer.value.set(
       pointerRef.current.x,
       pointerRef.current.y,
     );
+    backdropMat.uniforms.uScroll.value = scrollP;
+    backdropMat.uniforms.uCorruptedHover.value = corruptedHoverRef.current;
+    backdropMat.uniforms.uRankedHover.value = rankedHoverRef.current;
+    backdropMat.uniforms.uWeaponsHover.value = weaponsHoverRef.current;
 
     const flightTarget =
       flightRealmRef.current === 'corrupted'
@@ -86,18 +274,141 @@ const ThreeRealmsSkyDome: React.FC<{
         : flightRealmRef.current === 'weapons'
           ? 1
           : 0;
-    skyMat.uniforms.uFlightSide.value = THREE.MathUtils.damp(
-      skyMat.uniforms.uFlightSide.value,
+    backdropMat.uniforms.uFlightSide.value = THREE.MathUtils.damp(
+      backdropMat.uniforms.uFlightSide.value,
       flightTarget,
       4.5,
       dt,
     );
+
+    const introFade = THREE.MathUtils.smoothstep(introP, 0.14, 0.82);
+    const scrollFade = 1 - scrollP * 0.55;
+    const fxIntensity = introFade * scrollFade;
+
+    cloudAMat.uniforms.uTime.value = t;
+    cloudAMat.uniforms.uOpacity.value = (isMinimal ? 0.08 : 0.15) * fxIntensity;
+
+    cloudBMat.uniforms.uTime.value = t + 14.0;
+    cloudBMat.uniforms.uSpeed.value = 0.022;
+    cloudBMat.uniforms.uOpacity.value = (isMinimal ? 0.06 : 0.12) * fxIntensity;
+
+    celestialMat.uniforms.uTime.value = t;
+    celestialMat.uniforms.uIntensity.value = fxIntensity;
+    celestialMat.uniforms.uHover.value = rankedHoverRef.current;
+
+    portalAuraMat.uniforms.uTime.value = t;
+    portalAuraMat.uniforms.uIntensity.value = fxIntensity;
+    portalAuraMat.uniforms.uHover.value = corruptedHoverRef.current;
+
+    heatPlumeMat.uniforms.uTime.value = t;
+    heatPlumeMat.uniforms.uIntensity.value = fxIntensity;
+    heatPlumeMat.uniforms.uHover.value = weaponsHoverRef.current;
+
+    emberMat.uniforms.uTime.value = t;
+    emberMat.uniforms.uIntensity.value = fxIntensity;
+    emberMat.uniforms.uHover.value = weaponsHoverRef.current;
+    emberMat.uniforms.uPixelRatio.value = Math.min(gl.getPixelRatio(), 2);
+
+    // Subtle multi-depth pointer drift on floating FX layers
+    const px = pointerRef.current.x;
+    const py = pointerRef.current.y;
+    if (cloudARef.current) {
+      cloudARef.current.position.x = -px * 0.28 + Math.sin(t * 0.07) * 0.35;
+      cloudARef.current.position.y = (isPortrait ? 3.8 : 3.2) - py * 0.12;
+    }
+    if (cloudBRef.current) {
+      cloudBRef.current.position.x = px * 0.18 + Math.cos(t * 0.05) * 0.3;
+      cloudBRef.current.position.y = (isPortrait ? 3.2 : 2.65) - py * 0.09;
+    }
+    if (beamRef.current) {
+      beamRef.current.position.x = (isPortrait ? 0.65 : 0) - px * 0.15;
+    }
+    if (portalAuraRef.current) {
+      portalAuraRef.current.position.x = (isPortrait ? -2.4 : -5.55) - px * 0.18;
+    }
+    if (heatPlumeRef.current) {
+      heatPlumeRef.current.position.x = (isPortrait ? 2.1 : 5.3) - px * 0.18;
+    }
   });
 
   return (
-    <mesh position={[0, 0, -4]} material={skyMat} frustumCulled={false}>
-      <sphereGeometry args={[38, 48, 32]} />
-    </mesh>
+    <>
+      {/* 1. Primary Three Realms living panoramic backdrop */}
+      <mesh
+        ref={backdropMeshRef}
+        position={[0, 0, BACKDROP_Z]}
+        material={backdropMat}
+        frustumCulled={false}
+        renderOrder={-10}
+      >
+        <planeGeometry args={[1, 1]} />
+      </mesh>
+
+      {/* 2. Drifting atmospheric storm cloud wisps at separate depth planes */}
+      <mesh
+        ref={cloudARef}
+        position={[0, isPortrait ? 3.8 : 3.2, -7.8]}
+        material={cloudAMat}
+        frustumCulled={false}
+        renderOrder={-8}
+      >
+        <planeGeometry args={[isPortrait ? 11 : 19, 4.2]} />
+      </mesh>
+      {!isMinimal && (
+        <mesh
+          ref={cloudBRef}
+          position={[0, isPortrait ? 3.2 : 2.65, -6.8]}
+          material={cloudBMat}
+          frustumCulled={false}
+          renderOrder={-7}
+        >
+          <planeGeometry args={[isPortrait ? 10 : 17, 3.6]} />
+        </mesh>
+      )}
+
+      {/* 3. Animated celestial light beam descending from parted clouds */}
+      <mesh
+        ref={beamRef}
+        position={[isPortrait ? 0.65 : 0, 1.35, -6.2]}
+        rotation={[0, 0, isPortrait ? -0.22 : -0.04]}
+        material={celestialMat}
+        frustumCulled={false}
+        renderOrder={-6}
+      >
+        <planeGeometry args={[isPortrait ? 4.4 : 6.4, 9.2]} />
+      </mesh>
+
+      {/* 4. Left Corrupted portal violet atmospheric halo */}
+      <mesh
+        ref={portalAuraRef}
+        position={[isPortrait ? -2.4 : -5.55, 0.15, -5.6]}
+        material={portalAuraMat}
+        frustumCulled={false}
+        renderOrder={-5}
+      >
+        <planeGeometry args={[isPortrait ? 3.8 : 5.6, isPortrait ? 4.6 : 6.2]} />
+      </mesh>
+
+      {/* 5. Right Weapons volcanic heat distortion shimmer + GPU rising ember sparks */}
+      {!isMinimal && (
+        <mesh
+          ref={heatPlumeRef}
+          position={[isPortrait ? 2.1 : 5.3, -0.35, -5.2]}
+          material={heatPlumeMat}
+          frustumCulled={false}
+          renderOrder={-4}
+        >
+          <planeGeometry args={[isPortrait ? 3.2 : 4.8, 4.8]} />
+        </mesh>
+      )}
+
+      <points
+        geometry={emberGeo}
+        material={emberMat}
+        frustumCulled={false}
+        renderOrder={-3}
+      />
+    </>
   );
 };
 
@@ -112,6 +423,7 @@ const ThreeRealmsStageRig: React.FC<{
   quality: QualityLevel;
   profile: QualityProfile;
   isSoftwareGl: boolean;
+  isPortrait: boolean;
   reducedMotion: boolean;
   onClickLogo: () => void;
   onReady?: () => void;
@@ -126,15 +438,19 @@ const ThreeRealmsStageRig: React.FC<{
   quality,
   profile,
   isSoftwareGl,
+  isPortrait,
   reducedMotion,
   onClickLogo,
   onReady,
 }) => {
-  const { camera, size, gl } = useThree();
+  const { camera, size } = useThree();
   const { introProgressRef } = useIntro();
 
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const sweepLightRef = useRef<THREE.PointLight>(null);
+  const violetRimRef = useRef<THREE.PointLight>(null);
+  const celestialRimRef = useRef<THREE.PointLight>(null);
+  const volcanicRimRef = useRef<THREE.PointLight>(null);
   const logoGroupRef = useRef<THREE.Group>(null);
 
   const zoomCurrentRef = useRef(1);
@@ -143,36 +459,18 @@ const ThreeRealmsStageRig: React.FC<{
   const corruptedHoverRef = useRef(0);
   const rankedHoverRef = useRef(0);
   const weaponsHoverRef = useRef(0);
-  const gateOpenRef = useRef(0);
-  const warpWeightRef = useRef(0);
 
-  const skyReadyRef = useRef(false);
+  const backdropReadyRef = useRef(false);
   const logoReadyRef = useRef(false);
   const readyFiredRef = useRef(false);
 
   const checkAllReady = () => {
     if (readyFiredRef.current) return;
-    if (skyReadyRef.current && logoReadyRef.current) {
+    if (backdropReadyRef.current && logoReadyRef.current) {
       readyFiredRef.current = true;
       onReady?.();
     }
   };
-
-  const maxAniso = useMemo(
-    () => Math.min(gl.capabilities.getMaxAnisotropy(), profile.anisotropy),
-    [gl, profile.anisotropy],
-  );
-
-  const pbrAtlas = useMemo(
-    () => createRealmPbrAtlas(quality, maxAniso),
-    [quality, maxAniso],
-  );
-
-  useEffect(() => {
-    return () => {
-      pbrAtlas.dispose();
-    };
-  }, [pbrAtlas]);
 
   const boundsRef = useRef<LogoBoxBounds>({
     width: 5.5,
@@ -182,11 +480,11 @@ const ThreeRealmsStageRig: React.FC<{
   });
 
   const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
-  const isPortrait = aspect < 0.85;
   const isMinimal = quality === 'low' || quality === 'minimal';
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
+    const t = reducedMotion ? 0 : state.clock.getElapsedTime();
     const introP = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
     const scrollP = THREE.MathUtils.clamp(scrollProgressRef.current, 0, 1);
     const activeHover = hoveredRealmRef.current;
@@ -208,19 +506,6 @@ const ThreeRealmsStageRig: React.FC<{
       weaponsHoverRef.current,
       activeHover === 'weapons' || activeFlight === 'weapons' ? 1 : 0,
       5.5,
-      dt,
-    );
-
-    gateOpenRef.current = THREE.MathUtils.damp(
-      gateOpenRef.current,
-      activeFlight === 'ranked' ? 1 : activeHover === 'ranked' ? 0.16 : 0,
-      5.2,
-      dt,
-    );
-    warpWeightRef.current = THREE.MathUtils.damp(
-      warpWeightRef.current,
-      activeFlight === 'corrupted' ? 1 : 0,
-      5.2,
       dt,
     );
 
@@ -246,39 +531,39 @@ const ThreeRealmsStageRig: React.FC<{
     const pullBackProgress = THREE.MathUtils.smoothstep(introP, 0.68, 0.92);
     const introOffsetZ = (1 - pullBackProgress) * -1.85;
 
-    let targetCamX = pointerRef.current.x * 0.22 * interact;
-    let targetCamY = 0.22 + pointerRef.current.y * 0.11 * interact - scrollP * 0.18;
+    let targetCamX = pointerRef.current.x * 0.24 * interact;
+    let targetCamY = 0.22 + pointerRef.current.y * 0.12 * interact - scrollP * 0.18;
     let targetCamZ = Math.max(
       5.8,
       (baseDist + introOffsetZ + scrollP * 1.9) / zoomCurrentRef.current,
     );
 
     let lookX =
-      (weaponsHoverRef.current - corruptedHoverRef.current) * 0.42 * interact;
+      (weaponsHoverRef.current - corruptedHoverRef.current) * 0.45 * interact;
     let lookY = 0.2 + rankedHoverRef.current * 0.24 * interact - scrollP * 0.14;
     let lookZ = -2.4;
 
     if (activeFlight === 'corrupted') {
-      targetCamX = -3.35;
-      targetCamY = 0.35;
-      targetCamZ = 0.4;
-      lookX = -4.55;
-      lookY = 0.25;
-      lookZ = -4.65;
+      targetCamX = -2.45;
+      targetCamY = 0.34;
+      targetCamZ = 2.6;
+      lookX = -3.85;
+      lookY = 0.22;
+      lookZ = -6.5;
     } else if (activeFlight === 'ranked') {
       targetCamX = 0;
-      targetCamY = 0.4;
-      targetCamZ = -1.6;
+      targetCamY = 0.52;
+      targetCamZ = 1.4;
       lookX = 0;
-      lookY = 0.35;
-      lookZ = -7.4;
+      lookY = 0.48;
+      lookZ = -7.8;
     } else if (activeFlight === 'weapons') {
-      targetCamX = 3.35;
-      targetCamY = 0.35;
-      targetCamZ = 0.4;
-      lookX = 4.55;
-      lookY = 0.25;
-      lookZ = -4.65;
+      targetCamX = 2.45;
+      targetCamY = 0.34;
+      targetCamZ = 2.6;
+      lookX = 3.85;
+      lookY = 0.22;
+      lookZ = -6.5;
     }
 
     const dampRate = activeFlight ? 6.2 : 4.6;
@@ -327,8 +612,28 @@ const ThreeRealmsStageRig: React.FC<{
 
     const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.56, 0.9);
     const scrollAtten = 1 - scrollP * 0.5;
+    const baseGain = surfaceLum * scrollAtten;
+
     if (keyLightRef.current) {
-      keyLightRef.current.intensity = 1.75 * surfaceLum * scrollAtten;
+      keyLightRef.current.intensity = 1.82 * baseGain;
+    }
+
+    // Dynamic environmental light fluctuations matching each realm's living glow
+    if (violetRimRef.current) {
+      const portalWave = 1.0 + 0.16 * Math.sin(t * 1.45);
+      violetRimRef.current.intensity =
+        (3.4 * portalWave + corruptedHoverRef.current * 2.8) * baseGain;
+    }
+    if (celestialRimRef.current) {
+      const moonWave = 1.0 + 0.12 * Math.sin(t * 0.95);
+      celestialRimRef.current.intensity =
+        (2.4 * moonWave + rankedHoverRef.current * 2.2) * baseGain;
+    }
+    if (volcanicRimRef.current) {
+      const emberWave =
+        1.0 + 0.14 * Math.sin(t * 2.7) * Math.cos(t * 1.35 + 0.6);
+      volcanicRimRef.current.intensity =
+        (3.1 * emberWave + weaponsHoverRef.current * 2.8) * baseGain;
     }
   });
 
@@ -336,101 +641,82 @@ const ThreeRealmsStageRig: React.FC<{
 
   return (
     <>
-      {/* Distant atmospheric depth fog preserving sharp architectural geometry */}
-      <fog attach="fog" args={['#09080F', 18, 46]} />
       <StudioEnvironment />
 
-      {/* Native 4K-crisp procedural atmospheric sky dome & mountain silhouettes */}
-      <ThreeRealmsSkyDome
-        pointerRef={pointerRef}
-        introProgressRef={introProgressRef}
-        flightRealmRef={flightRealmRef}
+      {/* Living Three Realms Panoramic Backdrop + GLSL Atmospheric FX (Zero 3D environmental models) */}
+      <LivingThreeRealmsAtmosphere
+        isPortrait={isPortrait}
+        isMinimal={isMinimal}
+        quality={quality}
+        profile={profile}
         reducedMotion={reducedMotion}
-        onSkyReady={() => {
-          skyReadyRef.current = true;
+        pointerRef={pointerRef}
+        scrollProgressRef={scrollProgressRef}
+        introProgressRef={introProgressRef}
+        corruptedHoverRef={corruptedHoverRef}
+        rankedHoverRef={rankedHoverRef}
+        weaponsHoverRef={weaponsHoverRef}
+        flightRealmRef={flightRealmRef}
+        onBackdropReady={() => {
+          backdropReadyRef.current = true;
           checkAllReady();
         }}
       />
 
-      {/* Calibrated 3-point celestial studio lighting + shadow frustum covering all 3 realms */}
-      <hemisphereLight args={['#E4E0F8', '#141120', 0.56]} />
+      {/* Dedicated Studio Lighting & Realm Rim Reflections for the Sole 3D Hero Logo */}
+      <hemisphereLight args={['#ECE8FA', '#181326', 0.62]} />
       <directionalLight
         ref={keyLightRef}
-        position={[4.2, 8.6, 5.8]}
-        intensity={1.75}
-        color="#F6F3FF"
+        position={[4.2, 8.2, 6.2]}
+        intensity={1.82}
+        color="#FAF8FF"
         castShadow={profile.shadows}
         shadow-mapSize-width={shadowMapDim}
         shadow-mapSize-height={shadowMapDim}
         shadow-camera-near={1}
-        shadow-camera-far={28}
-        shadow-camera-left={-11}
-        shadow-camera-right={11}
-        shadow-camera-top={9}
-        shadow-camera-bottom={-6}
+        shadow-camera-far={20}
+        shadow-camera-left={-5}
+        shadow-camera-right={5}
+        shadow-camera-top={4}
+        shadow-camera-bottom={-4}
         shadow-bias={-0.0003}
         shadow-normalBias={0.014}
       />
-      <directionalLight position={[-4.5, 2.4, 5.2]} intensity={0.78} color="#DCD4FA" />
+      <directionalLight position={[-4.5, 2.2, 5.5]} intensity={0.86} color="#DFD6FA" />
 
-      {/* Sweep light strictly illuminates the centered RivalzLogo3D */}
+      {/* Interactive pointer-tracking crystalline bevel sweep */}
       <pointLight
         ref={sweepLightRef}
         position={[0.3, 1.05, 4.2]}
         intensity={4.2}
         distance={11.5}
-        color="#F7F0FF"
+        color="#F8F1FF"
       />
 
-      {/* Unified Three Realms PBR Architecture + Reflective Wet-Stone Foreground */}
-      {!isMinimal ? (
-        <>
-          <CorruptedRealm3D
-            quality={quality}
-            atlas={pbrAtlas}
-            reducedMotion={reducedMotion}
-            introProgressRef={introProgressRef}
-            hoverWeightRef={corruptedHoverRef}
-            warpWeightRef={warpWeightRef}
-          />
-          <RankedRealm3D
-            quality={quality}
-            atlas={pbrAtlas}
-            reducedMotion={reducedMotion}
-            introProgressRef={introProgressRef}
-            hoverWeightRef={rankedHoverRef}
-            gateOpenRef={gateOpenRef}
-          />
-          <WeaponsRealm3D
-            quality={quality}
-            atlas={pbrAtlas}
-            reducedMotion={reducedMotion}
-            dpr={profile.dpr}
-            introProgressRef={introProgressRef}
-            hoverWeightRef={weaponsHoverRef}
-          />
-          <ReflectiveForeground3D
-            quality={quality}
-            atlas={pbrAtlas}
-            reflectorRes={profile.reflectorRes}
-            isSoftwareGl={isSoftwareGl}
-            reducedMotion={reducedMotion}
-            pointerRef={pointerRef}
-            introProgressRef={introProgressRef}
-            corruptedHoverRef={corruptedHoverRef}
-            rankedHoverRef={rankedHoverRef}
-            weaponsHoverRef={weaponsHoverRef}
-          />
-        </>
-      ) : (
-        <>
-          <pointLight position={[-4.5, 0.2, -4.5]} color="#9333EA" intensity={3.8} distance={9.5} />
-          <pointLight position={[0, 1.2, -5.5]} color="#E2E8F8" intensity={2.8} distance={9.5} />
-          <pointLight position={[4.5, 0.2, -4.5]} color="#E24A16" intensity={3.8} distance={9.5} />
-        </>
-      )}
+      {/* Dynamic left violet, top silver, and right volcanic rim lights illuminating the 3D logo */}
+      <pointLight
+        ref={violetRimRef}
+        position={[-4.6, 0.55, 0.1]}
+        intensity={3.4}
+        distance={9.5}
+        color="#9B3CF6"
+      />
+      <pointLight
+        ref={celestialRimRef}
+        position={[0, 3.8, -0.8]}
+        intensity={2.4}
+        distance={8.5}
+        color="#E4ECFF"
+      />
+      <pointLight
+        ref={volcanicRimRef}
+        position={[4.6, 0.35, 0.1]}
+        intensity={3.1}
+        distance={9.5}
+        color="#FF6D24"
+      />
 
-      {/* Centered Box3-Normalized Official 3D Rivalz SMP Logo in Foreground */}
+      {/* Sole Foreground 3D Model: Box3-Normalized Official Rivalz SMP Logo */}
       <group ref={logoGroupRef} position={[0, isPortrait ? 0.45 : 0.26, 0.45]}>
         <RivalzLogo3D
           quality={quality}
@@ -453,7 +739,7 @@ const ThreeRealmsStageRig: React.FC<{
         />
       </group>
 
-      {/* HDR Selective Bloom, MSAA/SMAA Antialiasing & Color Grading */}
+      {/* Ultra-tier selective subtle bloom & MSAA */}
       <ThreeRealmsPostProcessing
         profile={profile}
         isSoftwareGl={isSoftwareGl}
@@ -473,11 +759,11 @@ export const StaticThreeRealmsHeroFallback: React.FC<{
           : THREE_REALMS_BACKDROPS.desktop
       }
       alt="Three Realms atmospheric horizon"
-      className="absolute inset-0 w-full h-full object-cover object-center opacity-85 select-none pointer-events-none"
+      className="absolute inset-0 w-full h-full object-cover object-center opacity-90 select-none pointer-events-none"
     />
     <div
       aria-hidden="true"
-      className="absolute inset-0 bg-gradient-to-b from-[#08070B]/65 via-[#08070B]/15 to-[#08070B]"
+      className="absolute inset-0 bg-gradient-to-b from-[#08070B]/55 via-[#08070B]/15 to-[#08070B]"
     />
     <RivalzLogo
       size="hero"
@@ -590,6 +876,11 @@ export const ThreeRealmsHeroScene: React.FC<ThreeRealmsHeroSceneProps> = ({
           dragRef.current.velPitch = 0;
           dragRef.current.lastInteractionTime = performance.now();
           setIsDragging(true);
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore synthetic event capture failures
+          }
         }}
         onPointerMove={(e) => {
           if (activePointersRef.current.has(e.pointerId)) {
@@ -651,11 +942,25 @@ export const ThreeRealmsHeroScene: React.FC<ThreeRealmsHeroSceneProps> = ({
           dragRef.current.dragging = false;
           dragRef.current.lastInteractionTime = performance.now();
           setIsDragging(false);
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // ignore
+          }
         }}
         onPointerCancel={(e) => {
           activePointersRef.current.delete(e.pointerId);
           dragRef.current.dragging = false;
           setIsDragging(false);
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // ignore
+          }
         }}
         onWheel={(e) => {
           if (!e.ctrlKey && !e.altKey && !dragRef.current.dragging) return;
@@ -706,6 +1011,7 @@ export const ThreeRealmsHeroScene: React.FC<ThreeRealmsHeroSceneProps> = ({
             quality={qualityLevel}
             profile={profile}
             isSoftwareGl={capabilities.isSoftwareGl}
+            isPortrait={isPortrait}
             reducedMotion={capabilities.reducedMotion}
             onClickLogo={handleClickLogo}
             onReady={onSceneReady}

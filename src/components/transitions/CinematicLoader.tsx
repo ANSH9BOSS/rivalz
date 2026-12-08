@@ -44,7 +44,7 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
 
     const safety = window.setTimeout(() => {
       if (active) setFontsLoaded(true);
-    }, 900);
+    }, 550);
 
     return () => {
       active = false;
@@ -86,7 +86,7 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
     if (completedRef.current) return;
     const hardTimeout = window.setTimeout(() => {
       completeIntro();
-    }, 4200);
+    }, 2400);
     return () => window.clearTimeout(hardTimeout);
   }, [completeIntro]);
 
@@ -98,64 +98,61 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
 
     if (capabilities.reducedMotion) {
       introProgressRef.current = 1;
-      const t = window.setTimeout(completeIntro, 80);
+      const t = window.setTimeout(completeIntro, 50);
       return () => window.clearTimeout(t);
     }
 
-    // Returning visitors receive a crisp ~0.68s reveal
+    // Returning visitors receive a crisp ~0.42s reveal
     if (isRepeatVisit) {
-      introProgressRef.current = 0.56;
+      introProgressRef.current = 0.65;
       const tl = gsap.timeline({ onComplete: completeIntro });
       timelineRef.current = tl;
       tl.to(introProgressRef, {
-        current: 0.91,
-        duration: 0.36,
+        current: 0.92,
+        duration: 0.22,
         ease: 'power2.out',
       })
         .call(() => setIntroPhase('completing'))
         .to(introProgressRef, {
           current: 1,
-          duration: 0.32,
+          duration: 0.2,
           ease: 'power3.out',
         });
       return;
     }
 
-    // 5-Stage Cinematic Intro (~2.85s):
-    // Stage I Void (0->0.15) -> Stage II World Awakening (0.15->0.52) ->
-    // Stage III Rivalz Formation (0.52->0.76) -> Stage IV Three Realms Pull-Back (0.76->0.92) ->
-    // Stage V Homepage Reveal (0.92->1.0)
-    const speedFactor = capabilities.isMobileViewport ? 0.82 : 1.0;
+    // Fast 5-Stage Cinematic Intro (~1.65s):
+    const speedFactor = capabilities.isMobileViewport ? 0.8 : 1.0;
     const tl = gsap.timeline({ onComplete: completeIntro });
     timelineRef.current = tl;
 
     tl.call(() => playSfx('intro-awakening'))
       .to(introProgressRef, {
-        current: 0.15,
-        duration: 0.34 * speedFactor,
+        current: 0.18,
+        duration: 0.22 * speedFactor,
         ease: 'power2.out',
       })
       .to(introProgressRef, {
-        current: 0.52,
-        duration: 0.82 * speedFactor,
+        current: 0.56,
+        duration: 0.48 * speedFactor,
         ease: 'power2.inOut',
       })
       .call(() => playSfx('intro-assemble'))
       .to(introProgressRef, {
-        current: 0.76,
-        duration: 0.66 * speedFactor,
+        current: 0.8,
+        duration: 0.4 * speedFactor,
         ease: 'power2.out',
       })
       .call(() => playSfx('intro-reveal'))
       .to(introProgressRef, {
-        current: 0.92,
-        duration: 0.58 * speedFactor,
+        current: 0.94,
+        duration: 0.32 * speedFactor,
         ease: 'power3.out',
       })
       .call(() => setIntroPhase('completing'))
       .to(introProgressRef, {
         current: 1,
-        duration: 0.42 * speedFactor,
+        duration: 0.22 * speedFactor,
         ease: 'power3.out',
       });
   }, [

@@ -121,3 +121,10 @@ html.rivalz-custom-cursor [data-cursor] {
 .rivalz-sweep-sheen {
   animation: rivalz-light-sweep 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
+
+.pixel-art {
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}

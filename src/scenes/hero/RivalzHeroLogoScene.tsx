@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BRAND_CONFIG } from '../../config/brand';
@@ -13,6 +13,19 @@ import {
   type LogoBoxBounds,
   type LogoDragControlState,
 } from '../logo/RivalzLogo3D';
+import { HeroAtmosphericParticles } from './HeroAtmosphericParticles';
+import { HeroCurvedRibbonField } from './HeroCurvedRibbonMesh';
+import {
+  buildHeroTypographyAtlas,
+  waitForAntonFont,
+  type HeroTypographyAtlas,
+} from './HeroTypographyAtlas';
+import {
+  HERO_COLORS,
+  computeHeroTimelineState,
+  updateDampedScroll,
+  type HeroTimelineState,
+} from './heroTimelineConfig';
 
 interface ExtendedDragState extends LogoDragControlState {
   startX: number;
@@ -25,29 +38,141 @@ interface ExtendedDragState extends LogoDragControlState {
   pinchStartZoom: number;
 }
 
-const StudioLogoCameraRig: React.FC<{
+const VOID_BACKDROP_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy * 2.0, 0.9999, 1.0);
+  }
+`;
+
+const VOID_BACKDROP_FRAGMENT = /* glsl */ `
+  uniform vec2 uPointer;
+  uniform float uScroll;
+  uniform float uRimBoost;
+  uniform float uAspect;
+  varying vec2 vUv;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  void main() {
+    vec2 centered = (vUv - 0.5) * vec2(max(0.5, uAspect), 1.0);
+    vec2 focus = vec2(uPointer.x * 0.14, uPointer.y * 0.1) * vec2(max(0.5, uAspect), 1.0);
+
+    float distCenter = length(centered - focus * 0.5);
+    float plumField = exp(-distCenter * distCenter * 2.8);
+    float vignette = smoothstep(1.32, 0.25, length(centered));
+
+    vec3 cBlack = vec3(0.0196, 0.0196, 0.0275); // #050507
+    vec3 cVoid  = vec3(0.0431, 0.0353, 0.0627); // #0B0910
+    vec3 cPlum  = vec3(0.0902, 0.0431, 0.1490); // #170B26
+
+    vec3 col = mix(cBlack, cVoid, vignette * 0.9);
+    col = mix(col, cPlum, plumField * (0.58 + uRimBoost * 0.28) * (1.0 - uScroll * 0.18));
+
+    // Procedural subtle dithering breaks near-black 8-bit quantization banding
+    float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
+    gl_FragColor = vec4(col + dither, 1.0);
+  }
+`;
+
+const HeroVoidBackdrop: React.FC<{
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
-  scrollProgressRef: React.MutableRefObject<number>;
+  timelineStateRef: React.MutableRefObject<HeroTimelineState>;
+}> = ({ pointerRef, timelineStateRef }) => {
+  const { size } = useThree();
+
+  const material = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uPointer: { value: new THREE.Vector2(0, 0) },
+          uScroll: { value: 0 },
+          uRimBoost: { value: 0 },
+          uAspect: { value: 1.77 },
+        },
+        vertexShader: VOID_BACKDROP_VERTEX,
+        fragmentShader: VOID_BACKDROP_FRAGMENT,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      material.dispose();
+    };
+  }, [material]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const st = timelineStateRef.current;
+    material.uniforms.uAspect.value = Math.max(0.45, size.width / Math.max(1, size.height));
+    material.uniforms.uScroll.value = st.progress;
+    material.uniforms.uRimBoost.value = st.logoRimIntensity - 1.0;
+    material.uniforms.uPointer.value.x = THREE.MathUtils.damp(
+      material.uniforms.uPointer.value.x,
+      pointerRef.current.x,
+      4.5,
+      dt,
+    );
+    material.uniforms.uPointer.value.y = THREE.MathUtils.damp(
+      material.uniforms.uPointer.value.y,
+      pointerRef.current.y,
+      4.5,
+      dt,
+    );
+  });
+
+  return (
+    <mesh material={material} renderOrder={-10} frustumCulled={false}>
+      <planeGeometry args={[1, 1]} />
+    </mesh>
+  );
+};
+
+interface HeroSceneCoreProps {
+  pointerRef: React.MutableRefObject<{ x: number; y: number }>;
+  targetScrollProgressRef: React.MutableRefObject<number>;
   hoveredRef: React.MutableRefObject<boolean>;
   dragRef: React.MutableRefObject<ExtendedDragState>;
   separatePulseRef: React.MutableRefObject<number>;
   quality: ReturnType<typeof usePerformance>['qualityLevel'];
   reducedMotion: boolean;
+  isMobileViewport: boolean;
+  freezeTimeline: boolean;
+  onTimelineFrame?: (state: HeroTimelineState) => void;
   onClickLogo: () => void;
   onReady?: () => void;
-}> = ({
+}
+
+const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
   pointerRef,
-  scrollProgressRef,
+  targetScrollProgressRef,
   hoveredRef,
   dragRef,
   separatePulseRef,
   quality,
   reducedMotion,
+  isMobileViewport,
+  freezeTimeline,
+  onTimelineFrame,
   onClickLogo,
   onReady,
 }) => {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
   const { introProgressRef } = useIntro();
+
+  const [atlas, setAtlas] = useState<HeroTypographyAtlas | null>(null);
+  const dampedScrollRef = useRef<number>(targetScrollProgressRef.current);
+  const timelineStateRef = useRef<HeroTimelineState>(
+    computeHeroTimelineState(targetScrollProgressRef.current),
+  );
 
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const sweepLightRef = useRef<THREE.PointLight>(null);
@@ -60,23 +185,57 @@ const StudioLogoCameraRig: React.FC<{
     centerOffset: [0, 0, 0],
   });
 
+  // Load Anton webfont cleanly before building the GPU 4096px typography texture atlas
+  useEffect(() => {
+    let alive = true;
+    let localAtlas: HeroTypographyAtlas | null = null;
+
+    void waitForAntonFont().then(() => {
+      if (!alive) return;
+      const maxTex = gl.capabilities.maxTextureSize || 4096;
+      const maxAniso = gl.capabilities.getMaxAnisotropy() || 4;
+      localAtlas = buildHeroTypographyAtlas(maxTex, maxAniso);
+      setAtlas(localAtlas);
+    });
+
+    return () => {
+      alive = false;
+      localAtlas?.dispose();
+    };
+  }, [gl]);
+
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     const introP = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
-    const scrollP = THREE.MathUtils.clamp(scrollProgressRef.current, 0, 1);
 
+    if (!freezeTimeline) {
+      if (reducedMotion) {
+        dampedScrollRef.current = targetScrollProgressRef.current;
+      } else {
+        dampedScrollRef.current = updateDampedScroll(
+          dampedScrollRef.current,
+          targetScrollProgressRef.current,
+          dt,
+          6.32,
+        );
+      }
+      timelineStateRef.current = computeHeroTimelineState(dampedScrollRef.current);
+      onTimelineFrame?.(timelineStateRef.current);
+    }
+
+    const st = timelineStateRef.current;
     const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
     const vFovRad = THREE.MathUtils.degToRad(34);
     const tanHalfV = Math.tan(vFovRad / 2);
     const tanHalfH = tanHalfV * aspect;
 
-    // Frame using true Box3 bounds with generous perimeter breathing room so no clipping occurs
-    const fillRatioW = aspect < 0.85 ? 0.80 : aspect < 1.35 ? 0.66 : 0.56;
-    const fillRatioH = aspect < 0.85 ? 0.66 : 0.64;
+    // Target 42-46% viewport width on desktop initially; responsive headroom on smaller viewports
+    const fillRatioW = aspect < 0.85 ? 0.72 : aspect < 1.35 ? 0.54 : 0.44;
+    const fillRatioH = aspect < 0.85 ? 0.54 : 0.56;
     const { width, height, depth } = boundsRef.current;
     const distW = width / 2 / (tanHalfH * fillRatioW) + depth * 0.5;
     const distH = height / 2 / (tanHalfV * fillRatioH) + depth * 0.5;
-    const baseDist = Math.max(distW, distH, 6.25);
+    const baseDist = Math.max(distW, distH, 7.2);
 
     zoomCurrentRef.current = THREE.MathUtils.damp(
       zoomCurrentRef.current,
@@ -87,18 +246,17 @@ const StudioLogoCameraRig: React.FC<{
 
     const interact = THREE.MathUtils.smoothstep(introP, 0.78, 1.0);
     const introOffsetZ = (1 - THREE.MathUtils.smoothstep(introP, 0.16, 0.85)) * 0.85;
-    const targetZ =
-      Math.max(4.4, (baseDist + introOffsetZ + scrollP * 1.45) / zoomCurrentRef.current);
+    const targetZ = Math.max(5.0, (baseDist + introOffsetZ) / zoomCurrentRef.current);
 
     camera.position.x = THREE.MathUtils.damp(
       camera.position.x,
-      pointerRef.current.x * 0.14 * interact,
+      pointerRef.current.x * 0.12 * interact,
       4.8,
       dt,
     );
     camera.position.y = THREE.MathUtils.damp(
       camera.position.y,
-      pointerRef.current.y * 0.08 * interact - scrollP * 0.16,
+      pointerRef.current.y * 0.08 * interact,
       4.8,
       dt,
     );
@@ -106,13 +264,13 @@ const StudioLogoCameraRig: React.FC<{
     camera.lookAt(0, 0, 0);
 
     const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.5, 0.9);
-    const scrollAtten = 1 - scrollP * 0.55;
+    const rimEnergy = st.logoRimIntensity;
 
     if (keyLightRef.current) {
-      keyLightRef.current.intensity = 1.5 * surfaceLum * scrollAtten;
+      keyLightRef.current.intensity = 1.55 * surfaceLum;
     }
     if (rimLightRef.current) {
-      rimLightRef.current.intensity = 5.6 * surfaceLum * scrollAtten;
+      rimLightRef.current.intensity = 5.8 * surfaceLum * rimEnergy;
     }
   });
 
@@ -120,16 +278,16 @@ const StudioLogoCameraRig: React.FC<{
 
   return (
     <>
+      <HeroVoidBackdrop pointerRef={pointerRef} timelineStateRef={timelineStateRef} />
       <StudioEnvironment />
 
-      {/* Cool moonlight studio ambient */}
-      <hemisphereLight args={['#DEDAF0', '#08070B', 0.44]} />
+      {/* Cool studio atmospheric fill + obsidian contrast key & violet rim */}
+      <hemisphereLight args={['#E0DCF4', HERO_COLORS.obsidianBlack, 0.44]} />
 
-      {/* Primary sculptural key light with soft shadow relief */}
       <directionalLight
         ref={keyLightRef}
         position={[4.8, 6.8, 5.4]}
-        intensity={1.5}
+        intensity={1.55}
         color="#F4F2FA"
         castShadow={quality === 'ultra' || quality === 'high'}
         shadow-mapSize-width={1024}
@@ -138,10 +296,8 @@ const StudioLogoCameraRig: React.FC<{
         shadow-normalBias={0.015}
       />
 
-      {/* Soft cool frontal fill so purple & white tones remain crisp and true */}
-      <directionalLight position={[-3.2, 1.4, 5.5]} intensity={0.7} color="#EFEBF9" />
+      <directionalLight position={[-3.2, 1.4, 5.5]} intensity={0.72} color="#EFEBF9" />
 
-      {/* Cursor-responsive specular highlight sweeping across bevels */}
       <pointLight
         ref={sweepLightRef}
         position={[0.3, 1.05, 4.2]}
@@ -150,27 +306,43 @@ const StudioLogoCameraRig: React.FC<{
         color="#F3EAFF"
       />
 
-      {/* Controlled deep-violet rim separating dark obsidian edges from #08070B backdrop */}
       {!isMinimal && (
         <spotLight
           ref={rimLightRef}
           position={[0, 2.5, -5.0]}
-          angle={0.8}
-          penumbra={0.92}
-          intensity={5.6}
-          color="#8429E8"
+          angle={0.85}
+          penumbra={0.9}
+          intensity={5.8}
+          color={HERO_COLORS.rivalzPurple}
         />
       )}
 
+      {/* Atmospheric particles & subtle Minecraft obsidian fragments behind foreground logo */}
+      <HeroAtmosphericParticles
+        timelineStateRef={timelineStateRef}
+        reducedMotion={reducedMotion}
+        isLightweight={isMinimal}
+      />
+
+      {/* Curved cylindrical 56-segment ribbon typography rendered strictly behind logo silhouette */}
+      <HeroCurvedRibbonField
+        atlas={atlas}
+        timelineStateRef={timelineStateRef}
+        isMobileViewport={isMobileViewport}
+      />
+
+      {/* Persistent Official 3D Rivalz SMP Logo in Opaque Foreground */}
       <RivalzLogo3D
         quality={quality}
         reducedMotion={reducedMotion}
         pointerRef={pointerRef}
-        scrollProgressRef={scrollProgressRef}
+        scrollProgressRef={targetScrollProgressRef}
         introProgressRef={introProgressRef}
         hoveredRef={hoveredRef}
         dragRef={dragRef}
         separatePulseRef={separatePulseRef}
+        heroTimelineRef={timelineStateRef}
+        isMobileViewport={isMobileViewport}
         sweepLightRef={sweepLightRef}
         onBoundsReady={(b) => {
           boundsRef.current = b;
@@ -183,7 +355,7 @@ const StudioLogoCameraRig: React.FC<{
 };
 
 export const StaticLogoHeroFallback: React.FC = () => (
-  <div className="relative w-full h-full flex items-center justify-center px-6">
+  <div className="relative w-full h-full flex items-center justify-center px-6 bg-[#050507]">
     <RivalzLogo
       size="hero"
       priority
@@ -195,22 +367,29 @@ export const StaticLogoHeroFallback: React.FC = () => (
 interface RivalzHeroLogoSceneProps {
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
   externalScrollProgressRef?: React.MutableRefObject<number>;
+  freezeTimeline?: boolean;
+  onTimelineFrame?: (state: HeroTimelineState) => void;
   onSceneReady?: () => void;
 }
 
 export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
   pointerRef,
   externalScrollProgressRef,
+  freezeTimeline = false,
+  onTimelineFrame,
   onSceneReady,
 }) => {
   const { qualityLevel, profile, capabilities, isPageVisible } = usePerformance();
   const { playSfx } = useAudio();
   const internalScrollRef = useRef<number>(0);
-  const scrollProgressRef = externalScrollProgressRef || internalScrollRef;
+  const targetScrollProgressRef = externalScrollProgressRef || internalScrollRef;
   const hoveredRef = useRef<boolean>(false);
   const separatePulseRef = useRef<number>(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+
   const [contextLost, setContextLost] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [inViewport, setInViewport] = useState(true);
 
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
 
@@ -231,6 +410,22 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
     pinchStartZoom: 1,
   });
 
+  // Suspend WebGL render loop cleanly when scrolled below the sticky hero container
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]) {
+          setInViewport(entries[0].isIntersecting);
+        }
+      },
+      { threshold: 0.02 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     if (qualityLevel === 'static' || !capabilities.webglSupported || contextLost) {
       onSceneReady?.();
@@ -250,6 +445,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
   return (
     <WebGLErrorBoundary fallback={<StaticLogoHeroFallback />}>
       <div
+        ref={containerRef}
         className={`relative w-full h-full select-none touch-pan-y ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
@@ -358,8 +554,8 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
           setIsDragging(false);
         }}
         onWheel={(e) => {
-          // Controlled zoom when dragging or holding Ctrl/Alt; never hijack normal page scrolling
-          if (!e.ctrlKey && !e.altKey && !dragRef.current.dragging) return;
+          // Only intercept intentional pinch/ctrl zoom so page scroll stays 100% smooth
+          if (!e.ctrlKey && !e.altKey) return;
           e.preventDefault();
           dragRef.current.zoomScale = THREE.MathUtils.clamp(
             dragRef.current.zoomScale - e.deltaY * 0.0012,
@@ -370,21 +566,21 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
         }}
       >
         <Canvas
-          dpr={profile.dpr}
+          dpr={Math.min(profile.dpr, 2)}
           shadows={profile.shadows}
-          frameloop={!isPageVisible ? 'never' : 'always'}
-          camera={{ position: [0, 0.04, 8.2], fov: 34, near: 0.1, far: 50 }}
+          frameloop={!isPageVisible || !inViewport ? 'never' : 'always'}
+          camera={{ position: [0, 0.04, 10.6], fov: 34, near: 0.1, far: 50 }}
           gl={{
-            alpha: true,
+            alpha: false,
             antialias: profile.antialias,
             powerPreference: 'high-performance',
-            toneMapping: THREE.NeutralToneMapping,
-            toneMappingExposure: 1.0,
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: 1.04,
             outputColorSpace: THREE.SRGBColorSpace,
           }}
           onCreated={({ gl }) => {
             const canvas = gl.domElement;
-            gl.setClearColor(0x000000, 0);
+            gl.setClearColor(new THREE.Color(HERO_COLORS.obsidianBlack), 1);
             const handleLost = (ev: Event) => {
               ev.preventDefault();
               setContextLost(true);
@@ -396,14 +592,17 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
             canvas.addEventListener('webglcontextrestored', handleRestored, false);
           }}
         >
-          <StudioLogoCameraRig
+          <HeroSceneCore
             pointerRef={pointerRef}
-            scrollProgressRef={scrollProgressRef}
+            targetScrollProgressRef={targetScrollProgressRef}
             hoveredRef={hoveredRef}
             dragRef={dragRef}
             separatePulseRef={separatePulseRef}
             quality={qualityLevel}
             reducedMotion={capabilities.reducedMotion}
+            isMobileViewport={capabilities.isMobileViewport}
+            freezeTimeline={freezeTimeline}
+            onTimelineFrame={onTimelineFrame}
             onClickLogo={handleClickLogo}
             onReady={onSceneReady}
           />

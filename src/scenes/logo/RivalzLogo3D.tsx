@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { createRivalzLogoMaterials } from '../../design-system/materials/logoMaterials';
 import { ensureIndexedTangents } from '../../engine/rendering/StudioEnvironment';
 import type { QualityLevel } from '../../types/brand';
+import {
+  LOGO_MOTION_CONFIG,
+  type HeroTimelineState,
+} from '../hero/heroTimelineConfig';
 import { RIVALZ_LOGO_VECTORS, type LogoVectorShape } from './rivalzLogoVectors';
 
 interface UvBounds {
@@ -358,6 +362,8 @@ export interface RivalzLogo3DProps {
   hoveredRef: React.MutableRefObject<boolean>;
   dragRef: React.MutableRefObject<LogoDragControlState>;
   separatePulseRef: React.MutableRefObject<number>;
+  heroTimelineRef?: React.MutableRefObject<HeroTimelineState>;
+  isMobileViewport?: boolean;
   sweepLightRef?: React.RefObject<THREE.PointLight | null>;
   onBoundsReady?: (bounds: LogoBoxBounds) => void;
   onClickLogo?: () => void;
@@ -373,6 +379,8 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   hoveredRef,
   dragRef,
   separatePulseRef,
+  heroTimelineRef,
+  isMobileViewport = false,
   sweepLightRef,
   onBoundsReady,
   onClickLogo,
@@ -478,11 +486,12 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.62, 0.90);
     const interactWeight = THREE.MathUtils.smoothstep(introP, 0.85, 1.0);
 
-    // Subtle scroll-aware lighting evolution
-    const scrollLightDrop = 1 - scrollP * 0.45;
-    materials.rivalzFront.emissiveIntensity = (0.04 + 0.16 * surfaceLum) * scrollLightDrop;
-    materials.rivalzBevel.emissiveIntensity = (0.03 + 0.14 * surfaceLum) * scrollLightDrop;
-    materials.purpleBorderMat.emissiveIntensity = (0.04 + 0.18 * surfaceLum) * scrollLightDrop;
+    // Subtle scroll-aware lighting & Phase Two obsidian edge glow evolution
+    const heroSt = heroTimelineRef?.current;
+    const rimMul = heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.45;
+    materials.rivalzFront.emissiveIntensity = (0.04 + 0.16 * surfaceLum) * rimMul;
+    materials.rivalzBevel.emissiveIntensity = (0.03 + 0.15 * surfaceLum) * rimMul;
+    materials.purpleBorderMat.emissiveIntensity = (0.04 + 0.18 * surfaceLum) * rimMul;
 
     RIVALZ_LETTER_OFFSETS.forEach((off, idx) => {
       const mesh = rivalzRefs.current[idx];
@@ -549,41 +558,123 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     if (rootRef.current) {
       rootRef.current.visible = lettersReveal > 0.01 || introP > 0.4;
 
-      const pointerYaw = px * 0.14 * interactWeight;
-      const pointerPitch = -py * 0.08 * interactWeight;
+      if (heroSt) {
+        const ptrInf = LOGO_MOTION_CONFIG.pointerInfluence;
+        const pointerYaw = px * ptrInf.yaw * interactWeight;
+        const pointerPitch = -py * ptrInf.pitch * interactWeight;
+        const idleRoll = reducedMotion
+          ? 0
+          : Math.sin(t * 0.45) * LOGO_MOTION_CONFIG.idleRollAmplitude;
+        const scrollRoll = reducedMotion
+          ? 0
+          : Math.sin(heroSt.progress * Math.PI * 2.0) *
+            LOGO_MOTION_CONFIG.scrollRollAmplitude;
 
-      currentYawRef.current = THREE.MathUtils.damp(
-        currentYawRef.current,
-        drag.targetYaw + pointerYaw,
-        6.5,
-        dt,
-      );
-      currentPitchRef.current = THREE.MathUtils.damp(
-        currentPitchRef.current,
-        drag.targetPitch + pointerPitch - scrollP * 0.16,
-        6.5,
-        dt,
-      );
+        currentYawRef.current = THREE.MathUtils.damp(
+          currentYawRef.current,
+          drag.targetYaw + pointerYaw,
+          6.5,
+          dt,
+        );
+        currentPitchRef.current = THREE.MathUtils.damp(
+          currentPitchRef.current,
+          drag.targetPitch + pointerPitch,
+          6.5,
+          dt,
+        );
 
-      // Levitation centered strictly around true Box3 origin (0,0,0), receding smoothly on scroll
-      const levitationY = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.025;
-      const targetY = levitationY + scrollP * 0.42;
-      const targetZ = hoverMixRef.current * 0.07 * interactWeight - scrollP * 2.1;
+        const bobY = reducedMotion
+          ? 0
+          : Math.sin(t * LOGO_MOTION_CONFIG.bobFrequency) *
+            LOGO_MOTION_CONFIG.bobAmplitude;
+        const panelPresence = Math.max(
+          heroSt.firstPanelOpacity,
+          heroSt.secondPanelOpacity,
+        );
+        const sideShiftX = isMobileViewport
+          ? 0
+          : heroSt.logoOffsetRatio * LOGO_MOTION_CONFIG.panelSideOffset * 6.2;
+        const mobileLiftY = isMobileViewport ? panelPresence * 0.62 : 0;
 
-      rootRef.current.rotation.y = currentYawRef.current;
-      rootRef.current.rotation.x = currentPitchRef.current;
-      rootRef.current.position.y = THREE.MathUtils.damp(
-        rootRef.current.position.y,
-        targetY,
-        5.0,
-        dt,
-      );
-      rootRef.current.position.z = THREE.MathUtils.damp(
-        rootRef.current.position.z,
-        targetZ,
-        5.0,
-        dt,
-      );
+        const targetX = sideShiftX + px * ptrInf.x * interactWeight;
+        const targetY = bobY + mobileLiftY + py * ptrInf.y * interactWeight;
+        const targetZ =
+          hoverMixRef.current * 0.07 * interactWeight +
+          py * ptrInf.z * interactWeight;
+
+        const targetScale = isMobileViewport
+          ? 1 + (heroSt.logoScale - 1) * 0.45
+          : heroSt.logoScale;
+
+        rootRef.current.rotation.y = currentYawRef.current;
+        rootRef.current.rotation.x = currentPitchRef.current;
+        rootRef.current.rotation.z = THREE.MathUtils.damp(
+          rootRef.current.rotation.z,
+          idleRoll + scrollRoll,
+          5.0,
+          dt,
+        );
+        rootRef.current.position.x = THREE.MathUtils.damp(
+          rootRef.current.position.x,
+          targetX,
+          5.6,
+          dt,
+        );
+        rootRef.current.position.y = THREE.MathUtils.damp(
+          rootRef.current.position.y,
+          targetY,
+          5.6,
+          dt,
+        );
+        rootRef.current.position.z = THREE.MathUtils.damp(
+          rootRef.current.position.z,
+          targetZ,
+          5.6,
+          dt,
+        );
+        const nextScale = THREE.MathUtils.damp(
+          rootRef.current.scale.x,
+          targetScale,
+          5.6,
+          dt,
+        );
+        rootRef.current.scale.setScalar(nextScale);
+      } else {
+        const pointerYaw = px * 0.14 * interactWeight;
+        const pointerPitch = -py * 0.08 * interactWeight;
+
+        currentYawRef.current = THREE.MathUtils.damp(
+          currentYawRef.current,
+          drag.targetYaw + pointerYaw,
+          6.5,
+          dt,
+        );
+        currentPitchRef.current = THREE.MathUtils.damp(
+          currentPitchRef.current,
+          drag.targetPitch + pointerPitch - scrollP * 0.16,
+          6.5,
+          dt,
+        );
+
+        const levitationY = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.025;
+        const targetY = levitationY + scrollP * 0.42;
+        const targetZ = hoverMixRef.current * 0.07 * interactWeight - scrollP * 2.1;
+
+        rootRef.current.rotation.y = currentYawRef.current;
+        rootRef.current.rotation.x = currentPitchRef.current;
+        rootRef.current.position.y = THREE.MathUtils.damp(
+          rootRef.current.position.y,
+          targetY,
+          5.0,
+          dt,
+        );
+        rootRef.current.position.z = THREE.MathUtils.damp(
+          rootRef.current.position.z,
+          targetZ,
+          5.0,
+          dt,
+        );
+      }
     }
 
     if (sweepLightRef?.current) {
@@ -607,7 +698,9 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       );
       sweepLightRef.current.intensity = THREE.MathUtils.damp(
         sweepLightRef.current.intensity,
-        (3.5 + hoverMixRef.current * 1.6) * surfaceLum * (1 - scrollP * 0.6),
+        (3.5 + hoverMixRef.current * 1.6) *
+          surfaceLum *
+          (heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.6),
         4.5,
         dt,
       );

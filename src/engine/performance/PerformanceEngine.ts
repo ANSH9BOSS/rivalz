@@ -124,23 +124,20 @@ export function selectAutomaticQuality(
   if (caps.reducedMotion) return 'minimal';
 
   if (caps.isSoftwareGl) {
-    return 'balanced';
+    return 'low';
   }
 
   if (measuredFps !== null) {
-    if (measuredFps < 24) return 'low';
-    if (measuredFps < 38) return 'balanced';
-    if (measuredFps < 52) return 'high';
-    if (!caps.isMobileViewport) return 'ultra';
+    if (measuredFps < 26) return 'low';
+    if (measuredFps < 44) return 'balanced';
+    return 'high';
   }
 
-  if (!caps.isMobileViewport) {
-    if (caps.hardwareConcurrency >= 8) return 'ultra';
-    if (caps.hardwareConcurrency >= 4) return 'high';
-    return 'balanced';
+  if (caps.isMobileViewport) {
+    return caps.hardwareConcurrency >= 6 ? 'balanced' : 'low';
   }
 
-  return caps.hardwareConcurrency >= 6 ? 'high' : 'balanced';
+  return caps.hardwareConcurrency >= 4 ? 'high' : 'balanced';
 }
 
 export function computeTargetDpr(
@@ -152,29 +149,22 @@ export function computeTargetDpr(
   const vw = Math.max(1, caps.viewportWidth || 1920);
   const vh = Math.max(1, caps.viewportHeight || 1080);
   const nativeDpr = Math.max(1, caps.devicePixelRatio || 1);
-  // Respect common WebGL max drawing-buffer limits (4096px) cleanly
-  const maxSafeDimDpr = 4096 / Math.max(vw, vh);
+  // Keep buffer well within real-time 60 FPS GPU fill-rate budgets while supporting native 4K displays
+  const maxDimCap = 3840 / Math.max(vw, vh);
 
   switch (level) {
     case 'ultra': {
-      // Scale drawing buffer toward true 4K UHD (3840px wide on desktop) without clipping
-      const target4kDpr = caps.isMobileViewport
-        ? Math.max(nativeDpr, 2.0)
-        : Math.max(nativeDpr, 3840 / vw);
+      const targetUltra = caps.isMobileViewport
+        ? Math.min(nativeDpr, 2.0)
+        : Math.max(nativeDpr, Math.min(2.0, 2560 / vw));
       return Number(
-        Math.min(Math.max(1, target4kDpr), 2.5, maxSafeDimDpr).toFixed(3),
+        Math.min(Math.max(1, targetUltra), 2.0, maxDimCap).toFixed(3),
       );
     }
-    case 'high': {
-      const targetQhdDpr = caps.isMobileViewport
-        ? Math.max(nativeDpr, 1.5)
-        : Math.max(nativeDpr, 2560 / vw);
-      return Number(
-        Math.min(Math.max(1, targetQhdDpr), 2.0, maxSafeDimDpr).toFixed(3),
-      );
-    }
+    case 'high':
+      return Number(Math.min(nativeDpr, 1.5, maxDimCap).toFixed(3));
     case 'balanced':
-      return Number(Math.min(nativeDpr, 1.35, maxSafeDimDpr).toFixed(3));
+      return Number(Math.min(nativeDpr, 1.25, maxDimCap).toFixed(3));
     case 'low':
     case 'minimal':
     case 'static':
@@ -197,33 +187,33 @@ export function getQualityProfile(
         dpr,
         antialias: !sw,
         msaaSamples: sw ? 0 : caps.webgl2Supported ? 4 : 0,
-        smaa: !sw,
+        smaa: false,
         bloom: !sw,
         shadows: !sw,
-        shadowMapSize: sw ? 0 : 2048,
-        reflectorRes: sw ? 0 : 1024,
+        shadowMapSize: sw ? 0 : 1024,
+        reflectorRes: 0,
         transmission: !sw,
         anisotropy: 16,
-        instanceCount: 44,
+        instanceCount: 32,
         shaderGrain: true,
-        toneMappingExposure: 1.18,
+        toneMappingExposure: 1.12,
       };
     case 'high':
       return {
         level,
         dpr,
         antialias: !sw,
-        msaaSamples: sw ? 0 : caps.webgl2Supported ? 2 : 0,
+        msaaSamples: 0,
         smaa: false,
-        bloom: !sw,
+        bloom: false,
         shadows: !sw,
         shadowMapSize: sw ? 0 : 1024,
-        reflectorRes: sw ? 0 : 512,
-        transmission: !sw,
+        reflectorRes: 0,
+        transmission: false,
         anisotropy: 8,
-        instanceCount: 32,
+        instanceCount: 24,
         shaderGrain: true,
-        toneMappingExposure: 1.15,
+        toneMappingExposure: 1.1,
       };
     case 'balanced':
       return {
@@ -232,15 +222,15 @@ export function getQualityProfile(
         antialias: !sw,
         msaaSamples: 0,
         smaa: false,
-        bloom: !sw,
+        bloom: false,
         shadows: false,
         shadowMapSize: 0,
         reflectorRes: 0,
         transmission: false,
         anisotropy: 4,
-        instanceCount: 22,
-        shaderGrain: true,
-        toneMappingExposure: 1.12,
+        instanceCount: 16,
+        shaderGrain: false,
+        toneMappingExposure: 1.08,
       };
     case 'low':
       return {
@@ -255,9 +245,9 @@ export function getQualityProfile(
         reflectorRes: 0,
         transmission: false,
         anisotropy: 2,
-        instanceCount: 16,
+        instanceCount: 12,
         shaderGrain: false,
-        toneMappingExposure: 1.1,
+        toneMappingExposure: 1.06,
       };
     case 'minimal':
       return {
@@ -272,9 +262,9 @@ export function getQualityProfile(
         reflectorRes: 0,
         transmission: false,
         anisotropy: 1,
-        instanceCount: 12,
+        instanceCount: 8,
         shaderGrain: false,
-        toneMappingExposure: 1.08,
+        toneMappingExposure: 1.04,
       };
     case 'static':
     default:

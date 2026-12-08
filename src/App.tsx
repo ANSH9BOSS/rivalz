@@ -27,6 +27,11 @@ const ConceptDetailPage = React.lazy(() =>
     default: m.ConceptDetailPage,
   })),
 );
+const CorruptedExperiencePage = React.lazy(() =>
+  import('./pages/CorruptedExperiencePage').then((m) => ({
+    default: m.CorruptedExperiencePage,
+  })),
+);
 const PlaceholderRoutePage = React.lazy(() =>
   import('./pages/PlaceholderRoutePage').then((m) => ({
     default: m.PlaceholderRoutePage,
@@ -102,7 +107,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             <Route path="/concepts" element={<ConceptsPage />} />
             <Route
               path="/concepts/corrupted"
-              element={<ConceptDetailPage conceptId="corrupted" />}
+              element={<CorruptedExperiencePage />}
             />
             <Route
               path="/concepts/ranked"
@@ -120,6 +125,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                   eyebrow="Semi-Private Governance"
                   summary="Official RivalzSmp conduct, 10-player team limits, and competitive fair-play regulations published by the administration."
                   integrationTarget="static-pending"
+                  minecraftAssetId="minecraft:enchanted_book"
                 />
               }
             />
@@ -132,6 +138,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                   eyebrow="Competitive Format"
                   summary="Maces are unlimited, subject to existing approved kit rules. Full enchantment and item specifications will be synced directly from the server team."
                   integrationTarget="static-pending"
+                  minecraftAssetId="minecraft:mace"
                 />
               }
             />
@@ -143,6 +150,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                   eyebrow="Crafting Schematics"
                   summary="Verified RivalzSmp crafting schematics and ingredient matrices will appear here upon release."
                   integrationTarget="static-pending"
+                  minecraftAssetId="minecraft:netherite_ingot"
                 />
               }
             />
@@ -154,6 +162,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                   eyebrow="Semi-Private Node"
                   summary="Authorized status diagnostics and connection details for play.rivalzsmp.fun."
                   integrationTarget="minecraft"
+                  minecraftAssetId="minecraft:end_crystal"
                 />
               }
             />
@@ -231,7 +240,7 @@ export default function App() {
 
   // Safety ceiling so non-WebGL or delayed environments never stall the loader
   useEffect(() => {
-    const fallbackTimer = window.setTimeout(() => setAssetsReady(true), 1600);
+    const fallbackTimer = window.setTimeout(() => setAssetsReady(true), 800);
     return () => window.clearTimeout(fallbackTimer);
   }, []);
 
