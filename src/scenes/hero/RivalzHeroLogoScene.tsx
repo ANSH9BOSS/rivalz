@@ -10,9 +10,9 @@ import { WebGLErrorBoundary } from '../../engine/rendering/WebGLCanvasHost';
 import { RivalzLogo } from '../../components/brand/RivalzLogo';
 import {
   RivalzLogo3D,
+  type LogoBoxBounds,
   type LogoDragControlState,
 } from '../logo/RivalzLogo3D';
-import { RIVALZ_LOGO_VECTORS } from '../logo/rivalzLogoVectors';
 
 interface ExtendedDragState extends LogoDragControlState {
   startX: number;
@@ -53,23 +53,30 @@ const StudioLogoCameraRig: React.FC<{
   const sweepLightRef = useRef<THREE.PointLight>(null);
   const rimLightRef = useRef<THREE.SpotLight>(null);
   const zoomCurrentRef = useRef(1);
+  const boundsRef = useRef<LogoBoxBounds>({
+    width: 5.5,
+    height: 1.9,
+    depth: 0.56,
+    centerOffset: [0, 0, 0],
+  });
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
     const introP = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
     const scrollP = THREE.MathUtils.clamp(scrollProgressRef.current, 0, 1);
 
-    const aspect = Math.max(0.42, size.width / Math.max(1, size.height));
+    const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
     const vFovRad = THREE.MathUtils.degToRad(34);
     const tanHalfV = Math.tan(vFovRad / 2);
     const tanHalfH = tanHalfV * aspect;
 
-    // Frame the horizontal 3D Rivalz SMP logo with generous perimeter breathing room
-    const fillRatioW = aspect < 0.85 ? 0.78 : aspect < 1.35 ? 0.64 : 0.54;
-    const fillRatioH = aspect < 0.85 ? 0.68 : 0.62;
-    const distW = RIVALZ_LOGO_VECTORS.width / 2 / (tanHalfH * fillRatioW);
-    const distH = RIVALZ_LOGO_VECTORS.height / 2 / (tanHalfV * fillRatioH);
-    const baseDist = Math.max(distW, distH, 6.2);
+    // Frame using true Box3 bounds with generous perimeter breathing room so no clipping occurs
+    const fillRatioW = aspect < 0.85 ? 0.80 : aspect < 1.35 ? 0.66 : 0.56;
+    const fillRatioH = aspect < 0.85 ? 0.66 : 0.64;
+    const { width, height, depth } = boundsRef.current;
+    const distW = width / 2 / (tanHalfH * fillRatioW) + depth * 0.5;
+    const distH = height / 2 / (tanHalfV * fillRatioH) + depth * 0.5;
+    const baseDist = Math.max(distW, distH, 6.25);
 
     zoomCurrentRef.current = THREE.MathUtils.damp(
       zoomCurrentRef.current,
@@ -85,27 +92,27 @@ const StudioLogoCameraRig: React.FC<{
 
     camera.position.x = THREE.MathUtils.damp(
       camera.position.x,
-      pointerRef.current.x * 0.16 * interact,
+      pointerRef.current.x * 0.14 * interact,
       4.8,
       dt,
     );
     camera.position.y = THREE.MathUtils.damp(
       camera.position.y,
-      0.04 + pointerRef.current.y * 0.09 * interact - scrollP * 0.18,
+      pointerRef.current.y * 0.08 * interact - scrollP * 0.16,
       4.8,
       dt,
     );
     camera.position.z = THREE.MathUtils.damp(camera.position.z, targetZ, 4.8, dt);
-    camera.lookAt(0, -0.02, 0);
+    camera.lookAt(0, 0, 0);
 
     const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.5, 0.9);
     const scrollAtten = 1 - scrollP * 0.55;
 
     if (keyLightRef.current) {
-      keyLightRef.current.intensity = 1.45 * surfaceLum * scrollAtten;
+      keyLightRef.current.intensity = 1.5 * surfaceLum * scrollAtten;
     }
     if (rimLightRef.current) {
-      rimLightRef.current.intensity = 5.4 * surfaceLum * scrollAtten;
+      rimLightRef.current.intensity = 5.6 * surfaceLum * scrollAtten;
     }
   });
 
@@ -116,13 +123,13 @@ const StudioLogoCameraRig: React.FC<{
       <StudioEnvironment />
 
       {/* Cool moonlight studio ambient */}
-      <hemisphereLight args={['#DEDAF0', '#08070B', 0.42]} />
+      <hemisphereLight args={['#DEDAF0', '#08070B', 0.44]} />
 
       {/* Primary sculptural key light with soft shadow relief */}
       <directionalLight
         ref={keyLightRef}
         position={[4.8, 6.8, 5.4]}
-        intensity={1.45}
+        intensity={1.5}
         color="#F4F2FA"
         castShadow={quality === 'ultra' || quality === 'high'}
         shadow-mapSize-width={1024}
@@ -132,13 +139,13 @@ const StudioLogoCameraRig: React.FC<{
       />
 
       {/* Soft cool frontal fill so purple & white tones remain crisp and true */}
-      <directionalLight position={[-3.2, 1.4, 5.5]} intensity={0.68} color="#EFEBF9" />
+      <directionalLight position={[-3.2, 1.4, 5.5]} intensity={0.7} color="#EFEBF9" />
 
       {/* Cursor-responsive specular highlight sweeping across bevels */}
       <pointLight
         ref={sweepLightRef}
         position={[0.3, 1.05, 4.2]}
-        intensity={3.4}
+        intensity={3.5}
         distance={11}
         color="#F3EAFF"
       />
@@ -150,7 +157,7 @@ const StudioLogoCameraRig: React.FC<{
           position={[0, 2.5, -5.0]}
           angle={0.8}
           penumbra={0.92}
-          intensity={5.4}
+          intensity={5.6}
           color="#8429E8"
         />
       )}
@@ -165,6 +172,9 @@ const StudioLogoCameraRig: React.FC<{
         dragRef={dragRef}
         separatePulseRef={separatePulseRef}
         sweepLightRef={sweepLightRef}
+        onBoundsReady={(b) => {
+          boundsRef.current = b;
+        }}
         onClickLogo={onClickLogo}
         onReady={onReady}
       />
@@ -233,7 +243,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
 
   const handleClickLogo = () => {
     if (dragRef.current.movedDistance > 7) return;
-    playSfx('transition');
+    playSfx('logo-pulse');
     separatePulseRef.current = capabilities.reducedMotion ? 0 : 0.72;
   };
 

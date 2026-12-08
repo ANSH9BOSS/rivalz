@@ -32,17 +32,17 @@ export const DiscordInviteDialog: React.FC<DiscordInviteDialogProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-[#101010] border border-[#F5F5F5]/15 p-6 md:p-8 text-[#F5F5F5]"
+        className="w-full max-w-md bg-[#121017] border border-[#F4F2F7]/15 p-6 md:p-8 text-[#F4F2F7]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 mb-5">
           <div>
-            <p className="font-mono-tech text-[11px] uppercase tracking-[0.2em] text-[#C4A5FF] mb-1.5">
+            <p className="text-xs font-medium text-[#A855F7] mb-1.5">
               Community Configuration
             </p>
             <h2
               id="discord-config-title"
-              className="font-display text-2xl font-bold uppercase tracking-wide"
+              className="font-display text-2xl font-bold tracking-[-0.02em]"
             >
               Discord Invite Pending
             </h2>
@@ -56,13 +56,13 @@ export const DiscordInviteDialog: React.FC<DiscordInviteDialogProps> = ({
           </Button>
         </div>
 
-        <p className="text-sm leading-relaxed text-[#C9C9C9] mb-6">
+        <p className="text-sm leading-relaxed text-[#A4A0AC] mb-6">
           No Discord invite URL has been configured yet for {BRAND_CONFIG.name}.
           Set{' '}
-          <code className="font-mono-tech text-xs text-[#F5F5F5] bg-[#151515] px-1.5 py-0.5 border border-white/10">
+          <code className="font-mono-tech text-xs text-[#F4F2F7] bg-[#08070B] px-1.5 py-0.5 border border-white/10">
             VITE_DISCORD_INVITE_URL
           </code>{' '}
-          in project settings to enable community invitations. Note that
+          in project settings to enable community invitations. Note that{' '}
           {BRAND_CONFIG.name} is a semi-private SMP and Discord membership does
           not automatically grant Minecraft server access.
         </p>

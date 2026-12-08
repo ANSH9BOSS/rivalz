@@ -4,6 +4,7 @@ import Lenis from 'lenis';
 import { BRAND_CONFIG } from '../../config/brand';
 import { ExperimentalCursor } from '../../engine/cursor/ExperimentalCursor';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
+import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import { BackgroundEngine } from '../../components/ui/BackgroundEngine';
 import { RivalzLogo } from '../../components/brand/RivalzLogo';
 import { DiscordInviteDialog } from '../../components/navigation/DiscordInviteDialog';
@@ -33,6 +34,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   accentHex,
 }) => {
   const { capabilities } = usePerformance();
+  const { navigateWithTransition } = useRouteTransition();
   const [menuOpen, setMenuOpen] = useState(false);
   const [discordDialogOpen, setDiscordDialogOpen] = useState(false);
   const lenisRef = useRef<Lenis | null>(null);
@@ -68,6 +70,23 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
     };
   }, [capabilities.reducedMotion, menuOpen]);
 
+  const handleLinkClick = (
+    e: React.MouseEvent<HTMLAnchorElement>,
+    targetPath: string,
+  ) => {
+    if (
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      e.button !== 0
+    ) {
+      return;
+    }
+    e.preventDefault();
+    navigateWithTransition(targetPath);
+  };
+
   return (
     <div
       data-concept={conceptAttribute}
@@ -93,7 +112,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         onClose={() => setDiscordDialogOpen(false)}
       />
 
-      <main id="main-content" className="relative z-10 flex-1">
+      <main id="main-content" className="relative z-10 flex-1 outline-none">
         {children}
       </main>
 
@@ -112,13 +131,18 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 type="button"
                 onClick={() => void copyIp()}
                 data-cursor="copy"
-                className="font-mono-tech text-xs text-[#A4A0AC] hover:text-[#F4F2F7] border-b border-white/15 hover:border-[#8429E8] py-1 transition-colors rivalz-focus"
+                className={`font-mono-tech text-xs border-b py-1 transition-colors rivalz-focus ${
+                  copied
+                    ? 'text-[#A855F7] border-[#A855F7]'
+                    : 'text-[#A4A0AC] hover:text-[#F4F2F7] border-white/15 hover:border-[#8429E8]'
+                }`}
               >
                 {copied ? 'Copied: ' : ''}
                 {BRAND_CONFIG.serverAddress}
               </button>
               <Link
                 to="/dashboard"
+                onClick={(e) => handleLinkClick(e, '/dashboard')}
                 className="text-xs text-[#726E7C] hover:text-[#F4F2F7] py-1 transition-colors rivalz-focus"
               >
                 Staff Dashboard
@@ -126,7 +150,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
             </div>
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#76737D]">
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#726E7C]">
             <nav
               aria-label="Footer navigation"
               className="flex flex-wrap items-center gap-x-7 gap-y-2"
@@ -135,7 +159,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 <Link
                   key={item.path}
                   to={item.path}
-                  className="hover:text-[#F5F4F7] transition-colors whitespace-nowrap rivalz-focus"
+                  onClick={(e) => handleLinkClick(e, item.path)}
+                  className="hover:text-[#F4F2F7] transition-colors whitespace-nowrap rivalz-focus"
                 >
                   {item.label}
                 </Link>

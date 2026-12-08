@@ -113,6 +113,7 @@ const InfinityPathsLayer: React.FC<InfinityPathsLayerProps> = ({
 
 export interface AnimatedInfinityBackgroundProps {
   pointerRef?: React.MutableRefObject<{ x: number; y: number }>;
+  scrollProgressRef?: React.MutableRefObject<number>;
   isMobile?: boolean;
   lowPerf?: boolean;
   reducedMotion?: boolean;
@@ -123,34 +124,38 @@ export interface AnimatedInfinityBackgroundProps {
 
 const CONCEPT_STROKES: Record<
   ConceptId,
-  { primary: string; secondary: string; ambient: string }
+  { primary: string; secondary: string; ambient: string; rim: string }
 > = {
   corrupted: {
     primary: '#A855F7',
     secondary: '#8429E8',
-    ambient: 'rgba(132, 41, 232, 0.14)',
+    ambient: 'rgba(132, 41, 232, 0.16)',
+    rim: 'rgba(53, 16, 94, 0.12)',
   },
   ranked: {
     primary: '#C7AB6C',
     secondary: '#6B49A8',
-    ambient: 'rgba(132, 41, 232, 0.10)',
+    ambient: 'rgba(132, 41, 232, 0.11)',
+    rim: 'rgba(94, 79, 45, 0.1)',
   },
   weapons: {
     primary: '#CC443B',
     secondary: '#8429E8',
-    ambient: 'rgba(148, 42, 168, 0.11)',
+    ambient: 'rgba(148, 42, 168, 0.13)',
+    rim: 'rgba(99, 27, 23, 0.1)',
   },
 };
 
 /**
- * AnimatedInfinityBackground — Clean background-only infinity curve SVG backdrop
- * layered behind the hero 3D Obsidian Rift canvas. Reacts subtly to pointer motion
- * via compositor transforms without React re-renders.
+ * AnimatedInfinityBackground — Preserves the clean infinity curve SVG backdrop
+ * layered behind the transparent WebGL canvas. Reacts smoothly to cursor parallax
+ * and scroll depth via GPU compositor transforms with zero React re-renders.
  */
 export const AnimatedInfinityBackground: React.FC<
   AnimatedInfinityBackgroundProps
 > = ({
   pointerRef,
+  scrollProgressRef,
   isMobile = false,
   lowPerf = false,
   reducedMotion = false,
@@ -159,30 +164,47 @@ export const AnimatedInfinityBackground: React.FC<
   className = '',
 }) => {
   const parallaxGroupRef = useRef<HTMLDivElement>(null);
+  const auraRef = useRef<HTMLDivElement>(null);
 
-  // Subtle GPU-composited cursor parallax synced smoothly without re-renders
   useEffect(() => {
-    if (reducedMotion || isMobile || !pointerRef) return;
+    if (reducedMotion || (!pointerRef && !scrollProgressRef)) return;
     let rafId = 0;
     let currentX = 0;
     let currentY = 0;
+    let currentScroll = 0;
 
     const tick = () => {
-      const targetX = pointerRef.current.x * 16;
-      const targetY = -pointerRef.current.y * 10;
+      const targetX = !isMobile && pointerRef ? pointerRef.current.x * 16 : 0;
+      const targetY = !isMobile && pointerRef ? -pointerRef.current.y * 10 : 0;
+      const targetScroll = scrollProgressRef ? scrollProgressRef.current : 0;
+
       currentX += (targetX - currentX) * 0.06;
       currentY += (targetY - currentY) * 0.06;
+      currentScroll += (targetScroll - currentScroll) * 0.08;
+
       if (parallaxGroupRef.current) {
+        const scale = 1 - currentScroll * 0.08;
+        const driftY = currentY - currentScroll * 28;
         parallaxGroupRef.current.style.transform = `translate3d(${currentX.toFixed(
           2,
-        )}px, ${currentY.toFixed(2)}px, 0)`;
+        )}px, ${driftY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+        parallaxGroupRef.current.style.opacity = String(
+          Math.max(0.18, 1 - currentScroll * 0.72),
+        );
       }
+
+      if (auraRef.current) {
+        auraRef.current.style.opacity = String(
+          Math.max(0.15, 1 - currentScroll * 0.65),
+        );
+      }
+
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [pointerRef, isMobile, reducedMotion]);
+  }, [pointerRef, scrollProgressRef, isMobile, reducedMotion]);
 
   const strokeCount = isMobile || lowPerf ? 12 : 24;
   const palette = CONCEPT_STROKES[activeConcept];
@@ -194,26 +216,27 @@ export const AnimatedInfinityBackground: React.FC<
         visible ? 'opacity-100' : 'opacity-0'
       } ${className}`}
     >
-      {/* Subtle focused deep-violet aura directly behind the horizontal Obsidian Rift */}
+      {/* Subtle focused deep-violet volumetric aura directly behind the centered 3D emblem */}
       <div
-        className="absolute inset-0"
+        ref={auraRef}
+        className="absolute inset-0 will-change-transform"
         style={{
-          background: `radial-gradient(ellipse 46% 32% at 50% 39%, ${palette.ambient} 0%, rgba(53, 16, 94, 0.08) 42%, transparent 74%)`,
+          background: `radial-gradient(ellipse 46% 34% at 50% 42%, ${palette.ambient} 0%, ${palette.rim} 44%, transparent 76%)`,
         }}
       />
 
       {/* Center-focused infinity SVG paths masked smoothly at perimeter & bottom headline region */}
       <div
         ref={parallaxGroupRef}
-        className="absolute inset-x-0 top-[5%] h-[68%] flex items-center justify-center will-change-transform"
+        className="absolute inset-x-0 top-[4%] h-[70%] flex items-center justify-center will-change-transform"
         style={{
           maskImage:
-            'radial-gradient(ellipse 74% 64% at 50% 50%, rgba(0,0,0,0.96) 28%, rgba(0,0,0,0.45) 62%, transparent 88%)',
+            'radial-gradient(ellipse 75% 65% at 50% 50%, rgba(0,0,0,0.96) 28%, rgba(0,0,0,0.45) 64%, transparent 90%)',
           WebkitMaskImage:
-            'radial-gradient(ellipse 74% 64% at 50% 50%, rgba(0,0,0,0.96) 28%, rgba(0,0,0,0.45) 62%, transparent 88%)',
+            'radial-gradient(ellipse 75% 65% at 50% 50%, rgba(0,0,0,0.96) 28%, rgba(0,0,0,0.45) 64%, transparent 90%)',
         }}
       >
-        <div className="relative w-[min(120vw,1380px)] h-full max-h-[560px]">
+        <div className="relative w-[min(120vw,1380px)] h-full max-h-[580px]">
           <div className="absolute inset-0">
             <InfinityPathsLayer
               position={1}
@@ -237,12 +260,15 @@ export const AnimatedInfinityBackground: React.FC<
         </div>
       </div>
 
-      {/* Bottom dark vignette ensuring crisp headline & CTA legibility */}
+      {/* Subtle studio film grain texture */}
+      {!lowPerf && <div className="rivalz-grain absolute inset-0 opacity-35" />}
+
+      {/* Bottom dark vignette ensuring crisp headline legibility & seamless scroll handoff */}
       <div
         className="absolute inset-x-0 bottom-0 h-[44vh]"
         style={{
           background:
-            'linear-gradient(to top, #08070B 22%, rgba(8, 7, 11, 0.85) 58%, transparent 100%)',
+            'linear-gradient(to top, #08070B 24%, rgba(8, 7, 11, 0.86) 58%, transparent 100%)',
         }}
       />
     </div>

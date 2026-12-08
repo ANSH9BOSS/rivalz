@@ -74,24 +74,24 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
       </div>
 
       <div className="max-w-4xl space-y-5 pb-14 border-b border-white/[0.08]">
-        <p className="text-sm font-medium text-[#8B32E8]">{eyebrow}</p>
+        <p className="text-sm font-medium text-[#8429E8]">{eyebrow}</p>
         <EditorialReveal personality="luxury">
-          <h1 className="font-display text-[clamp(2.75rem,6vw,5rem)] font-bold tracking-[-0.015em] leading-[0.94] text-[#F5F4F7]">
+          <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
             {title}
           </h1>
         </EditorialReveal>
-        <p className="max-w-[56ch] text-base md:text-lg leading-relaxed text-[#A3A0AA]">
+        <p className="max-w-[56ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
           {summary}
         </p>
       </div>
 
       <div className="pt-12 grid grid-cols-1 md:grid-cols-12 gap-10 items-start">
         <div className="md:col-span-7 space-y-2.5">
-          <p className="text-xs text-[#76737D]">Service State</p>
-          <p className="font-display text-2xl font-bold text-[#F5F4F7]">
+          <p className="text-xs text-[#726E7C]">Service State</p>
+          <p className="font-display text-2xl font-bold text-[#F4F2F7]">
             {status === 'loading' ? 'Checking...' : 'Not Connected'}
           </p>
-          <p className="max-w-[52ch] text-sm leading-relaxed text-[#A3A0AA]">
+          <p className="max-w-[52ch] text-sm leading-relaxed text-[#A4A0AC]">
             {message}
           </p>
         </div>

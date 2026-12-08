@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createRivalzLogoMaterials } from '../../design-system/materials/logoMaterials';
+import { ensureIndexedTangents } from '../../engine/rendering/StudioEnvironment';
 import type { QualityLevel } from '../../types/brand';
 import { RIVALZ_LOGO_VECTORS, type LogoVectorShape } from './rivalzLogoVectors';
 
@@ -25,6 +26,20 @@ const SMP_UV_BOUNDS: UvBounds = {
   minY: -0.86,
   maxY: -0.2,
 };
+
+const LAYER_Z = {
+  outerPurple: -0.15,
+  blackOutline: -0.06,
+  rivalz: 0.04,
+  smp: 0.13,
+} as const;
+
+export interface LogoBoxBounds {
+  width: number;
+  height: number;
+  depth: number;
+  centerOffset: [number, number, number];
+}
 
 function buildThreeShapes(shapeDefs: LogoVectorShape[]): THREE.Shape[] {
   return shapeDefs.map((def) => {
@@ -168,6 +183,8 @@ function buildTripletExtrudeGeometry(
   out.setAttribute('position', new THREE.BufferAttribute(totalPositions, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(totalNormals, 3));
   out.setAttribute('uv', new THREE.BufferAttribute(totalUvs, 2));
+  ensureIndexedTangents(out);
+  out.computeBoundingBox();
   out.computeBoundingSphere();
 
   if (nonIndexed !== source) nonIndexed.dispose();
@@ -183,23 +200,144 @@ function createOutlineExtrudeGeometry(
   const shapes = buildThreeShapes(shapeDefs);
   const geo = new THREE.ExtrudeGeometry(shapes, options);
   geo.computeVertexNormals();
+  geo.computeBoundingBox();
   return geo;
+}
+
+/**
+ * Pure Box3 builder & normalizer: constructs all extruded geometries, computes the
+ * true combined Three.js Box3 at resting positions, and translates every geometry
+ * so the assembled sculpture's origin & pivot sit exactly at (0, 0, 0).
+ */
+export function buildNormalizedRivalzLogoGeometries(bevelSegments: number): {
+  outerPurple: THREE.BufferGeometry;
+  blackOutline: THREE.BufferGeometry;
+  rivalzGeos: THREE.BufferGeometry[];
+  smpGeos: THREE.BufferGeometry[];
+  bounds: LogoBoxBounds;
+  restZ: {
+    outerPurple: number;
+    blackOutline: number;
+    rivalz: number;
+    smp: number;
+  };
+} {
+  const outerPurple = createOutlineExtrudeGeometry(
+    RIVALZ_LOGO_VECTORS.outerPurpleShapes,
+    {
+      depth: 0.12,
+      bevelEnabled: true,
+      bevelThickness: 0.015,
+      bevelSize: 0.013,
+      bevelSegments,
+      curveSegments: 1,
+    },
+  );
+
+  const blackOutline = createOutlineExtrudeGeometry(
+    RIVALZ_LOGO_VECTORS.blackOutlineShapes,
+    {
+      depth: 0.16,
+      bevelEnabled: true,
+      bevelThickness: 0.017,
+      bevelSize: 0.014,
+      bevelSegments,
+      curveSegments: 1,
+    },
+  );
+
+  const rivalzGeos = RIVALZ_LOGO_VECTORS.rivalzLetters.map((letter) =>
+    buildTripletExtrudeGeometry(
+      letter.shapes,
+      {
+        depth: 0.24,
+        bevelEnabled: true,
+        bevelThickness: 0.024,
+        bevelSize: 0.015,
+        bevelSegments,
+        curveSegments: 1,
+      },
+      RIVALZ_UV_BOUNDS,
+    ),
+  );
+
+  const smpGeos = RIVALZ_LOGO_VECTORS.smpLetters.map((letter) =>
+    buildTripletExtrudeGeometry(
+      letter.shapes,
+      {
+        depth: 0.21,
+        bevelEnabled: true,
+        bevelThickness: 0.02,
+        bevelSize: 0.014,
+        bevelSegments,
+        curveSegments: 1,
+      },
+      SMP_UV_BOUNDS,
+    ),
+  );
+
+  // Measure the true combined Box3 in resting 3D coordinates
+  const combinedBox = new THREE.Box3();
+  const tempBox = new THREE.Box3();
+
+  const expandWithZ = (geo: THREE.BufferGeometry, zOffset: number) => {
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    tempBox.copy(geo.boundingBox!);
+    tempBox.min.z += zOffset;
+    tempBox.max.z += zOffset;
+    combinedBox.union(tempBox);
+  };
+
+  expandWithZ(outerPurple, LAYER_Z.outerPurple);
+  expandWithZ(blackOutline, LAYER_Z.blackOutline);
+  rivalzGeos.forEach((g) => expandWithZ(g, LAYER_Z.rivalz));
+  smpGeos.forEach((g) => expandWithZ(g, LAYER_Z.smp));
+
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  combinedBox.getCenter(center);
+  combinedBox.getSize(size);
+
+  // Normalize X & Y onto (0, 0) pivot and center Z thickness cleanly around z=0
+  outerPurple.translate(-center.x, -center.y, 0);
+  blackOutline.translate(-center.x, -center.y, 0);
+  rivalzGeos.forEach((g) => g.translate(-center.x, -center.y, 0));
+  smpGeos.forEach((g) => g.translate(-center.x, -center.y, 0));
+
+  return {
+    outerPurple,
+    blackOutline,
+    rivalzGeos,
+    smpGeos,
+    bounds: {
+      width: size.x,
+      height: size.y,
+      depth: size.z,
+      centerOffset: [center.x, center.y, center.z],
+    },
+    restZ: {
+      outerPurple: LAYER_Z.outerPurple - center.z,
+      blackOutline: LAYER_Z.blackOutline - center.z,
+      rivalz: LAYER_Z.rivalz - center.z,
+      smp: LAYER_Z.smp - center.z,
+    },
+  };
 }
 
 // Per-letter staggered separation vectors for entrance & controlled click separation
 const RIVALZ_LETTER_OFFSETS: Array<[number, number, number]> = [
-  [-0.28, 0.14, 0.34], // R
-  [-0.17, -0.09, 0.48], // I
-  [-0.07, 0.16, 0.26], // V
-  [0.06, -0.1, 0.44], // A
-  [0.18, 0.14, 0.3], // L
-  [0.3, -0.08, 0.38], // Z
+  [-0.28, 0.14, 0.34],
+  [-0.17, -0.09, 0.48],
+  [-0.07, 0.16, 0.26],
+  [0.06, -0.1, 0.44],
+  [0.18, 0.14, 0.3],
+  [0.3, -0.08, 0.38],
 ];
 
 const SMP_LETTER_OFFSETS: Array<[number, number, number]> = [
-  [-0.22, -0.16, 0.42], // S
-  [0.0, -0.22, 0.56], // M
-  [0.22, -0.16, 0.42], // P
+  [-0.22, -0.16, 0.42],
+  [0.0, -0.22, 0.56],
+  [0.22, -0.16, 0.42],
 ];
 
 export interface LogoDragControlState {
@@ -221,6 +359,7 @@ export interface RivalzLogo3DProps {
   dragRef: React.MutableRefObject<LogoDragControlState>;
   separatePulseRef: React.MutableRefObject<number>;
   sweepLightRef?: React.RefObject<THREE.PointLight | null>;
+  onBoundsReady?: (bounds: LogoBoxBounds) => void;
   onClickLogo?: () => void;
   onReady?: () => void;
 }
@@ -235,6 +374,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   dragRef,
   separatePulseRef,
   sweepLightRef,
+  onBoundsReady,
   onClickLogo,
   onReady,
 }) => {
@@ -247,7 +387,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   const hoverMixRef = useRef(0);
   const separateMixRef = useRef(0);
   const currentYawRef = useRef(0);
-  const currentPitchRef = useRef(0.02);
+  const currentPitchRef = useRef(0.015);
 
   const maxAniso = useMemo(
     () => Math.min(gl.capabilities.getMaxAnisotropy(), 16),
@@ -259,80 +399,28 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     [quality, maxAniso],
   );
 
-  const bevelSegments = quality === 'ultra' || quality === 'high' ? 3 : 2;
+  const bevelSegments =
+    quality === 'ultra' ? 4 : quality === 'high' ? 3 : 2;
 
-  // High-precision extruded 3D reconstruction of official Rivalz SMP vector contours
-  const geometries = useMemo(() => {
-    const outerPurple = createOutlineExtrudeGeometry(
-      RIVALZ_LOGO_VECTORS.outerPurpleShapes,
-      {
-        depth: 0.11,
-        bevelEnabled: true,
-        bevelThickness: 0.014,
-        bevelSize: 0.012,
-        bevelSegments,
-        curveSegments: 1,
-      },
-    );
-
-    const blackOutline = createOutlineExtrudeGeometry(
-      RIVALZ_LOGO_VECTORS.blackOutlineShapes,
-      {
-        depth: 0.15,
-        bevelEnabled: true,
-        bevelThickness: 0.016,
-        bevelSize: 0.013,
-        bevelSegments,
-        curveSegments: 1,
-      },
-    );
-
-    const rivalzGeos = RIVALZ_LOGO_VECTORS.rivalzLetters.map((letter) =>
-      buildTripletExtrudeGeometry(
-        letter.shapes,
-        {
-          depth: 0.22,
-          bevelEnabled: true,
-          bevelThickness: 0.022,
-          bevelSize: 0.014,
-          bevelSegments,
-          curveSegments: 1,
-        },
-        RIVALZ_UV_BOUNDS,
-      ),
-    );
-
-    const smpGeos = RIVALZ_LOGO_VECTORS.smpLetters.map((letter) =>
-      buildTripletExtrudeGeometry(
-        letter.shapes,
-        {
-          depth: 0.19,
-          bevelEnabled: true,
-          bevelThickness: 0.019,
-          bevelSize: 0.013,
-          bevelSegments,
-          curveSegments: 1,
-        },
-        SMP_UV_BOUNDS,
-      ),
-    );
-
-    return { outerPurple, blackOutline, rivalzGeos, smpGeos };
-  }, [bevelSegments]);
+  const built = useMemo(
+    () => buildNormalizedRivalzLogoGeometries(bevelSegments),
+    [bevelSegments],
+  );
 
   useEffect(() => {
+    onBoundsReady?.(built.bounds);
     onReady?.();
-  }, [onReady]);
+  }, [built.bounds, onBoundsReady, onReady]);
 
   useEffect(() => {
     return () => {
       materials.dispose();
-      geometries.outerPurple.dispose();
-      geometries.blackOutline.dispose();
-      geometries.rivalzGeos.forEach((g) => g.dispose());
-      geometries.smpGeos.forEach((g) => g.dispose());
+      built.outerPurple.dispose();
+      built.blackOutline.dispose();
+      built.rivalzGeos.forEach((g) => g.dispose());
+      built.smpGeos.forEach((g) => g.dispose());
     };
-  }, [materials, geometries]);
+  }, [materials, built]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -351,7 +439,6 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       dt,
     );
 
-    // Controlled click-to-separate pulse decays smoothly back to locked rest
     if (separatePulseRef.current > 0.001) {
       separatePulseRef.current = THREE.MathUtils.damp(
         separatePulseRef.current,
@@ -370,7 +457,6 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       dt,
     );
 
-    // Drag rotational inertia + automatic smooth return to resting orientation after inactivity
     if (!drag.dragging) {
       drag.targetYaw += drag.velYaw * dt * 60;
       drag.targetPitch += drag.velPitch * dt * 60;
@@ -383,80 +469,75 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       const idleMs = performance.now() - drag.lastInteractionTime;
       if (idleMs > 1750) {
         drag.targetYaw = THREE.MathUtils.damp(drag.targetYaw, 0, 2.5, dt);
-        drag.targetPitch = THREE.MathUtils.damp(drag.targetPitch, 0.02, 2.5, dt);
+        drag.targetPitch = THREE.MathUtils.damp(drag.targetPitch, 0.015, 2.5, dt);
       }
     }
 
-    // Entrance choreography:
-    // Step 2 (0.14..0.52): Individual letters glide into lock
-    // Step 3 (0.38..0.68): Backing outline & perimeter lock together
-    const lettersReveal = THREE.MathUtils.smoothstep(introP, 0.14, 0.56);
-    const backingReveal = THREE.MathUtils.smoothstep(introP, 0.38, 0.68);
-    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.55, 0.9);
-    const interactWeight = THREE.MathUtils.smoothstep(introP, 0.8, 1.0);
+    const lettersReveal = THREE.MathUtils.smoothstep(introP, 0.42, 0.72);
+    const backingReveal = THREE.MathUtils.smoothstep(introP, 0.56, 0.78);
+    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.62, 0.90);
+    const interactWeight = THREE.MathUtils.smoothstep(introP, 0.85, 1.0);
 
-    // Subtle illumination build during entrance
-    materials.rivalzFront.emissiveIntensity = 0.04 + 0.14 * surfaceLum;
-    materials.rivalzBevel.emissiveIntensity = 0.03 + 0.12 * surfaceLum;
-    materials.purpleBorderMat.emissiveIntensity = 0.04 + 0.15 * surfaceLum;
+    // Subtle scroll-aware lighting evolution
+    const scrollLightDrop = 1 - scrollP * 0.45;
+    materials.rivalzFront.emissiveIntensity = (0.04 + 0.16 * surfaceLum) * scrollLightDrop;
+    materials.rivalzBevel.emissiveIntensity = (0.03 + 0.14 * surfaceLum) * scrollLightDrop;
+    materials.purpleBorderMat.emissiveIntensity = (0.04 + 0.18 * surfaceLum) * scrollLightDrop;
 
-    // Update individual RIVALZ letters (entrance stagger + click separation pulse)
     RIVALZ_LETTER_OFFSETS.forEach((off, idx) => {
       const mesh = rivalzRefs.current[idx];
       if (!mesh) return;
-      const staggerStart = 0.14 + idx * 0.035;
+      const staggerStart = 0.42 + idx * 0.028;
       const letterIn = THREE.MathUtils.smoothstep(
         introP,
         staggerStart,
-        staggerStart + 0.34,
+        staggerStart + 0.24,
       );
       const easeIn = 1 - Math.pow(1 - letterIn, 3);
-      const sepAmt = (1 - easeIn) * 1.45 + separateMixRef.current * 0.85;
+      const sepAmt = (1 - easeIn) * 1.35 + separateMixRef.current * 0.85;
 
-      mesh.visible = introP > 0.12;
+      mesh.visible = introP > 0.4;
       mesh.position.set(
         off[0] * sepAmt,
         off[1] * sepAmt,
-        0.03 + off[2] * sepAmt,
+        built.restZ.rivalz + off[2] * sepAmt,
       );
       mesh.rotation.set(
-        off[1] * 0.35 * sepAmt,
-        off[0] * 0.42 * sepAmt,
-        0,
-      );
-      const letterScale = reducedMotion ? 1 : 0.82 + 0.18 * easeIn;
-      mesh.scale.setScalar(letterScale);
-    });
-
-    // Update individual SMP letters
-    SMP_LETTER_OFFSETS.forEach((off, idx) => {
-      const mesh = smpRefs.current[idx];
-      if (!mesh) return;
-      const staggerStart = 0.24 + idx * 0.04;
-      const letterIn = THREE.MathUtils.smoothstep(
-        introP,
-        staggerStart,
-        staggerStart + 0.34,
-      );
-      const easeIn = 1 - Math.pow(1 - letterIn, 3);
-      const sepAmt = (1 - easeIn) * 1.35 + separateMixRef.current * 0.92;
-
-      mesh.visible = introP > 0.18;
-      mesh.position.set(
-        off[0] * sepAmt,
-        off[1] * sepAmt,
-        0.11 + off[2] * sepAmt,
-      );
-      mesh.rotation.set(
-        -off[1] * 0.3 * sepAmt,
+        off[1] * 0.32 * sepAmt,
         off[0] * 0.38 * sepAmt,
         0,
       );
-      const letterScale = reducedMotion ? 1 : 0.82 + 0.18 * easeIn;
+      const letterScale = reducedMotion ? 1 : 0.84 + 0.16 * easeIn;
       mesh.scale.setScalar(letterScale);
     });
 
-    // Lock backing outline & outer border cleanly after letters arrive
+    SMP_LETTER_OFFSETS.forEach((off, idx) => {
+      const mesh = smpRefs.current[idx];
+      if (!mesh) return;
+      const staggerStart = 0.5 + idx * 0.032;
+      const letterIn = THREE.MathUtils.smoothstep(
+        introP,
+        staggerStart,
+        staggerStart + 0.22,
+      );
+      const easeIn = 1 - Math.pow(1 - letterIn, 3);
+      const sepAmt = (1 - easeIn) * 1.25 + separateMixRef.current * 0.92;
+
+      mesh.visible = introP > 0.46;
+      mesh.position.set(
+        off[0] * sepAmt,
+        off[1] * sepAmt,
+        built.restZ.smp + off[2] * sepAmt,
+      );
+      mesh.rotation.set(
+        -off[1] * 0.28 * sepAmt,
+        off[0] * 0.35 * sepAmt,
+        0,
+      );
+      const letterScale = reducedMotion ? 1 : 0.84 + 0.16 * easeIn;
+      mesh.scale.setScalar(letterScale);
+    });
+
     if (frameGroupRef.current) {
       frameGroupRef.current.visible = backingReveal > 0.01;
       frameGroupRef.current.position.z =
@@ -466,10 +547,10 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     }
 
     if (rootRef.current) {
-      rootRef.current.visible = lettersReveal > 0.01 || introP > 0.12;
+      rootRef.current.visible = lettersReveal > 0.01 || introP > 0.4;
 
-      const pointerYaw = px * 0.16 * interactWeight;
-      const pointerPitch = -py * 0.09 * interactWeight;
+      const pointerYaw = px * 0.14 * interactWeight;
+      const pointerPitch = -py * 0.08 * interactWeight;
 
       currentYawRef.current = THREE.MathUtils.damp(
         currentYawRef.current,
@@ -479,14 +560,15 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       );
       currentPitchRef.current = THREE.MathUtils.damp(
         currentPitchRef.current,
-        drag.targetPitch + pointerPitch - scrollP * 0.12,
+        drag.targetPitch + pointerPitch - scrollP * 0.16,
         6.5,
         dt,
       );
 
-      const levitationY = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.032;
-      const targetY = levitationY + scrollP * 0.35;
-      const targetZ = hoverMixRef.current * 0.07 * interactWeight - scrollP * 1.1;
+      // Levitation centered strictly around true Box3 origin (0,0,0), receding smoothly on scroll
+      const levitationY = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.025;
+      const targetY = levitationY + scrollP * 0.42;
+      const targetZ = hoverMixRef.current * 0.07 * interactWeight - scrollP * 2.1;
 
       rootRef.current.rotation.y = currentYawRef.current;
       rootRef.current.rotation.x = currentPitchRef.current;
@@ -504,13 +586,12 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       );
     }
 
-    // Dynamic cursor-responsive studio light gliding across beveled edges
     if (sweepLightRef?.current) {
       const targetLx =
-        introP < 0.82
-          ? THREE.MathUtils.lerp(-2.8, 2.2, THREE.MathUtils.smoothstep(introP, 0.45, 0.82))
+        introP < 0.88
+          ? THREE.MathUtils.lerp(-2.8, 2.2, THREE.MathUtils.smoothstep(introP, 0.56, 0.88))
           : px * 2.4 + 0.3;
-      const targetLy = 1.05 + py * 0.95;
+      const targetLy = 1.0 + py * 0.95;
 
       sweepLightRef.current.position.x = THREE.MathUtils.damp(
         sweepLightRef.current.position.x,
@@ -526,7 +607,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       );
       sweepLightRef.current.intensity = THREE.MathUtils.damp(
         sweepLightRef.current.intensity,
-        (3.4 + hoverMixRef.current * 1.6) * surfaceLum * (1 - scrollP * 0.55),
+        (3.5 + hoverMixRef.current * 1.6) * surfaceLum * (1 - scrollP * 0.6),
         4.5,
         dt,
       );
@@ -541,25 +622,23 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
         onClickLogo?.();
       }}
     >
-      {/* Backing Outline Assembly (Purple Perimeter + Matte Obsidian Inner Frame) */}
       <group ref={frameGroupRef}>
         <mesh
-          geometry={geometries.outerPurple}
+          geometry={built.outerPurple}
           material={materials.purpleBorder}
-          position={[0, 0, -0.14]}
+          position={[0, 0, built.restZ.outerPurple]}
           receiveShadow
         />
         <mesh
-          geometry={geometries.blackOutline}
+          geometry={built.blackOutline}
           material={materials.blackOutline}
-          position={[0, 0, -0.06]}
+          position={[0, 0, built.restZ.blackOutline]}
           castShadow
           receiveShadow
         />
       </group>
 
-      {/* Extruded RIVALZ Letters (Individual articulated 3D letter meshes) */}
-      {geometries.rivalzGeos.map((geo, idx) => (
+      {built.rivalzGeos.map((geo, idx) => (
         <mesh
           key={`rivalz-${RIVALZ_LOGO_VECTORS.rivalzLetters[idx].id}`}
           ref={(el) => {
@@ -567,14 +646,13 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
           }}
           geometry={geo}
           material={materials.rivalzTriplet}
-          position={[0, 0, 0.03]}
+          position={[0, 0, built.restZ.rivalz]}
           castShadow
           receiveShadow
         />
       ))}
 
-      {/* Extruded SMP Letters (Individual articulated 3D letter meshes) */}
-      {geometries.smpGeos.map((geo, idx) => (
+      {built.smpGeos.map((geo, idx) => (
         <mesh
           key={`smp-${RIVALZ_LOGO_VECTORS.smpLetters[idx].id}`}
           ref={(el) => {
@@ -582,7 +660,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
           }}
           geometry={geo}
           material={materials.smpTriplet}
-          position={[0, 0, 0.11]}
+          position={[0, 0, built.restZ.smp]}
           castShadow
           receiveShadow
         />

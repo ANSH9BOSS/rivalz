@@ -86,7 +86,7 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
     if (completedRef.current) return;
     const hardTimeout = window.setTimeout(() => {
       completeIntro();
-    }, 3200);
+    }, 4200);
     return () => window.clearTimeout(hardTimeout);
   }, [completeIntro]);
 
@@ -102,55 +102,60 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
       return () => window.clearTimeout(t);
     }
 
-    // Returning visitors receive a crisp ~0.6s reveal
+    // Returning visitors receive a crisp ~0.68s reveal
     if (isRepeatVisit) {
-      introProgressRef.current = 0.52;
+      introProgressRef.current = 0.56;
       const tl = gsap.timeline({ onComplete: completeIntro });
       timelineRef.current = tl;
       tl.to(introProgressRef, {
-        current: 0.86,
-        duration: 0.32,
+        current: 0.91,
+        duration: 0.36,
         ease: 'power2.out',
       })
         .call(() => setIntroPhase('completing'))
         .to(introProgressRef, {
           current: 1,
-          duration: 0.28,
+          duration: 0.32,
           ease: 'power3.out',
         });
       return;
     }
 
-    // Refined 6-beat cinematic entrance (~2.25s):
-    // 1. Reveal infinity background -> 2. Introduce individual 3D letters ->
-    // 3. Assemble complete Rivalz SMP logo -> 4. Gradually illuminate surfaces ->
-    // 5. Reveal headline & buttons -> 6. Enable interactive controls
+    // 5-Stage Cinematic Intro (~2.85s):
+    // Stage I Void (0->0.15) -> Stage II World Awakening (0.15->0.52) ->
+    // Stage III Rivalz Formation (0.52->0.76) -> Stage IV Three Realms Pull-Back (0.76->0.92) ->
+    // Stage V Homepage Reveal (0.92->1.0)
     const speedFactor = capabilities.isMobileViewport ? 0.82 : 1.0;
     const tl = gsap.timeline({ onComplete: completeIntro });
     timelineRef.current = tl;
 
     tl.call(() => playSfx('intro-awakening'))
       .to(introProgressRef, {
-        current: 0.16,
-        duration: 0.32 * speedFactor,
+        current: 0.15,
+        duration: 0.34 * speedFactor,
         ease: 'power2.out',
+      })
+      .to(introProgressRef, {
+        current: 0.52,
+        duration: 0.82 * speedFactor,
+        ease: 'power2.inOut',
       })
       .call(() => playSfx('intro-assemble'))
       .to(introProgressRef, {
-        current: 0.56,
-        duration: 0.68 * speedFactor,
-        ease: 'power2.inOut',
+        current: 0.76,
+        duration: 0.66 * speedFactor,
+        ease: 'power2.out',
       })
       .call(() => playSfx('intro-reveal'))
       .to(introProgressRef, {
-        current: 0.86,
-        duration: 0.72 * speedFactor,
-        ease: 'power2.out',
+        current: 0.92,
+        duration: 0.58 * speedFactor,
+        ease: 'power3.out',
       })
       .call(() => setIntroPhase('completing'))
       .to(introProgressRef, {
         current: 1,
-        duration: 0.48 * speedFactor,
+        duration: 0.42 * speedFactor,
         ease: 'power3.out',
       });
   }, [
@@ -179,6 +184,7 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
   }
 
   const spec = MOTION_PERSONALITIES.luxury;
+  const waiting = !fontsLoaded || !assetsReady;
 
   return (
     <AnimatePresence>
@@ -186,7 +192,7 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
         key="rivalz-intro-hud"
         role="dialog"
         aria-modal="false"
-        aria-label="Rivalz SMP introduction"
+        aria-label="Rivalz SMP Three Realms introduction"
         initial={{ opacity: 1 }}
         exit={{
           opacity: 0,
@@ -200,10 +206,17 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
         <motion.div
           aria-hidden="true"
           initial={{ opacity: 1 }}
-          animate={{ opacity: !fontsLoaded || !assetsReady ? 0.98 : 0 }}
-          transition={{ duration: 0.5, ease: spec.ease }}
-          className="absolute inset-0 bg-[#08070B] -z-10"
-        />
+          animate={{ opacity: waiting ? 0.98 : 0 }}
+          transition={{ duration: 0.55, ease: spec.ease }}
+          className="absolute inset-0 bg-[#08070B] -z-10 flex items-center justify-center"
+        >
+          {/* Stage I Void thin purple dimensional light ray while assets settle */}
+          <div
+            className={`h-[1px] w-[min(36vw,260px)] bg-gradient-to-r from-transparent via-[#9B1DF5] to-transparent transition-opacity duration-500 ${
+              waiting ? 'opacity-80' : 'opacity-0'
+            }`}
+          />
+        </motion.div>
 
         <button
           type="button"

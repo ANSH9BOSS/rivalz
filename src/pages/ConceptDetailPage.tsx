@@ -46,11 +46,11 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
             Concept {theme.code}
           </p>
           <EditorialReveal personality={theme.motionPersonality}>
-            <h1 className="font-display text-[clamp(2.75rem,6vw,5rem)] font-bold tracking-[-0.015em] leading-[0.92] text-[#F5F4F7]">
+            <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
               {theme.name}
             </h1>
           </EditorialReveal>
-          <p className="max-w-[50ch] text-base md:text-lg leading-relaxed text-[#A3A0AA]">
+          <p className="max-w-[50ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
             {theme.visualDirection}
           </p>
         </div>
@@ -58,19 +58,19 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
         <div className="lg:col-span-5 space-y-10 lg:pt-8">
           <div className="border-t border-white/[0.08] pt-6 space-y-6 text-sm">
             <div>
-              <p className="text-xs text-[#76737D]">Primary Material</p>
-              <p className="mt-1.5 text-[#F5F4F7]">
+              <p className="text-xs text-[#726E7C]">Primary Material</p>
+              <p className="mt-1.5 text-[#F4F2F7]">
                 {theme.materialProfile.primaryFinish}
               </p>
             </div>
             <div>
-              <p className="text-xs text-[#76737D]">Lighting Mood</p>
-              <p className="mt-1.5 text-[#F5F4F7]">
+              <p className="text-xs text-[#726E7C]">Lighting Mood</p>
+              <p className="mt-1.5 text-[#F4F2F7]">
                 {theme.materialProfile.lightingMood}
               </p>
             </div>
             <div>
-              <p className="text-xs text-[#76737D]">Palette</p>
+              <p className="text-xs text-[#726E7C]">Palette</p>
               <div className="mt-3 flex items-center gap-2">
                 {Object.values(theme.palette).map((hex) => (
                   <span
@@ -84,7 +84,7 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
             </div>
           </div>
 
-          <p className="border-t border-white/[0.08] pt-6 text-xs text-[#76737D] leading-relaxed">
+          <p className="border-t border-white/[0.08] pt-6 text-xs text-[#726E7C] leading-relaxed">
             {theme.statusNote}
           </p>
         </div>

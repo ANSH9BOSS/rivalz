@@ -5,6 +5,12 @@ export type SoundEffectKind =
   | 'hover'
   | 'copy'
   | 'transition'
+  | 'nav-retract'
+  | 'nav-enter'
+  | 'shutter-close'
+  | 'shutter-open'
+  | 'menu-open'
+  | 'logo-pulse'
   | 'intro-awakening'
   | 'intro-assemble'
   | 'intro-impact'
@@ -110,18 +116,49 @@ class RivalzSoundEngine {
     const now = ctx.currentTime;
 
     if (kind === 'hover') {
-      this.tone(ctx, 'sine', 520, 640, 0.055, this.prefs.sfxVolume * 0.045, now);
+      this.tone(ctx, 'sine', 520, 640, 0.055, this.prefs.sfxVolume * 0.04, now);
       return;
     }
 
     if (kind === 'click') {
-      this.tone(ctx, 'triangle', 240, 110, 0.085, this.prefs.sfxVolume * 0.1, now);
+      this.tone(ctx, 'triangle', 240, 110, 0.08, this.prefs.sfxVolume * 0.09, now);
       return;
     }
 
     if (kind === 'copy') {
-      this.tone(ctx, 'sine', 587.33, 587.33, 0.06, this.prefs.sfxVolume * 0.1, now);
-      this.tone(ctx, 'sine', 880, 880, 0.14, this.prefs.sfxVolume * 0.11, now + 0.055);
+      this.tone(ctx, 'sine', 587.33, 587.33, 0.06, this.prefs.sfxVolume * 0.095, now);
+      this.tone(ctx, 'sine', 880, 880, 0.14, this.prefs.sfxVolume * 0.105, now + 0.055);
+      return;
+    }
+
+    if (kind === 'nav-retract') {
+      this.tone(ctx, 'sine', 360, 210, 0.12, this.prefs.sfxVolume * 0.045, now);
+      return;
+    }
+
+    if (kind === 'nav-enter') {
+      this.tone(ctx, 'sine', 280, 420, 0.14, this.prefs.sfxVolume * 0.05, now);
+      return;
+    }
+
+    if (kind === 'shutter-close') {
+      this.tone(ctx, 'triangle', 142, 62, 0.28, this.prefs.transitionVolume * 0.095, now);
+      return;
+    }
+
+    if (kind === 'shutter-open') {
+      this.tone(ctx, 'sine', 96, 172, 0.3, this.prefs.transitionVolume * 0.085, now);
+      return;
+    }
+
+    if (kind === 'menu-open') {
+      this.tone(ctx, 'sine', 110, 164.81, 0.24, this.prefs.transitionVolume * 0.075, now);
+      return;
+    }
+
+    if (kind === 'logo-pulse') {
+      this.tone(ctx, 'sine', 329.63, 440, 0.18, this.prefs.sfxVolume * 0.08, now);
+      this.tone(ctx, 'triangle', 164.81, 110, 0.22, this.prefs.sfxVolume * 0.065, now + 0.02);
       return;
     }
 

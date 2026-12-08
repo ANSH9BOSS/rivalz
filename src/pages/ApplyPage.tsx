@@ -26,15 +26,15 @@ export const ApplyPage: React.FC = () => {
       </div>
 
       <div className="max-w-3xl space-y-6 pb-14 border-b border-white/[0.08]">
-        <p className="text-sm font-medium text-[#8B32E8]">
+        <p className="text-sm font-medium text-[#8429E8]">
           Semi-Private Membership
         </p>
         <EditorialReveal personality="luxury">
-          <h1 className="font-display text-[clamp(2.75rem,6vw,5rem)] font-bold tracking-[-0.015em] leading-[0.94] text-[#F5F4F7]">
+          <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
             Apply to Join Rivalz SMP
           </h1>
         </EditorialReveal>
-        <p className="max-w-[54ch] text-base md:text-lg leading-relaxed text-[#A3A0AA]">
+        <p className="max-w-[54ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
           {BRAND_CONFIG.name} operates as an independent semi-private Minecraft
           SMP focused on survival, competition, and community. Membership is
           reviewed directly by the server administration.
@@ -45,32 +45,32 @@ export const ApplyPage: React.FC = () => {
         <div className="lg:col-span-7 space-y-8">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 border-b border-white/[0.08] pb-8">
             <div>
-              <p className="text-xs font-medium text-[#76737D]">Format</p>
-              <p className="mt-1.5 text-sm text-[#F5F4F7]">
+              <p className="text-xs font-medium text-[#726E7C]">Format</p>
+              <p className="mt-1.5 text-sm text-[#F4F2F7]">
                 Semi-private survival &amp; competition
               </p>
             </div>
             <div>
-              <p className="text-xs font-medium text-[#76737D]">Team Limit</p>
-              <p className="mt-1.5 text-sm text-[#F5F4F7] tabular-nums">
+              <p className="text-xs font-medium text-[#726E7C]">Team Limit</p>
+              <p className="mt-1.5 text-sm text-[#F4F2F7] tabular-nums">
                 {BRAND_CONFIG.teamLimit} players maximum
               </p>
             </div>
             <div>
-              <p className="text-xs font-medium text-[#76737D]">Maces</p>
-              <p className="mt-1.5 text-sm text-[#F5F4F7]">
+              <p className="text-xs font-medium text-[#726E7C]">Maces</p>
+              <p className="mt-1.5 text-sm text-[#F4F2F7]">
                 Unlimited under approved kit rules
               </p>
             </div>
             <div>
-              <p className="text-xs font-medium text-[#76737D]">Server Address</p>
-              <p className="mt-1.5 font-mono-tech text-sm text-[#F5F4F7]">
+              <p className="text-xs font-medium text-[#726E7C]">Server Address</p>
+              <p className="mt-1.5 font-mono-tech text-sm text-[#F4F2F7]">
                 {serverAddress}
               </p>
             </div>
           </div>
 
-          <p className="text-sm leading-relaxed text-[#A3A0AA] max-w-[56ch]">
+          <p className="text-sm leading-relaxed text-[#A4A0AC] max-w-[56ch]">
             Joining the Discord community does not automatically grant access to
             the Minecraft server. Official application instructions and review
             decisions are handled through the Rivalz SMP Discord portal once

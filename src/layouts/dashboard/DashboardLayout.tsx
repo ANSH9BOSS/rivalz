@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { BRAND_CONFIG } from '../../config/brand';
 import { DASHBOARD_SECTIONS, type DashboardNavItem } from '../../config/routes';
+import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import { RivalzLogo } from '../../components/brand/RivalzLogo';
 
 interface DashboardLayoutProps {
@@ -48,6 +49,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   children,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { navigateWithTransition } = useRouteTransition();
 
   const currentItem =
     DASHBOARD_SECTIONS.find((s) => s.id === activeSection) ||
@@ -130,7 +132,20 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       <div className="p-4 border-t border-white/10">
         <Link
           to="/"
-          className="inline-flex items-center gap-2 text-xs font-mono-tech uppercase tracking-[0.14em] text-[#C9C9C9] hover:text-[#F5F5F5] rivalz-focus"
+          onClick={(e) => {
+            if (
+              e.metaKey ||
+              e.ctrlKey ||
+              e.shiftKey ||
+              e.altKey ||
+              e.button !== 0
+            ) {
+              return;
+            }
+            e.preventDefault();
+            navigateWithTransition('/');
+          }}
+          className="inline-flex items-center gap-2 text-xs font-mono-tech text-[#A4A0AC] hover:text-[#F4F2F7] transition-colors rivalz-focus"
         >
           <ArrowLeft size={14} />
           <span>Public Website</span>

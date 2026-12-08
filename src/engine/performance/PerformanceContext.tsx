@@ -76,30 +76,46 @@ export const PerformanceProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
-  // Measure initial frame pacing for 1.5s when visible and non-software WebGL
+  // Delay frame pacing probe until after initial shader compile & texture upload settle
   useEffect(() => {
-    if (!isPageVisible || capabilities.reducedMotion || capabilities.isSoftwareGl) {
+    if (
+      manualOverride !== 'auto' ||
+      !isPageVisible ||
+      capabilities.reducedMotion ||
+      capabilities.isSoftwareGl
+    ) {
       return;
     }
 
     let rafId = 0;
     let frameCount = 0;
-    const startTime = performance.now();
+    let startTime = 0;
 
-    const sample = (now: number) => {
-      frameCount += 1;
-      const elapsed = now - startTime;
-      if (elapsed >= 1400) {
-        const fps = Math.round((frameCount * 1000) / elapsed);
-        setMeasuredFps(fps);
-        return;
-      }
+    const beginTimer = window.setTimeout(() => {
+      startTime = performance.now();
+      const sample = (now: number) => {
+        frameCount += 1;
+        const elapsed = now - startTime;
+        if (elapsed >= 1600) {
+          const fps = Math.round((frameCount * 1000) / elapsed);
+          setMeasuredFps(fps);
+          return;
+        }
+        rafId = requestAnimationFrame(sample);
+      };
       rafId = requestAnimationFrame(sample);
-    };
+    }, 2400);
 
-    rafId = requestAnimationFrame(sample);
-    return () => cancelAnimationFrame(rafId);
-  }, [isPageVisible, capabilities.reducedMotion, capabilities.isSoftwareGl]);
+    return () => {
+      window.clearTimeout(beginTimer);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [
+    manualOverride,
+    isPageVisible,
+    capabilities.reducedMotion,
+    capabilities.isSoftwareGl,
+  ]);
 
   const setManualOverride = (next: QualityLevel | 'auto') => {
     setManualOverrideState(next);
