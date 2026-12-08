@@ -44,7 +44,7 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
 
     const safety = window.setTimeout(() => {
       if (active) setFontsLoaded(true);
-    }, 1000);
+    }, 900);
 
     return () => {
       active = false;
@@ -81,12 +81,12 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [introPhase, completeIntro]);
 
-  // Hard ceiling guarantee so intro and Skip Intro button can never linger
+  // Hard ceiling guarantee so intro and Skip Intro button never linger
   useEffect(() => {
     if (completedRef.current) return;
     const hardTimeout = window.setTimeout(() => {
       completeIntro();
-    }, 3400);
+    }, 3200);
     return () => window.clearTimeout(hardTimeout);
   }, [completeIntro]);
 
@@ -98,60 +98,59 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
 
     if (capabilities.reducedMotion) {
       introProgressRef.current = 1;
-      const t = window.setTimeout(completeIntro, 100);
+      const t = window.setTimeout(completeIntro, 80);
       return () => window.clearTimeout(t);
     }
 
-    // Returning visitors receive a swift ~0.65s reveal
+    // Returning visitors receive a crisp ~0.6s reveal
     if (isRepeatVisit) {
-      introProgressRef.current = 0.55;
+      introProgressRef.current = 0.52;
       const tl = gsap.timeline({ onComplete: completeIntro });
       timelineRef.current = tl;
       tl.to(introProgressRef, {
-        current: 0.85,
-        duration: 0.35,
+        current: 0.86,
+        duration: 0.32,
         ease: 'power2.out',
       })
         .call(() => setIntroPhase('completing'))
         .to(introProgressRef, {
           current: 1,
-          duration: 0.3,
+          duration: 0.28,
           ease: 'power3.out',
         });
       return;
     }
 
-    // Reconstructed ~2.4s 6-beat cinematic loading sequence (no corner clutter)
-    const speedFactor = capabilities.isMobileViewport ? 0.8 : 1.0;
+    // Refined 6-beat cinematic entrance (~2.25s):
+    // 1. Reveal infinity background -> 2. Introduce individual 3D letters ->
+    // 3. Assemble complete Rivalz SMP logo -> 4. Gradually illuminate surfaces ->
+    // 5. Reveal headline & buttons -> 6. Enable interactive controls
+    const speedFactor = capabilities.isMobileViewport ? 0.82 : 1.0;
     const tl = gsap.timeline({ onComplete: completeIntro });
     timelineRef.current = tl;
 
-    // 1. Dark screen -> 2. Subtle violet light behind logo (0 -> 0.45s)
     tl.call(() => playSfx('intro-awakening'))
       .to(introProgressRef, {
-        current: 0.18,
-        duration: 0.45 * speedFactor,
+        current: 0.16,
+        duration: 0.32 * speedFactor,
         ease: 'power2.out',
       })
-      // 3. Gradually reveal logo silhouette (0.45 -> 1.05s)
       .call(() => playSfx('intro-assemble'))
       .to(introProgressRef, {
-        current: 0.48,
-        duration: 0.6 * speedFactor,
+        current: 0.56,
+        duration: 0.68 * speedFactor,
         ease: 'power2.inOut',
       })
-      // 4. Controlled moonlight sweep across logo -> 5. Transition into Minecraft mountains (1.05 -> 1.85s)
       .call(() => playSfx('intro-reveal'))
       .to(introProgressRef, {
-        current: 0.82,
-        duration: 0.8 * speedFactor,
+        current: 0.86,
+        duration: 0.72 * speedFactor,
         ease: 'power2.out',
       })
-      // 6. Reveal headline & navigation seamlessly, unmount skip control (1.85 -> 2.4s)
       .call(() => setIntroPhase('completing'))
       .to(introProgressRef, {
         current: 1,
-        duration: 0.55 * speedFactor,
+        duration: 0.48 * speedFactor,
         ease: 'power3.out',
       });
   }, [
@@ -198,19 +197,18 @@ export const CinematicLoader: React.FC<CinematicLoaderProps> = ({
         }}
         className="pointer-events-none fixed inset-0 z-[70] flex items-end justify-end px-6 py-6 md:px-10 md:py-8"
       >
-        {/* Clean dark screen that opens smoothly into the violet backlight & logo */}
         <motion.div
           aria-hidden="true"
           initial={{ opacity: 1 }}
           animate={{ opacity: !fontsLoaded || !assetsReady ? 0.98 : 0 }}
-          transition={{ duration: 0.55, ease: spec.ease }}
-          className="absolute inset-0 bg-[#08080B] -z-10"
+          transition={{ duration: 0.5, ease: spec.ease }}
+          className="absolute inset-0 bg-[#08070B] -z-10"
         />
 
         <button
           type="button"
           onClick={completeIntro}
-          className="pointer-events-auto px-4 py-2 text-xs font-medium text-[#A3A0AA] hover:text-[#F5F4F7] border border-white/12 bg-[#08080B]/75 hover:border-[#8B32E8] transition-colors min-h-[38px] rivalz-focus"
+          className="pointer-events-auto px-4 py-2 text-xs font-medium text-[#A4A0AC] hover:text-[#F4F2F7] border border-white/12 bg-[#08070B]/80 hover:border-[#8429E8] transition-colors min-h-[38px] rivalz-focus"
         >
           Skip Intro
         </button>

@@ -1,34 +1,36 @@
 :root {
-  /* Restrained Rivalz SMP Palette */
-  --rivalz-bg: #08080b;
-  --rivalz-obsidian: #111116;
-  --rivalz-surface: #111116;
-  --rivalz-text: #f5f4f7;
-  --rivalz-secondary: #a3a0aa;
-  --rivalz-muted: #76737d;
-  --rivalz-purple: #8b32e8;
-  --rivalz-violet: #39106b;
+  /* Rivalz SMP Obsidian Rift Palette */
+  --rivalz-bg: #08070b;
+  --rivalz-obsidian: #121017;
+  --rivalz-surface: #121017;
+  --rivalz-text: #f4f2f7;
+  --rivalz-secondary: #a4a0ac;
+  --rivalz-muted: #726e7c;
+  --rivalz-purple: #8429e8;
+  --rivalz-violet: #35105e;
+  --rivalz-emissive: #a855f7;
 
   /* Active Theme Tokens */
-  --theme-bg: #08080b;
-  --theme-surface: #111116;
-  --theme-elevated: #17171e;
-  --theme-text: #f5f4f7;
-  --theme-text-muted: #a3a0aa;
-  --theme-accent: #8b32e8;
-  --theme-accent-deep: #39106b;
-  --theme-accent-soft: #c9a7f5;
-  --theme-border: rgba(245, 244, 247, 0.09);
-  --theme-border-strong: rgba(245, 244, 247, 0.18);
+  --theme-bg: #08070b;
+  --theme-surface: #121017;
+  --theme-elevated: #191622;
+  --theme-text: #f4f2f7;
+  --theme-text-muted: #a4a0ac;
+  --theme-accent: #8429e8;
+  --theme-accent-deep: #35105e;
+  --theme-accent-soft: #a855f7;
+  --theme-border: rgba(244, 242, 247, 0.09);
+  --theme-border-strong: rgba(244, 242, 247, 0.18);
 
   /* Typography Families */
-  --font-display: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
-  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-editorial: 'Bodoni Moda', Georgia, 'Times New Roman', serif;
+  --font-display: 'Manrope', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Manrope', system-ui, -apple-system, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 
   /* Fluid Type Scale */
-  --text-hero: clamp(3rem, 6vw, 5.25rem);
-  --text-display: clamp(2.25rem, 4.5vw, 4rem);
+  --text-hero: clamp(2.4rem, 5.2vw, 4.5rem);
+  --text-display: clamp(2rem, 4.2vw, 3.6rem);
   --text-title: clamp(1.375rem, 2.2vw, 2rem);
   --text-body: clamp(0.9375rem, 1vw, 1.0625rem);
 
@@ -39,24 +41,24 @@
 }
 
 [data-concept='corrupted'] {
-  --theme-accent: #8b32e8;
-  --theme-accent-deep: #39106b;
-  --theme-accent-soft: #c9a7f5;
-  --theme-border: rgba(139, 50, 232, 0.22);
+  --theme-accent: #8429e8;
+  --theme-accent-deep: #35105e;
+  --theme-accent-soft: #a855f7;
+  --theme-border: rgba(132, 41, 232, 0.24);
 }
 
 [data-concept='ranked'] {
   --theme-accent: #c7ab6c;
   --theme-accent-deep: #5e4f2d;
   --theme-accent-soft: #e6dcc0;
-  --theme-border: rgba(245, 244, 247, 0.14);
+  --theme-border: rgba(244, 242, 247, 0.15);
 }
 
 [data-concept='weapons'] {
   --theme-accent: #cc443b;
   --theme-accent-deep: #631b17;
   --theme-accent-soft: #e8948e;
-  --theme-border: rgba(204, 68, 59, 0.22);
+  --theme-border: rgba(204, 68, 59, 0.24);
 }
 
 @media (prefers-reduced-motion: reduce) {

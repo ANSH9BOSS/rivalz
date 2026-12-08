@@ -29,17 +29,17 @@ type ButtonProps = BaseButtonProps &
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-[#8B32E8] text-[#F5F4F7] hover:bg-[#7724CF] px-6 py-3 text-sm font-medium tracking-wide border border-[#8B32E8] transition-colors duration-200 min-h-[44px]',
+    'bg-[#8429E8] text-[#F4F2F7] hover:bg-[#7420CF] px-6 py-3 text-xs sm:text-[13px] font-semibold tracking-[0.14em] uppercase border border-[#8429E8] transition-colors duration-200 min-h-[44px]',
   outlined:
-    'bg-[#111116]/75 text-[#F5F4F7] border border-[#F5F4F7]/18 hover:border-[#8B32E8] hover:bg-[#111116] px-6 py-3 text-sm font-medium tracking-wide transition-colors duration-200 min-h-[44px]',
+    'bg-transparent text-[#F4F2F7] border border-[#F4F2F7]/22 hover:border-[#A855F7] hover:bg-[#121017]/65 px-6 py-3 text-xs sm:text-[13px] font-semibold tracking-[0.14em] uppercase transition-colors duration-200 min-h-[44px]',
   textLink:
-    'bg-transparent text-[#A3A0AA] hover:text-[#F5F4F7] px-1 py-1.5 text-sm font-medium transition-colors duration-200 min-h-[40px]',
+    'bg-transparent text-[#A4A0AC] hover:text-[#F4F2F7] px-1 py-1.5 text-sm font-medium transition-colors duration-200 min-h-[40px]',
   icon:
-    'inline-flex items-center justify-center bg-[#111116] text-[#A3A0AA] hover:text-[#F5F4F7] hover:border-[#F5F4F7]/25 border border-[#F5F4F7]/12 w-10 h-10 transition-colors duration-200',
+    'inline-flex items-center justify-center bg-[#121017] text-[#A4A0AC] hover:text-[#F4F2F7] hover:border-[#F4F2F7]/25 border border-[#F4F2F7]/12 w-10 h-10 transition-colors duration-200',
   nav:
     'bg-transparent text-sm font-medium transition-colors duration-200 px-2 py-2 min-h-[40px]',
   dashboard:
-    'inline-flex items-center justify-center bg-[#111116] text-[#F5F4F7] hover:bg-[#1A1A22] border border-white/12 px-3.5 py-2 text-xs font-medium rounded-md transition-colors duration-150 min-h-[38px]',
+    'inline-flex items-center justify-center bg-[#121017] text-[#F4F2F7] hover:bg-[#191622] border border-white/12 px-3.5 py-2 text-xs font-medium rounded-md transition-colors duration-150 min-h-[38px]',
 };
 
 export const Button: React.FC<ButtonProps> = ({

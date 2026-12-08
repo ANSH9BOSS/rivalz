@@ -71,7 +71,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   return (
     <div
       data-concept={conceptAttribute}
-      className="relative min-h-screen flex flex-col bg-[#08080B] text-[#F5F4F7]"
+      className="relative min-h-screen flex flex-col bg-[#08070B] text-[#F4F2F7]"
     >
       <BackgroundEngine accentHex={accentHex} showHalftone={false} />
       <ExperimentalCursor />
@@ -97,12 +97,12 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         {children}
       </main>
 
-      <footer className="relative z-10 border-t border-white/[0.08] bg-[#08080B]">
+      <footer className="relative z-10 border-t border-white/[0.08] bg-[#08070B]">
         <div className="mx-auto max-w-[1360px] px-5 py-12 md:px-10 md:py-16">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-8 pb-10 border-b border-white/[0.08]">
             <div className="space-y-2.5">
               <RivalzLogo size="sm" />
-              <p className="text-xs text-[#A3A0AA]">
+              <p className="text-xs text-[#A4A0AC]">
                 {BRAND_CONFIG.tagline} · {BRAND_CONFIG.serverType}
               </p>
             </div>
@@ -112,14 +112,14 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 type="button"
                 onClick={() => void copyIp()}
                 data-cursor="copy"
-                className="font-mono-tech text-xs text-[#A3A0AA] hover:text-[#F5F4F7] border-b border-white/15 hover:border-[#8B32E8] py-1 transition-colors rivalz-focus"
+                className="font-mono-tech text-xs text-[#A4A0AC] hover:text-[#F4F2F7] border-b border-white/15 hover:border-[#8429E8] py-1 transition-colors rivalz-focus"
               >
                 {copied ? 'Copied: ' : ''}
                 {BRAND_CONFIG.serverAddress}
               </button>
               <Link
                 to="/dashboard"
-                className="text-xs text-[#76737D] hover:text-[#F5F4F7] py-1 transition-colors rivalz-focus"
+                className="text-xs text-[#726E7C] hover:text-[#F4F2F7] py-1 transition-colors rivalz-focus"
               >
                 Staff Dashboard
               </Link>

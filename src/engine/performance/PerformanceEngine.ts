@@ -121,7 +121,7 @@ export function getQualityProfile(
   level: QualityLevel,
   caps: HardwareCapabilities,
 ): QualityProfile {
-  const maxDpr = caps.isSoftwareGl ? 1 : Math.min(caps.devicePixelRatio || 1, 2);
+  const maxDpr = caps.isSoftwareGl ? 1 : Math.min(caps.devicePixelRatio || 1, 2.5);
 
   switch (level) {
     case 'ultra':
@@ -131,18 +131,18 @@ export function getQualityProfile(
         antialias: !caps.isSoftwareGl,
         shadows: !caps.isSoftwareGl,
         transmission: !caps.isSoftwareGl,
-        anisotropy: 8,
+        anisotropy: 16,
         instanceCount: 36,
         shaderGrain: true,
       };
     case 'high':
       return {
         level,
-        dpr: caps.isSoftwareGl ? 1 : Math.min(maxDpr, 1.75),
+        dpr: caps.isSoftwareGl ? 1 : Math.min(maxDpr, 2),
         antialias: !caps.isSoftwareGl,
         shadows: !caps.isSoftwareGl,
         transmission: !caps.isSoftwareGl,
-        anisotropy: 4,
+        anisotropy: 8,
         instanceCount: 28,
         shaderGrain: true,
       };

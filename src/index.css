@@ -5,8 +5,8 @@
 
 @layer base {
   html {
-    background-color: var(--rivalz-obsidian);
-    color: var(--rivalz-ivory);
+    background-color: var(--rivalz-bg);
+    color: var(--rivalz-text);
     font-family: var(--font-sans);
     overflow-x: clip;
   }
@@ -17,7 +17,7 @@
     background-color: var(--theme-bg);
     color: var(--theme-text);
     font-family: var(--font-sans);
-    letter-spacing: 0.008em;
+    letter-spacing: 0.006em;
     overflow-x: clip;
   }
 
@@ -27,6 +27,10 @@
   h4 {
     text-wrap: balance;
   }
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
 }
 
 .font-display {

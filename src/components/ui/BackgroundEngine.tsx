@@ -14,7 +14,7 @@ export const BackgroundEngine: React.FC<BackgroundEngineProps> = ({
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#08080B]"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#08070B]"
       aria-hidden="true"
     >
       {showHalftone && (

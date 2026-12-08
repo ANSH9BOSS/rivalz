@@ -186,6 +186,31 @@ function createOutlineExtrudeGeometry(
   return geo;
 }
 
+// Per-letter staggered separation vectors for entrance & controlled click separation
+const RIVALZ_LETTER_OFFSETS: Array<[number, number, number]> = [
+  [-0.28, 0.14, 0.34], // R
+  [-0.17, -0.09, 0.48], // I
+  [-0.07, 0.16, 0.26], // V
+  [0.06, -0.1, 0.44], // A
+  [0.18, 0.14, 0.3], // L
+  [0.3, -0.08, 0.38], // Z
+];
+
+const SMP_LETTER_OFFSETS: Array<[number, number, number]> = [
+  [-0.22, -0.16, 0.42], // S
+  [0.0, -0.22, 0.56], // M
+  [0.22, -0.16, 0.42], // P
+];
+
+export interface LogoDragControlState {
+  dragging: boolean;
+  targetYaw: number;
+  targetPitch: number;
+  velYaw: number;
+  velPitch: number;
+  lastInteractionTime: number;
+}
+
 export interface RivalzLogo3DProps {
   quality: QualityLevel;
   reducedMotion: boolean;
@@ -193,7 +218,10 @@ export interface RivalzLogo3DProps {
   scrollProgressRef: React.MutableRefObject<number>;
   introProgressRef: React.MutableRefObject<number>;
   hoveredRef: React.MutableRefObject<boolean>;
+  dragRef: React.MutableRefObject<LogoDragControlState>;
+  separatePulseRef: React.MutableRefObject<number>;
   sweepLightRef?: React.RefObject<THREE.PointLight | null>;
+  onClickLogo?: () => void;
   onReady?: () => void;
 }
 
@@ -204,15 +232,25 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   scrollProgressRef,
   introProgressRef,
   hoveredRef,
+  dragRef,
+  separatePulseRef,
   sweepLightRef,
+  onClickLogo,
   onReady,
 }) => {
   const { gl } = useThree();
   const rootRef = useRef<THREE.Group>(null);
+  const frameGroupRef = useRef<THREE.Group>(null);
+  const rivalzRefs = useRef<Array<THREE.Mesh | null>>([]);
+  const smpRefs = useRef<Array<THREE.Mesh | null>>([]);
+
   const hoverMixRef = useRef(0);
+  const separateMixRef = useRef(0);
+  const currentYawRef = useRef(0);
+  const currentPitchRef = useRef(0.02);
 
   const maxAniso = useMemo(
-    () => Math.min(gl.capabilities.getMaxAnisotropy(), 4),
+    () => Math.min(gl.capabilities.getMaxAnisotropy(), 16),
     [gl],
   );
 
@@ -221,16 +259,18 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     [quality, maxAniso],
   );
 
-  // Moderate architectural extrusion depth & controlled bevels
+  const bevelSegments = quality === 'ultra' || quality === 'high' ? 3 : 2;
+
+  // High-precision extruded 3D reconstruction of official Rivalz SMP vector contours
   const geometries = useMemo(() => {
     const outerPurple = createOutlineExtrudeGeometry(
       RIVALZ_LOGO_VECTORS.outerPurpleShapes,
       {
-        depth: 0.08,
+        depth: 0.11,
         bevelEnabled: true,
-        bevelThickness: 0.01,
-        bevelSize: 0.009,
-        bevelSegments: 1,
+        bevelThickness: 0.014,
+        bevelSize: 0.012,
+        bevelSegments,
         curveSegments: 1,
       },
     );
@@ -238,11 +278,11 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     const blackOutline = createOutlineExtrudeGeometry(
       RIVALZ_LOGO_VECTORS.blackOutlineShapes,
       {
-        depth: 0.12,
+        depth: 0.15,
         bevelEnabled: true,
-        bevelThickness: 0.012,
-        bevelSize: 0.01,
-        bevelSegments: 1,
+        bevelThickness: 0.016,
+        bevelSize: 0.013,
+        bevelSegments,
         curveSegments: 1,
       },
     );
@@ -251,11 +291,11 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       buildTripletExtrudeGeometry(
         letter.shapes,
         {
-          depth: 0.18,
+          depth: 0.22,
           bevelEnabled: true,
-          bevelThickness: 0.018,
-          bevelSize: 0.013,
-          bevelSegments: 1,
+          bevelThickness: 0.022,
+          bevelSize: 0.014,
+          bevelSegments,
           curveSegments: 1,
         },
         RIVALZ_UV_BOUNDS,
@@ -266,11 +306,11 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       buildTripletExtrudeGeometry(
         letter.shapes,
         {
-          depth: 0.16,
+          depth: 0.19,
           bevelEnabled: true,
-          bevelThickness: 0.016,
-          bevelSize: 0.012,
-          bevelSegments: 1,
+          bevelThickness: 0.019,
+          bevelSize: 0.013,
+          bevelSegments,
           curveSegments: 1,
         },
         SMP_UV_BOUNDS,
@@ -278,7 +318,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     );
 
     return { outerPurple, blackOutline, rivalzGeos, smpGeos };
-  }, []);
+  }, [bevelSegments]);
 
   useEffect(() => {
     onReady?.();
@@ -294,116 +334,237 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     };
   }, [materials, geometries]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
+    const t = state.clock.getElapsedTime();
     const introP = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
     const scrollP = THREE.MathUtils.clamp(scrollProgressRef.current, 0, 1);
     const px = pointerRef.current.x;
     const py = pointerRef.current.y;
     const isHovered = hoveredRef.current;
+    const drag = dragRef.current;
 
     hoverMixRef.current = THREE.MathUtils.damp(
       hoverMixRef.current,
       isHovered ? 1 : 0,
-      5.0,
+      5.2,
       dt,
     );
 
-    if (rootRef.current) {
-      // Controlled silhouette reveal (0.18 -> 0.65), calm resting hero afterward
-      const silhouetteReveal = THREE.MathUtils.smoothstep(introP, 0.15, 0.58);
-      rootRef.current.visible = silhouetteReveal > 0.01;
-
-      const heroInteract = THREE.MathUtils.smoothstep(introP, 0.78, 1.0);
-      const targetRotY = THREE.MathUtils.clamp(px * 0.11 * heroInteract, -0.14, 0.14);
-      const targetRotX = THREE.MathUtils.clamp(
-        -py * 0.065 * heroInteract - scrollP * 0.14,
-        -0.18,
-        0.1,
-      );
-
-      const introZ = THREE.MathUtils.lerp(-0.4, 0, silhouetteReveal);
-      const targetZ = introZ + hoverMixRef.current * 0.08 * heroInteract - scrollP * 1.35;
-      const targetY = scrollP * 0.55;
-      const scale = reducedMotion ? 1 : THREE.MathUtils.lerp(0.92, 1.0, silhouetteReveal);
-
-      rootRef.current.scale.setScalar(scale);
-      rootRef.current.rotation.y = THREE.MathUtils.damp(
-        rootRef.current.rotation.y,
-        targetRotY,
-        5.0,
+    // Controlled click-to-separate pulse decays smoothly back to locked rest
+    if (separatePulseRef.current > 0.001) {
+      separatePulseRef.current = THREE.MathUtils.damp(
+        separatePulseRef.current,
+        0,
+        3.2,
         dt,
       );
-      rootRef.current.rotation.x = THREE.MathUtils.damp(
-        rootRef.current.rotation.x,
-        targetRotX,
+    } else {
+      separatePulseRef.current = 0;
+    }
+
+    separateMixRef.current = THREE.MathUtils.damp(
+      separateMixRef.current,
+      separatePulseRef.current,
+      8.5,
+      dt,
+    );
+
+    // Drag rotational inertia + automatic smooth return to resting orientation after inactivity
+    if (!drag.dragging) {
+      drag.targetYaw += drag.velYaw * dt * 60;
+      drag.targetPitch += drag.velPitch * dt * 60;
+      drag.velYaw *= Math.pow(0.89, dt * 60);
+      drag.velPitch *= Math.pow(0.89, dt * 60);
+
+      drag.targetYaw = THREE.MathUtils.clamp(drag.targetYaw, -0.62, 0.62);
+      drag.targetPitch = THREE.MathUtils.clamp(drag.targetPitch, -0.32, 0.34);
+
+      const idleMs = performance.now() - drag.lastInteractionTime;
+      if (idleMs > 1750) {
+        drag.targetYaw = THREE.MathUtils.damp(drag.targetYaw, 0, 2.5, dt);
+        drag.targetPitch = THREE.MathUtils.damp(drag.targetPitch, 0.02, 2.5, dt);
+      }
+    }
+
+    // Entrance choreography:
+    // Step 2 (0.14..0.52): Individual letters glide into lock
+    // Step 3 (0.38..0.68): Backing outline & perimeter lock together
+    const lettersReveal = THREE.MathUtils.smoothstep(introP, 0.14, 0.56);
+    const backingReveal = THREE.MathUtils.smoothstep(introP, 0.38, 0.68);
+    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.55, 0.9);
+    const interactWeight = THREE.MathUtils.smoothstep(introP, 0.8, 1.0);
+
+    // Subtle illumination build during entrance
+    materials.rivalzFront.emissiveIntensity = 0.04 + 0.14 * surfaceLum;
+    materials.rivalzBevel.emissiveIntensity = 0.03 + 0.12 * surfaceLum;
+    materials.purpleBorderMat.emissiveIntensity = 0.04 + 0.15 * surfaceLum;
+
+    // Update individual RIVALZ letters (entrance stagger + click separation pulse)
+    RIVALZ_LETTER_OFFSETS.forEach((off, idx) => {
+      const mesh = rivalzRefs.current[idx];
+      if (!mesh) return;
+      const staggerStart = 0.14 + idx * 0.035;
+      const letterIn = THREE.MathUtils.smoothstep(
+        introP,
+        staggerStart,
+        staggerStart + 0.34,
+      );
+      const easeIn = 1 - Math.pow(1 - letterIn, 3);
+      const sepAmt = (1 - easeIn) * 1.45 + separateMixRef.current * 0.85;
+
+      mesh.visible = introP > 0.12;
+      mesh.position.set(
+        off[0] * sepAmt,
+        off[1] * sepAmt,
+        0.03 + off[2] * sepAmt,
+      );
+      mesh.rotation.set(
+        off[1] * 0.35 * sepAmt,
+        off[0] * 0.42 * sepAmt,
+        0,
+      );
+      const letterScale = reducedMotion ? 1 : 0.82 + 0.18 * easeIn;
+      mesh.scale.setScalar(letterScale);
+    });
+
+    // Update individual SMP letters
+    SMP_LETTER_OFFSETS.forEach((off, idx) => {
+      const mesh = smpRefs.current[idx];
+      if (!mesh) return;
+      const staggerStart = 0.24 + idx * 0.04;
+      const letterIn = THREE.MathUtils.smoothstep(
+        introP,
+        staggerStart,
+        staggerStart + 0.34,
+      );
+      const easeIn = 1 - Math.pow(1 - letterIn, 3);
+      const sepAmt = (1 - easeIn) * 1.35 + separateMixRef.current * 0.92;
+
+      mesh.visible = introP > 0.18;
+      mesh.position.set(
+        off[0] * sepAmt,
+        off[1] * sepAmt,
+        0.11 + off[2] * sepAmt,
+      );
+      mesh.rotation.set(
+        -off[1] * 0.3 * sepAmt,
+        off[0] * 0.38 * sepAmt,
+        0,
+      );
+      const letterScale = reducedMotion ? 1 : 0.82 + 0.18 * easeIn;
+      mesh.scale.setScalar(letterScale);
+    });
+
+    // Lock backing outline & outer border cleanly after letters arrive
+    if (frameGroupRef.current) {
+      frameGroupRef.current.visible = backingReveal > 0.01;
+      frameGroupRef.current.position.z =
+        (1 - backingReveal) * -0.45 - separateMixRef.current * 0.08;
+      const frameScale = reducedMotion ? 1 : 0.92 + 0.08 * backingReveal;
+      frameGroupRef.current.scale.setScalar(frameScale);
+    }
+
+    if (rootRef.current) {
+      rootRef.current.visible = lettersReveal > 0.01 || introP > 0.12;
+
+      const pointerYaw = px * 0.16 * interactWeight;
+      const pointerPitch = -py * 0.09 * interactWeight;
+
+      currentYawRef.current = THREE.MathUtils.damp(
+        currentYawRef.current,
+        drag.targetYaw + pointerYaw,
+        6.5,
+        dt,
+      );
+      currentPitchRef.current = THREE.MathUtils.damp(
+        currentPitchRef.current,
+        drag.targetPitch + pointerPitch - scrollP * 0.12,
+        6.5,
+        dt,
+      );
+
+      const levitationY = reducedMotion ? 0 : Math.sin(t * 0.9) * 0.032;
+      const targetY = levitationY + scrollP * 0.35;
+      const targetZ = hoverMixRef.current * 0.07 * interactWeight - scrollP * 1.1;
+
+      rootRef.current.rotation.y = currentYawRef.current;
+      rootRef.current.rotation.x = currentPitchRef.current;
+      rootRef.current.position.y = THREE.MathUtils.damp(
+        rootRef.current.position.y,
+        targetY,
         5.0,
         dt,
       );
       rootRef.current.position.z = THREE.MathUtils.damp(
         rootRef.current.position.z,
         targetZ,
-        4.8,
-        dt,
-      );
-      rootRef.current.position.y = THREE.MathUtils.damp(
-        rootRef.current.position.y,
-        targetY,
-        4.8,
+        5.0,
         dt,
       );
     }
 
-    // Controlled soft moonlight sweep across the logo during reveal & subtle hover
+    // Dynamic cursor-responsive studio light gliding across beveled edges
     if (sweepLightRef?.current) {
-      const introSweepX =
-        introP >= 0.48 && introP <= 0.85
-          ? THREE.MathUtils.lerp(-3.5, 3.2, (introP - 0.48) / 0.37)
-          : px * 2.1 + 0.6;
+      const targetLx =
+        introP < 0.82
+          ? THREE.MathUtils.lerp(-2.8, 2.2, THREE.MathUtils.smoothstep(introP, 0.45, 0.82))
+          : px * 2.4 + 0.3;
+      const targetLy = 1.05 + py * 0.95;
+
       sweepLightRef.current.position.x = THREE.MathUtils.damp(
         sweepLightRef.current.position.x,
-        introSweepX,
-        3.8,
+        targetLx,
+        4.6,
         dt,
       );
       sweepLightRef.current.position.y = THREE.MathUtils.damp(
         sweepLightRef.current.position.y,
-        1.15 + py * 0.7,
-        3.8,
+        targetLy,
+        4.6,
         dt,
       );
       sweepLightRef.current.intensity = THREE.MathUtils.damp(
         sweepLightRef.current.intensity,
-        (3.8 + hoverMixRef.current * 1.8) * (1 - scrollP * 0.6),
-        4.0,
+        (3.4 + hoverMixRef.current * 1.6) * surfaceLum * (1 - scrollP * 0.55),
+        4.5,
         dt,
       );
     }
   });
 
   return (
-    <group ref={rootRef}>
-      {/* Layer 1: Restrained Deep Violet Outer Rim */}
-      <mesh
-        geometry={geometries.outerPurple}
-        material={materials.purpleBorder}
-        position={[0, 0, -0.11]}
-        receiveShadow
-      />
+    <group
+      ref={rootRef}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClickLogo?.();
+      }}
+    >
+      {/* Backing Outline Assembly (Purple Perimeter + Matte Obsidian Inner Frame) */}
+      <group ref={frameGroupRef}>
+        <mesh
+          geometry={geometries.outerPurple}
+          material={materials.purpleBorder}
+          position={[0, 0, -0.14]}
+          receiveShadow
+        />
+        <mesh
+          geometry={geometries.blackOutline}
+          material={materials.blackOutline}
+          position={[0, 0, -0.06]}
+          castShadow
+          receiveShadow
+        />
+      </group>
 
-      {/* Layer 2: Matte Obsidian Inner Outline */}
-      <mesh
-        geometry={geometries.blackOutline}
-        material={materials.blackOutline}
-        position={[0, 0, -0.05]}
-        castShadow
-        receiveShadow
-      />
-
-      {/* Layer 3: Extruded RIVALZ Letters */}
+      {/* Extruded RIVALZ Letters (Individual articulated 3D letter meshes) */}
       {geometries.rivalzGeos.map((geo, idx) => (
         <mesh
           key={`rivalz-${RIVALZ_LOGO_VECTORS.rivalzLetters[idx].id}`}
+          ref={(el) => {
+            rivalzRefs.current[idx] = el;
+          }}
           geometry={geo}
           material={materials.rivalzTriplet}
           position={[0, 0, 0.03]}
@@ -412,13 +573,16 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
         />
       ))}
 
-      {/* Layer 4: Extruded SMP Letters */}
+      {/* Extruded SMP Letters (Individual articulated 3D letter meshes) */}
       {geometries.smpGeos.map((geo, idx) => (
         <mesh
           key={`smp-${RIVALZ_LOGO_VECTORS.smpLetters[idx].id}`}
+          ref={(el) => {
+            smpRefs.current[idx] = el;
+          }}
           geometry={geo}
           material={materials.smpTriplet}
-          position={[0, 0, 0.09]}
+          position={[0, 0, 0.11]}
           castShadow
           receiveShadow
         />

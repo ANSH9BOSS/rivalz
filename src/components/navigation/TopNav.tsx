@@ -73,7 +73,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           : 'translate-y-0 opacity-100'
       } ${
         scrolled
-          ? 'bg-[#08080B]/88 backdrop-blur-md border-b border-white/[0.08]'
+          ? 'bg-[#08070B]/88 backdrop-blur-md border-b border-white/[0.08]'
           : 'bg-transparent border-b border-transparent'
       }`}
     >
@@ -109,8 +109,8 @@ export const TopNav: React.FC<TopNavProps> = ({
                   data-cursor="textLink"
                   className={`relative py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-200 rivalz-focus ${
                     active
-                      ? 'text-[#F5F4F7]'
-                      : 'text-[#A3A0AA] hover:text-[#F5F4F7]'
+                      ? 'text-[#F4F2F7]'
+                      : 'text-[#A4A0AC] hover:text-[#F4F2F7]'
                   }`}
                 >
                   {item.label}
@@ -119,7 +119,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                     className={`absolute left-0 right-0 -bottom-0.5 h-[1.5px] transition-transform duration-200 origin-left ${
                       active ? 'scale-x-100' : 'scale-x-0'
                     }`}
-                    style={{ backgroundColor: '#8B32E8' }}
+                    style={{ backgroundColor: '#8429E8' }}
                   />
                 </Link>
               );
@@ -132,7 +132,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                 rel="noopener noreferrer"
                 onClick={() => playSfx('click')}
                 data-cursor="textLink"
-                className="py-1.5 text-sm font-medium text-[#A3A0AA] hover:text-[#F5F4F7] whitespace-nowrap transition-colors duration-200 rivalz-focus"
+                className="py-1.5 text-sm font-medium text-[#A4A0AC] hover:text-[#F4F2F7] whitespace-nowrap transition-colors duration-200 rivalz-focus"
               >
                 Discord
               </a>
@@ -144,7 +144,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                   onDiscordClick();
                 }}
                 data-cursor="clickable"
-                className="py-1.5 text-sm font-medium text-[#A3A0AA] hover:text-[#F5F4F7] whitespace-nowrap transition-colors duration-200 rivalz-focus"
+                className="py-1.5 text-sm font-medium text-[#A4A0AC] hover:text-[#F4F2F7] whitespace-nowrap transition-colors duration-200 rivalz-focus"
               >
                 Discord
               </button>
@@ -161,7 +161,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             data-cursor="clickable"
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
-            className="inline-flex items-center gap-2.5 py-2 px-1 text-sm font-medium text-[#F5F4F7] hover:text-[#A3A0AA] transition-colors whitespace-nowrap min-h-[40px] rivalz-focus"
+            className="inline-flex items-center gap-2.5 py-2 px-1 text-sm font-medium text-[#F4F2F7] hover:text-[#A4A0AC] transition-colors whitespace-nowrap min-h-[40px] rivalz-focus"
           >
             <span className="flex flex-col gap-1 w-4" aria-hidden="true">
               <span className="h-[1.5px] w-full bg-current" />
