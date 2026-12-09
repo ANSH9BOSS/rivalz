@@ -14,7 +14,7 @@ export const HERO_RIBBON_CONFIG = {
   CAMERA: 11.0,
   FOCAL: 8.14,
   SEGMENTS: 56,
-  WORD_STEP: 0.14,
+  WORD_STEP: 0.06,
   ATLAS_WIDTH: 4096,
   ATLAS_ROW_HEIGHT: 512,
   FONT_SIZE: 440,
@@ -45,7 +45,54 @@ export interface HeroWordConfig {
   accentWord?: string;
 }
 
+export interface HeroSequenceChapter {
+  id: 'identity' | 'introduction' | 'concepts' | 'joining';
+  chapter: string;
+  label: string;
+  start: number;
+  end: number;
+  targetProgress: number;
+}
+
+export const HERO_SEQUENCE_CHAPTERS: readonly HeroSequenceChapter[] = [
+  {
+    id: 'identity',
+    chapter: '01',
+    label: 'Identity',
+    start: 0.0,
+    end: 0.3,
+    targetProgress: 0.12,
+  },
+  {
+    id: 'introduction',
+    chapter: '02',
+    label: 'Intro',
+    start: 0.3,
+    end: 0.48,
+    targetProgress: 0.39,
+  },
+  {
+    id: 'concepts',
+    chapter: '03',
+    label: 'Concepts',
+    start: 0.48,
+    end: 0.8,
+    targetProgress: 0.64,
+  },
+  {
+    id: 'joining',
+    chapter: '04',
+    label: 'Join',
+    start: 0.8,
+    end: 1.0,
+    targetProgress: 0.96,
+  },
+] as const;
+
 export const HERO_TIMELINE_CONFIG = {
+  persistentStage: true,
+  standaloneContentSections: false,
+  background: '#050507',
   words: [
     {
       index: 0,
@@ -58,53 +105,51 @@ export const HERO_TIMELINE_CONFIG = {
       index: 1,
       chapter: '02',
       text: 'BUILT FOR',
-      centerProgress: 0.14,
+      centerProgress: 0.06,
     },
     {
       index: 2,
       chapter: '03',
       text: 'RIVALS.',
-      centerProgress: 0.28,
+      centerProgress: 0.12,
       accentWord: 'RIVALS.',
     },
     {
       index: 3,
       chapter: '04',
       text: 'NO LIMITS.',
-      centerProgress: 0.42,
+      centerProgress: 0.18,
       accentWord: 'LIMITS.',
     },
     {
       index: 4,
       chapter: '05',
       text: 'YOUR LEGACY.',
-      centerProgress: 0.56,
+      centerProgress: 0.24,
       accentWord: 'LEGACY.',
     },
   ] as readonly HeroWordConfig[],
   typographyExit: {
-    start: 0.575,
-    end: 0.665,
+    start: 0.25,
+    end: 0.315,
   },
-  logoGrowth: {
-    start: 0.64,
-    end: 0.78,
-    scaleFrom: 1.0,
-    scaleTo: 1.3,
+  introduction: {
+    enterStart: 0.275,
+    enterEnd: 0.33,
+    exitStart: 0.445,
+    exitEnd: 0.495,
   },
-  firstPanel: {
-    enterStart: 0.72,
-    enterEnd: 0.77,
-    exitStart: 0.84,
-    exitEnd: 0.88,
+  concepts: {
+    enterStart: 0.475,
+    enterEnd: 0.53,
+    exitStart: 0.76,
+    exitEnd: 0.815,
   },
-  secondPanel: {
-    enterStart: 0.9,
-    enterEnd: 0.95,
-  },
-  finalCTA: {
-    enterStart: 0.95,
-    enterEnd: 1.0,
+  joining: {
+    enterStart: 0.79,
+    enterEnd: 0.855,
+    ctaStart: 0.81,
+    ctaEnd: 0.88,
   },
 } as const;
 
@@ -142,7 +187,7 @@ export function updateDampedScroll(
 
 /**
  * Computes continuous word track coordinate [0..4+] with quintic smootherstep dwell
- * centered at each 0.14 checkpoint (0.00, 0.14, 0.28, 0.42, 0.56).
+ * centered at each 0.06 checkpoint inside Sequence 01 (0.00 .. 0.30).
  */
 export function computeWordTrackIndex(progress: number): number {
   const p = clamp01(progress);
@@ -164,95 +209,133 @@ export interface HeroTimelineState {
   progress: number;
   wordTrackIndex: number;
   activeChapterIndex: number;
+  activeSequenceId: HeroSequenceChapter['id'];
   typographyExitProgress: number;
   typographyOpacity: number;
   sinkAmount: number;
   logoScale: number;
   logoOffsetRatio: number; // -1 (left) .. 0 (center) .. +1 (right)
+  logoDepthRecede: number; // 0 foreground -> 1 recessed during Concept Exhibition
   logoRimIntensity: number;
+  // Sequence 02: Introduction
   firstPanelProgress: number;
   firstPanelExitProgress: number;
   firstPanelOpacity: number;
+  // Sequence 03: Concept Exhibition
+  conceptsEnterProgress: number;
+  conceptsExitProgress: number;
+  conceptsOpacity: number;
+  // Sequence 04: Joining
   secondPanelProgress: number;
   secondPanelOpacity: number;
   ctaProgress: number;
   ctaOpacity: number;
+  cameraYawBias: number;
   captionPhase: 'opening' | 'pillars';
   captionText: string;
 }
 
 export function computeHeroTimelineState(rawProgress: number): HeroTimelineState {
   const p = clamp01(rawProgress);
-  const { words, typographyExit, logoGrowth, firstPanel, secondPanel, finalCTA } =
+  const { typographyExit, introduction, concepts, joining } =
     HERO_TIMELINE_CONFIG;
 
   const wordTrackIndex = computeWordTrackIndex(p);
 
-  // Closest chapter index among 0..4
+  // Active sequence index 0..3 matching 4-chapter structure
   let activeChapterIndex = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < words.length; i++) {
-    const dist = Math.abs(p - words[i].centerProgress);
-    if (dist < bestDist) {
-      bestDist = dist;
+  for (let i = 0; i < HERO_SEQUENCE_CHAPTERS.length; i++) {
+    const seq = HERO_SEQUENCE_CHAPTERS[i];
+    if (p >= seq.start && (p < seq.end || i === HERO_SEQUENCE_CHAPTERS.length - 1)) {
       activeChapterIndex = i;
+      break;
     }
   }
+  const activeSequenceId = HERO_SEQUENCE_CHAPTERS[activeChapterIndex].id;
 
   const typographyExitProgress = smoothRange(p, typographyExit.start, typographyExit.end);
   const typographyOpacity = 1 - typographyExitProgress;
-  const sinkAmount = typographyExitProgress * 4.25;
+  const sinkAmount = typographyExitProgress * 4.4;
 
-  const growthMix = smoothRange(p, logoGrowth.start, logoGrowth.end);
+  // Introduction shifts logo right cleanly, Concepts pushes logo into depth, Joining restores it left-foreground
+  const introLogoRight = smoothRange(p, 0.285, 0.36);
+  const conceptRecedeIn = smoothRange(p, 0.46, 0.54);
+  const conceptRecedeOut = smoothRange(p, 0.78, 0.86);
+  const logoDepthRecede = clamp01(conceptRecedeIn * (1 - conceptRecedeOut));
+
+  const joiningLogoLeft = smoothRange(p, 0.79, 0.87);
+  const logoOffsetRatio =
+    introLogoRight * (1 - conceptRecedeIn) - joiningLogoLeft * 0.92;
+
+  // Subtle monumental scale boost in intro & joining; recedes deeply during concept exhibition
+  const introScaleBoost = smoothRange(p, 0.27, 0.35) * (1 - conceptRecedeIn);
+  const joinScaleBoost = joiningLogoLeft;
   const logoScale =
-    logoGrowth.scaleFrom + (logoGrowth.scaleTo - logoGrowth.scaleFrom) * growthMix;
+    1.0 +
+    0.16 * introScaleBoost +
+    0.18 * joinScaleBoost -
+    0.72 * logoDepthRecede;
 
-  // Phase Three: shift right cleanly during 0.70..0.77 -> Phase Four: sweep left across 0.84..0.92
-  const shiftRight = smoothRange(p, 0.7, 0.77);
-  const shiftRightToLeft = smoothRange(p, 0.84, 0.92);
-  const logoOffsetRatio = shiftRight * (1 - 2 * shiftRightToLeft);
-
-  // Phase Two intensifies obsidian rim energy slightly before settling for editorial readability
   const rimPeak =
-    smoothRange(p, 0.56, 0.67) * (1 - 0.35 * smoothRange(p, 0.74, 0.9));
-  const logoRimIntensity = 1.0 + rimPeak * 0.65;
+    smoothRange(p, 0.26, 0.35) * (1 - logoDepthRecede * 0.75) +
+    joiningLogoLeft * 0.4;
+  const logoRimIntensity = (1.0 + rimPeak * 0.55) * (1 - logoDepthRecede * 0.58);
 
-  const firstEnter = smoothRange(p, firstPanel.enterStart, firstPanel.enterEnd);
-  const firstExit = smoothRange(p, firstPanel.exitStart, firstPanel.exitEnd);
-  const firstPanelProgress = firstEnter;
-  const firstPanelExitProgress = firstExit;
-  const firstPanelOpacity = clamp01(firstEnter * (1 - firstExit));
+  // Sequence 02: Introduction panel
+  const firstPanelProgress = smoothRange(p, introduction.enterStart, introduction.enterEnd);
+  const firstPanelExitProgress = smoothRange(p, introduction.exitStart, introduction.exitEnd);
+  const firstPanelOpacity = clamp01(firstPanelProgress * (1 - firstPanelExitProgress));
 
-  const secondEnter = smoothRange(p, secondPanel.enterStart, secondPanel.enterEnd);
-  const secondPanelProgress = secondEnter;
-  const secondPanelOpacity = secondEnter;
+  // Sequence 03: Concept Exhibition
+  const conceptsEnterProgress = smoothRange(p, concepts.enterStart, concepts.enterEnd);
+  const conceptsExitProgress = smoothRange(p, concepts.exitStart, concepts.exitEnd);
+  const conceptsOpacity = clamp01(conceptsEnterProgress * (1 - conceptsExitProgress));
 
-  const ctaProgress = smoothRange(p, finalCTA.enterStart, finalCTA.enterEnd);
+  // Sequence 04: Joining
+  const secondPanelProgress = smoothRange(p, joining.enterStart, joining.enterEnd);
+  const secondPanelOpacity = secondPanelProgress;
+  const ctaProgress = smoothRange(p, joining.ctaStart, joining.ctaEnd);
   const ctaOpacity = ctaProgress;
 
-  const captionPhase = p >= 0.7 ? 'pillars' : 'opening';
+  // Subtle camera perspective swing across sequences
+  const cameraYawBias =
+    introLogoRight * (1 - conceptRecedeIn) * -0.14 +
+    conceptsOpacity * 0.08 +
+    joiningLogoLeft * 0.14;
+
+  const captionPhase = p >= 0.48 ? 'pillars' : 'opening';
   const captionText =
-    captionPhase === 'pillars'
-      ? 'THREE CONCEPTS. ONE WORLD OF RIVALRY.'
-      : 'BUILT FOR RIVALS.';
+    activeSequenceId === 'concepts'
+      ? 'THREE CONCEPTS · ONE WORLD OF RIVALRY.'
+      : activeSequenceId === 'joining'
+        ? 'BUILT FOR RIVALS.'
+        : activeSequenceId === 'introduction'
+          ? 'SEMI-PRIVATE COMPETITIVE SURVIVAL.'
+          : 'BUILT FOR RIVALS.';
 
   return {
     progress: p,
     wordTrackIndex,
     activeChapterIndex,
+    activeSequenceId,
     typographyExitProgress,
     typographyOpacity,
     sinkAmount,
     logoScale,
     logoOffsetRatio,
+    logoDepthRecede,
     logoRimIntensity,
     firstPanelProgress,
     firstPanelExitProgress,
     firstPanelOpacity,
+    conceptsEnterProgress,
+    conceptsExitProgress,
+    conceptsOpacity,
     secondPanelProgress,
     secondPanelOpacity,
     ctaProgress,
     ctaOpacity,
+    cameraYawBias,
     captionPhase,
     captionText,
   };

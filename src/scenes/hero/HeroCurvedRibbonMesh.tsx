@@ -113,6 +113,7 @@ interface RibbonWordMeshProps {
   geometry: THREE.BufferGeometry;
   atlas: HeroTypographyAtlas;
   timelineStateRef: React.MutableRefObject<HeroTimelineState>;
+  heroEmergeRef?: React.MutableRefObject<number>;
   isMobileViewport: boolean;
 }
 
@@ -121,6 +122,7 @@ const RibbonWordMesh: React.FC<RibbonWordMeshProps> = ({
   geometry,
   atlas,
   timelineStateRef,
+  heroEmergeRef,
   isMobileViewport,
 }) => {
   const { size } = useThree();
@@ -145,7 +147,7 @@ const RibbonWordMesh: React.FC<RibbonWordMeshProps> = ({
           metric.vMax,
         ),
       },
-      uOpacity: { value: 1 },
+      uOpacity: { value: 0 },
     }),
     [atlas.texture, metric],
   );
@@ -171,6 +173,13 @@ const RibbonWordMesh: React.FC<RibbonWordMeshProps> = ({
   }, [material]);
 
   useFrame(() => {
+    const emerge = heroEmergeRef ? THREE.MathUtils.clamp(heroEmergeRef.current, 0, 1) : 1;
+    if (emerge <= 0.005) {
+      uniforms.uOpacity.value = 0;
+      if (meshRef.current) meshRef.current.visible = false;
+      return;
+    }
+
     const st = timelineStateRef.current;
     const aspect = Math.max(0.45, size.width / Math.max(1, size.height));
     const lenScale = isMobileViewport ? 0.78 : 1.0;
@@ -212,7 +221,7 @@ const RibbonWordMesh: React.FC<RibbonWordMeshProps> = ({
 
     // Smooth proximity fade so far off-screen ribbons skip fragments cleanly
     const proximityFade = THREE.MathUtils.clamp(1.25 - Math.abs(wordPos) / 14.0, 0, 1);
-    const alpha = st.typographyOpacity * proximityFade;
+    const alpha = st.typographyOpacity * proximityFade * emerge;
     uniforms.uOpacity.value = alpha;
 
     if (meshRef.current) {
@@ -234,12 +243,14 @@ const RibbonWordMesh: React.FC<RibbonWordMeshProps> = ({
 interface HeroCurvedRibbonFieldProps {
   atlas: HeroTypographyAtlas | null;
   timelineStateRef: React.MutableRefObject<HeroTimelineState>;
+  heroEmergeRef?: React.MutableRefObject<number>;
   isMobileViewport: boolean;
 }
 
 export const HeroCurvedRibbonField: React.FC<HeroCurvedRibbonFieldProps> = ({
   atlas,
   timelineStateRef,
+  heroEmergeRef,
   isMobileViewport,
 }) => {
   const geometry = useMemo(
@@ -266,6 +277,7 @@ export const HeroCurvedRibbonField: React.FC<HeroCurvedRibbonFieldProps> = ({
           geometry={geometry}
           atlas={atlas}
           timelineStateRef={timelineStateRef}
+          heroEmergeRef={heroEmergeRef}
           isMobileViewport={isMobileViewport}
         />
       ))}

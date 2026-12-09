@@ -12,12 +12,17 @@ export type ConceptId = 'corrupted' | 'ranked' | 'weapons';
 
 export type CursorState =
   | 'default'
-  | 'clickable'
   | 'navigation'
-  | 'artwork3d'
-  | 'draggable'
+  | 'explore'
+  | 'drag'
+  | 'inspect'
+  | 'copy'
+  | 'close'
+  // Legacy aliases supported seamlessly
+  | 'clickable'
   | 'textLink'
-  | 'copy';
+  | 'artwork3d'
+  | 'draggable';
 
 export type TransitionKind =
   | 'home'

@@ -1,7 +1,9 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { CONCEPT_LIST, CONCEPT_THEMES } from '../design-system/themes/concepts';
+import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
 import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
+import { ConceptMark } from '../components/brand/ConceptMark';
 import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
 import type { ConceptId } from '../types/brand';
@@ -29,6 +31,8 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
 }) => {
   const theme = CONCEPT_THEMES[conceptId];
   const sprites = CONCEPT_MINECRAFT_SPRITES[conceptId];
+  const { activeSharedLogoHidden } = useCinematicDirector();
+  const isFlightActive = activeSharedLogoHidden === conceptId;
 
   return (
     <div
@@ -59,17 +63,33 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
         <div className="lg:col-span-7 space-y-6">
-          <p
-            className="text-sm font-medium"
-            style={{ color: theme.palette.highlight }}
-          >
-            Concept {theme.code}
-          </p>
-          <EditorialReveal personality={theme.motionPersonality}>
-            <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
-              {theme.name}
-            </h1>
-          </EditorialReveal>
+          <div className="flex items-center gap-5">
+            <div
+              data-shared-target={conceptId}
+              className={`shrink-0 transition-opacity duration-200 ${
+                isFlightActive ? 'opacity-20' : 'opacity-100'
+              }`}
+            >
+              <ConceptMark
+                id={conceptId}
+                sizeClassName="w-16 h-16 md:w-20 md:h-20"
+              />
+            </div>
+            <div>
+              <p
+                className="text-sm font-medium"
+                style={{ color: theme.palette.highlight }}
+              >
+                Concept {theme.code}
+              </p>
+              <EditorialReveal personality={theme.motionPersonality}>
+                <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
+                  {theme.name}
+                </h1>
+              </EditorialReveal>
+            </div>
+          </div>
+
           <p className="max-w-[50ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
             {theme.visualDirection}
           </p>

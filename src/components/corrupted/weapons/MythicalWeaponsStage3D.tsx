@@ -19,12 +19,14 @@ import {
 } from '../../../engine/minecraft/MinecraftModelLoader';
 import { minecraftAssetEngine } from '../../../engine/minecraft/MinecraftAssetRegistry';
 import { StudioEnvironment } from '../../../engine/rendering/StudioEnvironment';
+import { attachWebGLContextSafety } from '../../../engine/rendering/webglContextSafety';
 import {
   PEDESTAL_VEIN_FRAG,
   PEDESTAL_VEIN_VERT,
   WEAPONS_BACKDROP_FRAG,
   WEAPONS_BACKDROP_VERT,
 } from './weaponsShaders';
+import type { ChamberMorphSignal } from '../corruptedTimelineConfig';
 
 export interface WeaponLoadStatus {
   id: EmbeddedWeaponEntry['id'];
@@ -69,6 +71,7 @@ interface MythicalWeaponsStage3DProps {
   onModelStatusesChange: (
     statuses: Record<EmbeddedWeaponEntry['id'], WeaponLoadStatus>,
   ) => void;
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
 }
 
 function circularDelta(index: number, floatPos: number, count: number): number {
@@ -338,9 +341,10 @@ const FloatingCrystalClusters: React.FC<{
     for (let i = 0; i < CRYSTAL_COUNT; i++) {
       const s = seeds[i];
       const ang = s.a + t * 0.055 * (i % 2 === 0 ? 1 : -1);
-      const rad = s.r + boost * 0.24;
-      const yFloat = s.yBase + Math.sin(t * s.speed + i) * 0.075 + boost * 0.12;
-      dummy.position.set(Math.cos(ang) * rad, yFloat, Math.sin(ang) * rad - 0.3);
+      const rad = s.r + boost * 0.2;
+      const yFloat = s.yBase + Math.sin(t * s.speed + i) * 0.065 + boost * 0.1;
+      const zPos = Math.min(0.45, Math.sin(ang) * rad - 0.75);
+      dummy.position.set(Math.cos(ang) * rad, yFloat, zPos);
       dummy.rotation.set(t * 0.22 + i, ang, Math.cos(t * 0.18 + i) * 0.25);
       dummy.scale.set(s.sx, s.sy, s.sx);
       dummy.updateMatrix();
@@ -381,6 +385,7 @@ interface WeaponPedestalSlotProps {
   onSelectSlot: (index: number) => void;
   onInspectSelected: () => void;
   onLoadedStatus: (status: WeaponLoadStatus) => void;
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
 }
 
 const WeaponPedestalSlot: React.FC<WeaponPedestalSlotProps> = ({
@@ -397,6 +402,7 @@ const WeaponPedestalSlot: React.FC<WeaponPedestalSlotProps> = ({
   onSelectSlot,
   onInspectSelected,
   onLoadedStatus,
+  morphRef,
 }) => {
   const outerRef = useRef<THREE.Group>(null);
   const specimenRef = useRef<THREE.Group>(null);
@@ -542,40 +548,47 @@ const WeaponPedestalSlot: React.FC<WeaponPedestalSlotProps> = ({
       pedestalShaderRef.current.uniforms.uMotion.value = reducedMotion ? 0 : 1;
     }
 
+    const chamberEnter = morphRef?.current.enter ?? 1;
+    const chamberExit = morphRef?.current.exit ?? 0;
+
     // Center pedestal fills ~68-74% frame presence; background side slots sit clearly behind & smaller
     const lateralSpread = (isMobile ? 2.15 : 2.85) + (inspectMode && !isSelected ? 0.85 : 0);
     const targetX = d * lateralSpread;
     const targetZ =
-      -absD * (isMobile ? 2.3 : 2.55) - (inspectMode && !isSelected ? 1.8 : 0);
-    const desiredScale = isSelected
-      ? 1.08
-      : Math.max(inspectMode ? 0.42 : 0.54, 0.68 - absD * 0.14);
+      -absD * (isMobile ? 2.3 : 2.55) -
+      (inspectMode && !isSelected ? 1.8 : 0) -
+      chamberExit * 2.8;
+    const desiredScale =
+      (isSelected ? 1.08 : Math.max(inspectMode ? 0.42 : 0.54, 0.68 - absD * 0.14)) *
+      (0.5 + 0.5 * chamberEnter) *
+      (1 - chamberExit * 0.25);
 
-    let revealOffsetY = 0;
-    let extraRotY = 0;
-    if (weapon.id === 'heavy_dagger') {
-      extraRotY = rt.daggerRotYOffset;
-    } else if (weapon.id === 'heavy_blade') {
-      revealOffsetY = rt.bladeElevateY;
-    } else if (weapon.id === 'heavy_mace') {
-      revealOffsetY = rt.maceDropY;
-    }
-
-    const shakeY =
-      isSelected && !reducedMotion && rt.pedestalShake > 0.002
-        ? Math.sin(state.clock.elapsedTime * 55) * rt.pedestalShake * 0.04
-        : 0;
+    const revealOffsetY =
+      weapon.id === 'heavy_blade'
+        ? rt.bladeElevateY
+        : weapon.id === 'heavy_mace'
+          ? rt.maceDropY
+          : 0;
+    const extraRotY = weapon.id === 'heavy_dagger' ? rt.daggerRotYOffset : 0;
 
     const hoverFloat =
       !reducedMotion && isSelected
-        ? Math.sin(state.clock.elapsedTime * 1.35 + slotIndex) * 0.03
+        ? Math.sin(state.clock.elapsedTime * 1.15 + slotIndex) * 0.024
         : 0;
 
-    const elevationY = isSelected ? -0.04 : 0.08;
-    outer.position.x = THREE.MathUtils.lerp(outer.position.x, targetX, dt * 8);
-    outer.position.y = elevationY + revealOffsetY + hoverFloat + shakeY;
-    outer.position.z = THREE.MathUtils.lerp(outer.position.z, targetZ, dt * 8);
-    const nextScale = THREE.MathUtils.lerp(outer.scale.x, desiredScale, dt * 8);
+    const elevationY =
+      (isSelected ? -0.04 : 0.08) -
+      (1 - chamberEnter) * 1.15 -
+      chamberExit * 0.55;
+    outer.position.x = THREE.MathUtils.damp(outer.position.x, targetX, 8, dt);
+    outer.position.y = THREE.MathUtils.damp(
+      outer.position.y,
+      elevationY + revealOffsetY + hoverFloat,
+      12,
+      dt,
+    );
+    outer.position.z = THREE.MathUtils.damp(outer.position.z, targetZ, 8, dt);
+    const nextScale = THREE.MathUtils.damp(outer.scale.x, desiredScale, 8, dt);
     outer.scale.setScalar(nextScale);
 
     if (!inspectMode) {
@@ -586,16 +599,20 @@ const WeaponPedestalSlot: React.FC<WeaponPedestalSlotProps> = ({
           ? state.clock.elapsedTime * 0.24
           : 0;
 
-      const baseAngle = -d * 0.32;
-      spec.rotation.y = THREE.MathUtils.lerp(
+      // Orient broad blade side of dagger/blade (~60 deg) toward camera instead of thin edge-on
+      const heroYawOffset = weapon.id === 'heavy_mace' ? 0.32 : 1.04;
+      const baseAngle = heroYawOffset - d * 0.32;
+      spec.rotation.y = THREE.MathUtils.damp(
         spec.rotation.y,
         baseAngle + hoverRotY + idleSpin + extraRotY,
-        dt * 7.5,
+        7.5,
+        dt,
       );
-      spec.rotation.x = THREE.MathUtils.lerp(
+      spec.rotation.x = THREE.MathUtils.damp(
         spec.rotation.x,
         hoverRotX,
-        dt * 7.5,
+        7.5,
+        dt,
       );
     }
 
@@ -727,17 +744,11 @@ const WeaponPedestalSlot: React.FC<WeaponPedestalSlotProps> = ({
  * Adaptive Post-Processing Composer adding subtle bloom glow on obsidian channels when GPU hardware is available.
  * Automatically bypassed on software WebGL / mobile / reduced-motion to preserve rock-solid framerate.
  */
-const AdaptiveBloomRig: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+const ActiveBloomComposer: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
   const composerRef = useRef<EffectComposer | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
-      composerRef.current?.dispose();
-      composerRef.current = null;
-      return;
-    }
-
     const composer = new EffectComposer(gl);
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
@@ -757,19 +768,26 @@ const AdaptiveBloomRig: React.FC<{ enabled: boolean }> = ({ enabled }) => {
       composer.dispose();
       composerRef.current = null;
     };
-  }, [enabled, gl, scene, camera]);
+  }, [gl, scene, camera]);
 
   useEffect(() => {
     composerRef.current?.setSize(Math.max(1, size.width), Math.max(1, size.height));
   }, [size.width, size.height]);
 
   useFrame(() => {
-    if (enabled && composerRef.current) {
+    if (composerRef.current) {
       composerRef.current.render();
+    } else {
+      gl.render(scene, camera);
     }
   }, 1);
 
   return null;
+};
+
+const AdaptiveBloomRig: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+  if (!enabled) return null;
+  return <ActiveBloomComposer />;
 };
 
 const ArsenalRigAndLights: React.FC<{
@@ -787,6 +805,7 @@ const ArsenalRigAndLights: React.FC<{
   onSelectSlot: (index: number) => void;
   onInspectSelected: () => void;
   onLoadedStatus: (status: WeaponLoadStatus) => void;
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
 }> = ({
   weapons,
   activeIndex,
@@ -802,14 +821,24 @@ const ArsenalRigAndLights: React.FC<{
   onSelectSlot,
   onInspectSelected,
   onLoadedStatus,
+  morphRef,
 }) => {
   const { camera } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
   const rimLightRef = useRef<THREE.PointLight>(null);
+  const lastZoomPropRef = useRef(zoomDistance);
+  const targetZoomRef = useRef<number | null>(null);
 
   const activeWeapon = weapons[activeIndex] ?? weapons[0];
   const targetColor = useMemo(() => new THREE.Color(), []);
+
+  useEffect(() => {
+    if (lastZoomPropRef.current !== zoomDistance) {
+      lastZoomPropRef.current = zoomDistance;
+      targetZoomRef.current = zoomDistance;
+    }
+  }, [zoomDistance]);
 
   useEffect(() => {
     if (controlsRef.current) {
@@ -828,19 +857,21 @@ const ArsenalRigAndLights: React.FC<{
 
     if (rimLightRef.current) {
       targetColor.set(activeWeapon.presentation.accent);
-      rimLightRef.current.color.lerp(targetColor, dt * 6);
-      rimLightRef.current.position.x = THREE.MathUtils.lerp(
+      rimLightRef.current.color.lerp(targetColor, 1 - Math.exp(-6 * dt));
+      rimLightRef.current.position.x = THREE.MathUtils.damp(
         rimLightRef.current.position.x,
         -1.9 + pointerRef.current.x * 1.25,
-        dt * 5,
+        5,
+        dt,
       );
     }
 
     if (keyLightRef.current) {
-      keyLightRef.current.position.x = THREE.MathUtils.lerp(
+      keyLightRef.current.position.x = THREE.MathUtils.damp(
         keyLightRef.current.position.x,
         2.5 + pointerRef.current.x * 0.85,
-        dt * 5,
+        5,
+        dt,
       );
     }
 
@@ -848,25 +879,30 @@ const ArsenalRigAndLights: React.FC<{
       const baseZ = isMobile ? 4.35 : 3.85;
       const targetCamZ = baseZ + rt.camPushZ;
       const targetCamY = 0.24 + rt.camTiltY + rt.camImpulseY;
-      camera.position.x = THREE.MathUtils.lerp(
+      camera.position.x = THREE.MathUtils.damp(
         camera.position.x,
         pointerRef.current.x * 0.14,
-        dt * 5,
+        5,
+        dt,
       );
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetCamY, dt * 6);
-      camera.position.z = THREE.MathUtils.lerp(camera.position.z, targetCamZ, dt * 6);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 6, dt);
+      camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 6, dt);
       camera.lookAt(0, 0.04 + rt.camImpulseY * 0.5, 0);
     } else if (controlsRef.current) {
-      const curDist = camera.position.distanceTo(controlsRef.current.target);
-      if (Math.abs(curDist - zoomDistance) > 0.06) {
-        const dir = camera.position
-          .clone()
-          .sub(controlsRef.current.target)
-          .normalize();
-        const nextDist = THREE.MathUtils.lerp(curDist, zoomDistance, dt * 6);
-        camera.position.copy(
-          controlsRef.current.target.clone().addScaledVector(dir, nextDist),
-        );
+      if (targetZoomRef.current !== null) {
+        const curDist = camera.position.distanceTo(controlsRef.current.target);
+        if (Math.abs(curDist - targetZoomRef.current) > 0.02) {
+          const dir = camera.position
+            .clone()
+            .sub(controlsRef.current.target)
+            .normalize();
+          const nextDist = THREE.MathUtils.damp(curDist, targetZoomRef.current, 7, dt);
+          camera.position.copy(
+            controlsRef.current.target.clone().addScaledVector(dir, nextDist),
+          );
+        } else {
+          targetZoomRef.current = null;
+        }
       }
       controlsRef.current.update();
     }
@@ -948,6 +984,7 @@ const ArsenalRigAndLights: React.FC<{
           onSelectSlot={onSelectSlot}
           onInspectSelected={onInspectSelected}
           onLoadedStatus={onLoadedStatus}
+          morphRef={morphRef}
         />
       ))}
 
@@ -957,8 +994,8 @@ const ArsenalRigAndLights: React.FC<{
           enablePan={false}
           enableDamping
           dampingFactor={0.07}
-          minDistance={1.75}
-          maxDistance={4.75}
+          minDistance={2.25}
+          maxDistance={5.0}
           autoRotate={!reducedMotion && autoRotateIdle}
           autoRotateSpeed={0.95}
         />
@@ -1002,6 +1039,7 @@ export const MythicalWeaponsStage3D: React.FC<MythicalWeaponsStage3DProps> = ({
   onSelectSlot,
   onInspectSelected,
   onModelStatusesChange,
+  morphRef,
 }) => {
   const statusMapRef = useRef<Record<string, WeaponLoadStatus>>({});
   const handleLoadedStatus = React.useCallback(
@@ -1037,8 +1075,8 @@ export const MythicalWeaponsStage3D: React.FC<MythicalWeaponsStage3DProps> = ({
     <WebGLErrorBoundary fallback={fallbackView}>
       <Canvas
         shadows={!isMobile && !isSoftwareGl}
-        dpr={isMobile ? [1, 1.35] : [1, 2]}
-        frameloop={isVisible ? 'always' : 'demand'}
+        dpr={isSoftwareGl ? 1 : isMobile ? [1, 1.35] : [1, 2]}
+        frameloop={isVisible ? 'always' : 'never'}
         camera={{
           fov: isMobile ? 45 : 37,
           near: 0.1,
@@ -1046,10 +1084,14 @@ export const MythicalWeaponsStage3D: React.FC<MythicalWeaponsStage3DProps> = ({
           position: [0, 0.24, isMobile ? 4.35 : 3.85],
         }}
         gl={{
+          alpha: false,
           antialias: !isSoftwareGl,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.08,
+        }}
+        onCreated={({ gl }) => {
+          attachWebGLContextSafety(gl.domElement);
         }}
         className="block h-full w-full"
       >
@@ -1068,6 +1110,7 @@ export const MythicalWeaponsStage3D: React.FC<MythicalWeaponsStage3DProps> = ({
           onSelectSlot={onSelectSlot}
           onInspectSelected={onInspectSelected}
           onLoadedStatus={handleLoadedStatus}
+          morphRef={morphRef}
         />
       </Canvas>
     </WebGLErrorBoundary>

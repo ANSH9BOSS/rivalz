@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useState } from 'react';
 import type { CursorState } from '../../types/brand';
 
 interface CursorContextValue {
@@ -16,15 +16,18 @@ export const CursorProvider: React.FC<{ children: React.ReactNode }> = ({
   const [cursorState, setState] = useState<CursorState>('default');
   const [cursorLabel, setCursorLabel] = useState<string | null>(null);
 
-  const setCursorState = (next: CursorState, label: string | null = null) => {
-    setState(next);
-    setCursorLabel(label);
-  };
+  const setCursorState = useCallback(
+    (next: CursorState, label: string | null = null) => {
+      setState((prev) => (prev === next ? prev : next));
+      setCursorLabel((prev) => (prev === label ? prev : label));
+    },
+    [],
+  );
 
-  const resetCursor = () => {
+  const resetCursor = useCallback(() => {
     setState('default');
     setCursorLabel(null);
-  };
+  }, []);
 
   return (
     <CursorContext.Provider

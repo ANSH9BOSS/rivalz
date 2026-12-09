@@ -359,6 +359,7 @@ export interface RivalzLogo3DProps {
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
   scrollProgressRef: React.MutableRefObject<number>;
   introProgressRef: React.MutableRefObject<number>;
+  shaderSweepRef?: React.MutableRefObject<number>;
   hoveredRef: React.MutableRefObject<boolean>;
   dragRef: React.MutableRefObject<LogoDragControlState>;
   separatePulseRef: React.MutableRefObject<number>;
@@ -366,6 +367,7 @@ export interface RivalzLogo3DProps {
   isMobileViewport?: boolean;
   sweepLightRef?: React.RefObject<THREE.PointLight | null>;
   onBoundsReady?: (bounds: LogoBoxBounds) => void;
+  onMaterialsReady?: () => void;
   onClickLogo?: () => void;
   onReady?: () => void;
 }
@@ -376,6 +378,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   pointerRef,
   scrollProgressRef,
   introProgressRef,
+  shaderSweepRef,
   hoveredRef,
   dragRef,
   separatePulseRef,
@@ -383,6 +386,7 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   isMobileViewport = false,
   sweepLightRef,
   onBoundsReady,
+  onMaterialsReady,
   onClickLogo,
   onReady,
 }) => {
@@ -416,9 +420,10 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   );
 
   useEffect(() => {
+    onMaterialsReady?.();
     onBoundsReady?.(built.bounds);
     onReady?.();
-  }, [built.bounds, onBoundsReady, onReady]);
+  }, [built.bounds, materials, onBoundsReady, onMaterialsReady, onReady]);
 
   useEffect(() => {
     return () => {
@@ -481,87 +486,112 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       }
     }
 
-    const lettersReveal = THREE.MathUtils.smoothstep(introP, 0.42, 0.72);
-    const backingReveal = THREE.MathUtils.smoothstep(introP, 0.56, 0.78);
-    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.62, 0.90);
-    const interactWeight = THREE.MathUtils.smoothstep(introP, 0.85, 1.0);
+    // Drive GPU shader reconstruction uniforms across Awakening (0..0.28) -> Materialization (0.28..0.82) -> Reveal (0.82..1)
+    const reconUniforms = materials.reconstructionUniforms;
+    const shaderReveal = reducedMotion
+      ? introP > 0.05 ? 1.0 : 0.0
+      : THREE.MathUtils.smoothstep(introP, 0.2, 0.84);
+    const wakeEdgeEnergy =
+      introP < 0.05
+        ? 0
+        : THREE.MathUtils.smoothstep(introP, 0.05, 0.24) *
+          (1 - THREE.MathUtils.smoothstep(introP, 0.72, 0.92));
+    const dispAmount = reducedMotion
+      ? 0
+      : (1 - THREE.MathUtils.smoothstep(introP, 0.22, 0.78)) * 0.65;
+
+    reconUniforms.uReveal.value = introP >= 0.96 ? 1.0 : shaderReveal;
+    reconUniforms.uEdgeEnergy.value = wakeEdgeEnergy;
+    reconUniforms.uDispAmt.value = introP >= 0.88 ? 0 : dispAmount;
+    reconUniforms.uSweep.value = shaderSweepRef ? shaderSweepRef.current : 0;
+    reconUniforms.uTime.value = t;
+
+    const lettersReveal = THREE.MathUtils.smoothstep(introP, 0.08, 0.36);
+    const backingReveal = THREE.MathUtils.smoothstep(introP, 0.36, 0.76);
+    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.14, 0.86);
+    // Gentle pointer parallax response active softly during Stage 02-03, full power at Stage 04
+    const pointerWeight = isMobileViewport
+      ? THREE.MathUtils.smoothstep(introP, 0.88, 1.0)
+      : THREE.MathUtils.lerp(0.28, 1.0, THREE.MathUtils.smoothstep(introP, 0.55, 1.0)) *
+        THREE.MathUtils.smoothstep(introP, 0.15, 0.45);
+    const interactWeight = THREE.MathUtils.smoothstep(introP, 0.82, 1.0);
 
     // Subtle scroll-aware lighting & Phase Two obsidian edge glow evolution
     const heroSt = heroTimelineRef?.current;
     const rimMul = heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.45;
-    materials.rivalzFront.emissiveIntensity = (0.04 + 0.16 * surfaceLum) * rimMul;
-    materials.rivalzBevel.emissiveIntensity = (0.03 + 0.15 * surfaceLum) * rimMul;
-    materials.purpleBorderMat.emissiveIntensity = (0.04 + 0.18 * surfaceLum) * rimMul;
+    materials.rivalzFront.emissiveIntensity = (0.06 + 0.16 * surfaceLum) * rimMul;
+    materials.rivalzBevel.emissiveIntensity = (0.05 + 0.15 * surfaceLum) * rimMul;
+    materials.purpleBorderMat.emissiveIntensity = (0.06 + 0.18 * surfaceLum) * rimMul;
 
     RIVALZ_LETTER_OFFSETS.forEach((off, idx) => {
       const mesh = rivalzRefs.current[idx];
       if (!mesh) return;
-      const staggerStart = 0.42 + idx * 0.028;
+      const staggerStart = 0.22 + idx * 0.032;
       const letterIn = THREE.MathUtils.smoothstep(
         introP,
         staggerStart,
-        staggerStart + 0.24,
+        staggerStart + 0.32,
       );
       const easeIn = 1 - Math.pow(1 - letterIn, 3);
-      const sepAmt = (1 - easeIn) * 1.35 + separateMixRef.current * 0.85;
+      const sepAmt = (1 - easeIn) * 0.92 + separateMixRef.current * 0.85;
 
-      mesh.visible = introP > 0.4;
+      mesh.visible = introP > 0.06;
       mesh.position.set(
         off[0] * sepAmt,
         off[1] * sepAmt,
         built.restZ.rivalz + off[2] * sepAmt,
       );
       mesh.rotation.set(
-        off[1] * 0.32 * sepAmt,
-        off[0] * 0.38 * sepAmt,
+        off[1] * 0.24 * sepAmt,
+        off[0] * 0.28 * sepAmt,
         0,
       );
-      const letterScale = reducedMotion ? 1 : 0.84 + 0.16 * easeIn;
+      const letterScale = reducedMotion ? 1 : 0.88 + 0.12 * easeIn;
       mesh.scale.setScalar(letterScale);
     });
 
     SMP_LETTER_OFFSETS.forEach((off, idx) => {
       const mesh = smpRefs.current[idx];
       if (!mesh) return;
-      const staggerStart = 0.5 + idx * 0.032;
+      const staggerStart = 0.32 + idx * 0.035;
       const letterIn = THREE.MathUtils.smoothstep(
         introP,
         staggerStart,
-        staggerStart + 0.22,
+        staggerStart + 0.28,
       );
       const easeIn = 1 - Math.pow(1 - letterIn, 3);
-      const sepAmt = (1 - easeIn) * 1.25 + separateMixRef.current * 0.92;
+      const sepAmt = (1 - easeIn) * 0.88 + separateMixRef.current * 0.92;
 
-      mesh.visible = introP > 0.46;
+      mesh.visible = introP > 0.1;
       mesh.position.set(
         off[0] * sepAmt,
         off[1] * sepAmt,
         built.restZ.smp + off[2] * sepAmt,
       );
       mesh.rotation.set(
-        -off[1] * 0.28 * sepAmt,
-        off[0] * 0.35 * sepAmt,
+        -off[1] * 0.22 * sepAmt,
+        off[0] * 0.26 * sepAmt,
         0,
       );
-      const letterScale = reducedMotion ? 1 : 0.84 + 0.16 * easeIn;
+      const letterScale = reducedMotion ? 1 : 0.88 + 0.12 * easeIn;
       mesh.scale.setScalar(letterScale);
     });
 
     if (frameGroupRef.current) {
-      frameGroupRef.current.visible = backingReveal > 0.01;
+      frameGroupRef.current.visible = introP > 0.16;
       frameGroupRef.current.position.z =
-        (1 - backingReveal) * -0.45 - separateMixRef.current * 0.08;
-      const frameScale = reducedMotion ? 1 : 0.92 + 0.08 * backingReveal;
+        (1 - backingReveal) * -0.35 - separateMixRef.current * 0.08;
+      const frameScale = reducedMotion ? 1 : 0.94 + 0.06 * backingReveal;
       frameGroupRef.current.scale.setScalar(frameScale);
     }
 
     if (rootRef.current) {
-      rootRef.current.visible = lettersReveal > 0.01 || introP > 0.4;
+      rootRef.current.visible = lettersReveal > 0.005 || introP > 0.06;
 
       if (heroSt) {
         const ptrInf = LOGO_MOTION_CONFIG.pointerInfluence;
-        const pointerYaw = px * ptrInf.yaw * interactWeight;
-        const pointerPitch = -py * ptrInf.pitch * interactWeight;
+        const pointerYaw = px * ptrInf.yaw * pointerWeight;
+        const pointerPitch = -py * ptrInf.pitch * pointerWeight;
         const idleRoll = reducedMotion
           ? 0
           : Math.sin(t * 0.45) * LOGO_MOTION_CONFIG.idleRollAmplitude;
@@ -572,13 +602,13 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
 
         currentYawRef.current = THREE.MathUtils.damp(
           currentYawRef.current,
-          drag.targetYaw + pointerYaw,
+          drag.targetYaw * interactWeight + pointerYaw,
           6.5,
           dt,
         );
         currentPitchRef.current = THREE.MathUtils.damp(
           currentPitchRef.current,
-          drag.targetPitch + pointerPitch,
+          drag.targetPitch * interactWeight + pointerPitch,
           6.5,
           dt,
         );
@@ -596,14 +626,15 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
           : heroSt.logoOffsetRatio * LOGO_MOTION_CONFIG.panelSideOffset * 6.2;
         const mobileLiftY = isMobileViewport ? panelPresence * 0.62 : 0;
 
-        const targetX = sideShiftX + px * ptrInf.x * interactWeight;
-        const targetY = bobY + mobileLiftY + py * ptrInf.y * interactWeight;
+        const targetX = sideShiftX + px * ptrInf.x * pointerWeight;
+        const targetY = bobY + mobileLiftY + py * ptrInf.y * pointerWeight;
         const targetZ =
           hoverMixRef.current * 0.07 * interactWeight +
-          py * ptrInf.z * interactWeight;
+          py * ptrInf.z * pointerWeight -
+          heroSt.logoDepthRecede * 6.8;
 
         const targetScale = isMobileViewport
-          ? 1 + (heroSt.logoScale - 1) * 0.45
+          ? 1 + (heroSt.logoScale - 1) * 0.65
           : heroSt.logoScale;
 
         rootRef.current.rotation.y = currentYawRef.current;
@@ -640,18 +671,18 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
         );
         rootRef.current.scale.setScalar(nextScale);
       } else {
-        const pointerYaw = px * 0.14 * interactWeight;
-        const pointerPitch = -py * 0.08 * interactWeight;
+        const pointerYaw = px * 0.14 * pointerWeight;
+        const pointerPitch = -py * 0.08 * pointerWeight;
 
         currentYawRef.current = THREE.MathUtils.damp(
           currentYawRef.current,
-          drag.targetYaw + pointerYaw,
+          drag.targetYaw * interactWeight + pointerYaw,
           6.5,
           dt,
         );
         currentPitchRef.current = THREE.MathUtils.damp(
           currentPitchRef.current,
-          drag.targetPitch + pointerPitch - scrollP * 0.16,
+          drag.targetPitch * interactWeight + pointerPitch - scrollP * 0.16,
           6.5,
           dt,
         );
@@ -679,10 +710,13 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
 
     if (sweepLightRef?.current) {
       const targetLx =
-        introP < 0.88
-          ? THREE.MathUtils.lerp(-2.8, 2.2, THREE.MathUtils.smoothstep(introP, 0.56, 0.88))
+        introP < 0.85
+          ? THREE.MathUtils.lerp(-3.2, 2.8, THREE.MathUtils.smoothstep(introP, 0.08, 0.82))
           : px * 2.4 + 0.3;
-      const targetLy = 1.0 + py * 0.95;
+      const targetLy =
+        introP < 0.85
+          ? THREE.MathUtils.lerp(-0.4, 0.8, THREE.MathUtils.smoothstep(introP, 0.1, 0.8))
+          : 1.0 + py * 0.95;
 
       sweepLightRef.current.position.x = THREE.MathUtils.damp(
         sweepLightRef.current.position.x,
@@ -698,8 +732,8 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
       );
       sweepLightRef.current.intensity = THREE.MathUtils.damp(
         sweepLightRef.current.intensity,
-        (3.5 + hoverMixRef.current * 1.6) *
-          surfaceLum *
+        (3.8 + hoverMixRef.current * 1.6) *
+          (0.28 + 0.72 * surfaceLum) *
           (heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.6),
         4.5,
         dt,

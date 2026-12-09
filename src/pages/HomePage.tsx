@@ -1,61 +1,101 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  Copy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowDown, Check, Copy, Volume2, VolumeX } from 'lucide-react';
 import * as THREE from 'three';
 import { BRAND_CONFIG } from '../config/brand';
+import { CONCEPT_LIST } from '../design-system/themes/concepts';
 import { useAudio } from '../engine/audio/AudioContext';
+import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
 import { useIntro } from '../engine/intro/IntroContext';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { useCopyServerIp } from '../hooks/useCopyServerIp';
 import { heroAmbientAudio } from '../scenes/hero/HeroAmbientAudio';
 import {
-  HERO_TIMELINE_CONFIG,
+  HERO_CONCEPT_LIGHTING,
+  HERO_CONCEPT_ORDER,
+} from '../scenes/hero/HeroConceptCarousel3D';
+import {
+  HERO_SEQUENCE_CHAPTERS,
   clamp01,
   computeHeroTimelineState,
   type HeroTimelineState,
 } from '../scenes/hero/heroTimelineConfig';
 import { RivalzHeroLogoScene } from '../scenes/hero/RivalzHeroLogoScene';
-import { ConceptLogoShowcase } from '../components/concepts/ConceptLogoShowcase';
+import { MaskedSlideText } from '../components/corrupted/corruptions/MaskedSlideText';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
-import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
 import { ArrowDiagonalIcon } from '../components/ui/Icons';
 
-gsap.registerPlugin(ScrollTrigger);
+const CONCEPT_DESCRIPTIONS: Record<string, string> = {
+  corrupted:
+    'Nine Corruptions, the dynamic Watt Engine (-3 to +5), Mythical Arsenal, and Obsidian Rebirth Altar.',
+  ranked:
+    'Precision competitive survival calibrated with brushed silver architecture and strict seasonal brackets.',
+  weapons:
+    'Dark forged combat weaponry beneath low amber ember lighting with approved custom mace kits.',
+};
 
 export const HomePage: React.FC<{
   onHeroReady?: () => void;
 }> = ({ onHeroReady }) => {
   const { capabilities } = usePerformance();
   const { introPhase, setHeroReady } = useIntro();
-  const { playSfx } = useAudio();
-  const { registerHeroUiRetract } = useRouteTransition();
+  const { preferences, setAudioEnabled, playSfx } = useAudio();
+  const { menuOpen, preservedStateRef, updatePreservedState } =
+    useCinematicDirector();
+  const {
+    registerHeroUiRetract,
+    navigateWithTransition,
+    prefetchRoute,
+    isTransitioning,
+  } = useRouteTransition();
+  const isTransitioningRef = useRef(isTransitioning);
+  isTransitioningRef.current = isTransitioning;
   const { serverAddress, copied, copyIp } = useCopyServerIp();
 
   const heroTrackRef = useRef<HTMLElement>(null);
-  const overviewRef = useRef<HTMLElement>(null);
-  const heroScrollProgressRef = useRef<number>(0);
+  const heroScrollProgressRef = useRef<number>(
+    preservedStateRef.current.homeScrollProgress,
+  );
+  const scrollTweenRef = useRef<gsap.core.Tween | null>(null);
   const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const conceptFloatRef = useRef<number>(
+    preservedStateRef.current.homeConceptIndex,
+  );
 
   // Direct DOM refs for 60fps compositor updates (zero per-frame React re-renders)
   const progressRailFillRef = useRef<HTMLDivElement>(null);
-  const chapterNavRef = useRef<HTMLDivElement>(null);
   const firstPanelRef = useRef<HTMLDivElement>(null);
+  const conceptPanelRef = useRef<HTMLDivElement>(null);
   const secondPanelRef = useRef<HTMLDivElement>(null);
   const ctaGroupRef = useRef<HTMLDivElement>(null);
 
   const [heroUiRetracting, setHeroUiRetracting] = useState(false);
   const [discordDialogOpen, setDiscordDialogOpen] = useState(false);
-  const [activeChapter, setActiveChapter] = useState(0);
-  const [captionPhase, setCaptionPhase] = useState<'opening' | 'pillars'>('opening');
-  const [panelInteractive, setPanelInteractive] = useState(false);
-  const [heroAudioEnabled, setHeroAudioEnabled] = useState(false);
+  const [activeSequenceIndex, setActiveSequenceIndex] = useState(0);
+  const [captionText, setCaptionText] = useState('BUILT FOR RIVALS.');
+  const [conceptInteractive, setConceptInteractive] = useState(false);
+  const [joiningInteractive, setJoiningInteractive] = useState(false);
 
-  const lastChapterRef = useRef(0);
-  const lastCaptionRef = useRef<'opening' | 'pillars'>('opening');
-  const lastInteractiveRef = useRef(false);
+  // Sequence 03: local Concept Carousel selection preserved across routes
+  const [activeConceptIndex, setActiveConceptIndex] = useState<number>(
+    () => preservedStateRef.current.homeConceptIndex,
+  );
+  const [conceptDirection, setConceptDirection] = useState<1 | -1>(1);
+
+  const lastSeqRef = useRef(0);
+  const lastCaptionTextRef = useRef('BUILT FOR RIVALS.');
+  const lastConceptInteractiveRef = useRef(false);
+  const lastJoiningInteractiveRef = useRef(false);
 
   const handleSceneReady = useCallback(() => {
     setHeroReady(true);
@@ -94,8 +134,18 @@ export const HomePage: React.FC<{
     };
   }, [capabilities.isTouchDevice]);
 
-  // Native smooth scroll progress calculation across multi-phase Hero Track (Lenis & native scroll friendly)
+  // Native smooth scroll progress across single unified Hero track
   useEffect(() => {
+    const savedY = preservedStateRef.current.homeScrollY;
+    let restoringMount = false;
+    if (savedY > 2 && Math.abs(window.scrollY - savedY) > 2) {
+      restoringMount = true;
+      window.scrollTo(0, savedY);
+      window.setTimeout(() => {
+        restoringMount = false;
+      }, 180);
+    }
+
     const updateScrollProgress = () => {
       const el = heroTrackRef.current;
       if (!el) return;
@@ -103,17 +153,47 @@ export const HomePage: React.FC<{
       const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
       const raw = clamp01(-rect.top / scrollable);
       heroScrollProgressRef.current = raw;
+      if (!restoringMount && !isTransitioningRef.current) {
+        updatePreservedState({
+          homeScrollY: window.scrollY,
+          homeScrollProgress: raw,
+        });
+      }
     };
 
     updateScrollProgress();
+    const cancelAutoScroll = () => {
+      scrollTweenRef.current?.kill();
+    };
     window.addEventListener('scroll', updateScrollProgress, { passive: true });
     window.addEventListener('resize', updateScrollProgress, { passive: true });
+    window.addEventListener('wheel', cancelAutoScroll, { passive: true });
+    window.addEventListener('touchstart', cancelAutoScroll, { passive: true });
 
     return () => {
+      scrollTweenRef.current?.kill();
       window.removeEventListener('scroll', updateScrollProgress);
       window.removeEventListener('resize', updateScrollProgress);
+      window.removeEventListener('wheel', cancelAutoScroll);
+      window.removeEventListener('touchstart', cancelAutoScroll);
     };
-  }, []);
+  }, [preservedStateRef, updatePreservedState]);
+
+  const selectConcept = useCallback(
+    (nextIdx: number) => {
+      const wrapped = ((nextIdx % HERO_CONCEPT_ORDER.length) + HERO_CONCEPT_ORDER.length) %
+        HERO_CONCEPT_ORDER.length;
+      if (wrapped === activeConceptIndex) return;
+      const diff =
+        (wrapped - activeConceptIndex + HERO_CONCEPT_ORDER.length) %
+        HERO_CONCEPT_ORDER.length;
+      setConceptDirection(diff === HERO_CONCEPT_ORDER.length - 1 ? -1 : 1);
+      setActiveConceptIndex(wrapped);
+      updatePreservedState({ homeConceptIndex: wrapped });
+      playSfx('click');
+    },
+    [activeConceptIndex, playSfx, updatePreservedState],
+  );
 
   // Direct DOM synchronization driven from damped WebGL animation frame
   const handleTimelineFrame = useCallback((st: HeroTimelineState) => {
@@ -121,12 +201,7 @@ export const HomePage: React.FC<{
       progressRailFillRef.current.style.transform = `scaleY(${Math.max(0.03, st.progress).toFixed(4)})`;
     }
 
-    if (chapterNavRef.current) {
-      const navAlpha = clamp01(1 - (st.firstPanelOpacity * 1.15 + st.secondPanelOpacity * 1.15));
-      chapterNavRef.current.style.opacity = navAlpha.toFixed(3);
-      chapterNavRef.current.style.pointerEvents = navAlpha > 0.25 ? 'auto' : 'none';
-    }
-
+    // Sequence 02: Introduction
     if (firstPanelRef.current) {
       const enter = st.firstPanelProgress;
       const exit = st.firstPanelExitProgress;
@@ -137,6 +212,18 @@ export const HomePage: React.FC<{
       firstPanelRef.current.style.visibility = opacity > 0.01 ? 'visible' : 'hidden';
     }
 
+    // Sequence 03: Concept Exhibition
+    if (conceptPanelRef.current) {
+      const enter = st.conceptsEnterProgress;
+      const exit = st.conceptsExitProgress;
+      const opacity = st.conceptsOpacity;
+      const yShift = (1 - enter) * 26 - exit * 24;
+      conceptPanelRef.current.style.opacity = opacity.toFixed(3);
+      conceptPanelRef.current.style.transform = `translate3d(0, ${yShift.toFixed(1)}px, 0)`;
+      conceptPanelRef.current.style.visibility = opacity > 0.01 ? 'visible' : 'hidden';
+    }
+
+    // Sequence 04: Joining Experience
     if (secondPanelRef.current) {
       const enter = st.secondPanelProgress;
       const opacity = st.secondPanelOpacity;
@@ -155,87 +242,104 @@ export const HomePage: React.FC<{
 
     heroAmbientAudio.updateScroll(st.progress);
 
-    if (lastChapterRef.current !== st.activeChapterIndex) {
-      lastChapterRef.current = st.activeChapterIndex;
-      setActiveChapter(st.activeChapterIndex);
-      if (st.progress < 0.65) {
+    if (lastSeqRef.current !== st.activeChapterIndex) {
+      lastSeqRef.current = st.activeChapterIndex;
+      setActiveSequenceIndex(st.activeChapterIndex);
+      if (st.progress < 0.72) {
         heroAmbientAudio.triggerChapterCue(st.activeChapterIndex);
       }
     }
 
-    if (lastCaptionRef.current !== st.captionPhase) {
-      lastCaptionRef.current = st.captionPhase;
-      setCaptionPhase(st.captionPhase);
+    if (lastCaptionTextRef.current !== st.captionText) {
+      lastCaptionTextRef.current = st.captionText;
+      setCaptionText(st.captionText);
     }
 
-    const canInteractCta = st.ctaOpacity > 0.45;
-    if (lastInteractiveRef.current !== canInteractCta) {
-      lastInteractiveRef.current = canInteractCta;
-      setPanelInteractive(canInteractCta);
+    const canConcept = st.conceptsOpacity > 0.45;
+    if (lastConceptInteractiveRef.current !== canConcept) {
+      lastConceptInteractiveRef.current = canConcept;
+      setConceptInteractive(canConcept);
+    }
+
+    const canJoin = st.ctaOpacity > 0.45;
+    if (lastJoiningInteractiveRef.current !== canJoin) {
+      lastJoiningInteractiveRef.current = canJoin;
+      setJoiningInteractive(canJoin);
     }
   }, []);
+
+  // Keyboard Left/Right navigation inside Concept Exhibition
+  useEffect(() => {
+    if (!conceptInteractive) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        selectConcept(activeConceptIndex + 1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        selectConcept(activeConceptIndex - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [conceptInteractive, activeConceptIndex, selectConcept]);
 
   // Sync initial frame once cleanly for static / reducedMotion environments
   useEffect(() => {
     handleTimelineFrame(computeHeroTimelineState(heroScrollProgressRef.current));
   }, [handleTimelineFrame]);
 
-  useEffect(() => {
-    if (capabilities.reducedMotion || !overviewRef.current) return;
-    const ctx = gsap.context(() => {
-      gsap.from('[data-gsap-reveal]', {
-        y: 20,
-        opacity: 0,
-        duration: 0.75,
-        stagger: 0.08,
-        ease: 'power3.out',
-        scrollTrigger: {
-          trigger: overviewRef.current,
-          start: 'top 80%',
-          once: true,
+  const scrollToSequence = useCallback(
+    (targetProgress: number) => {
+      playSfx('click');
+      const el = heroTrackRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const docTop = window.scrollY + rect.top;
+      const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+      const clamped = clamp01(targetProgress);
+      const targetY = docTop + clamped * scrollable;
+
+      scrollTweenRef.current?.kill();
+      if (capabilities.reducedMotion) {
+        window.scrollTo(0, targetY);
+        heroScrollProgressRef.current = clamped;
+        return;
+      }
+
+      const proxy = { y: window.scrollY };
+      scrollTweenRef.current = gsap.to(proxy, {
+        y: targetY,
+        duration: 0.34,
+        ease: 'power2.out',
+        onUpdate: () => {
+          window.scrollTo(0, proxy.y);
         },
       });
-    }, overviewRef);
-    return () => ctx.revert();
-  }, [capabilities.reducedMotion]);
+    },
+    [capabilities.reducedMotion, playSfx],
+  );
 
-  const scrollToOverview = () => {
-    playSfx('click');
-    const el = document.getElementById('overview');
-    el?.scrollIntoView({
-      behavior: capabilities.reducedMotion ? 'auto' : 'smooth',
-    });
-  };
-
-  const scrollToChapter = (targetProgress: number) => {
-    playSfx('click');
-    const el = heroTrackRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const docTop = window.scrollY + rect.top;
-    const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
-    const targetY = docTop + clamp01(targetProgress) * scrollable;
-    window.scrollTo({
-      top: targetY,
-      behavior: capabilities.reducedMotion ? 'auto' : 'smooth',
-    });
-  };
+  const heroAudioEnabled = !preferences.muted;
 
   const toggleHeroAudio = () => {
     const next = !heroAudioEnabled;
-    setHeroAudioEnabled(next);
+    setAudioEnabled(next);
     heroAmbientAudio.setEnabled(next);
   };
 
-  const overlayReady = introPhase !== 'active' && !heroUiRetracting;
-  const captionText =
-    captionPhase === 'pillars'
-      ? 'THREE CONCEPTS. ONE WORLD OF RIVALRY.'
-      : 'BUILT FOR RIVALS.';
+  const activeConceptId = HERO_CONCEPT_ORDER[activeConceptIndex] ?? 'corrupted';
+  const activeConceptTheme =
+    CONCEPT_LIST.find((c) => c.id === activeConceptId) ?? CONCEPT_LIST[0];
+  const activeConceptLighting = HERO_CONCEPT_LIGHTING[activeConceptId];
 
+  const overlayReady = introPhase !== 'active' && !heroUiRetracting;
   const trackHeightClass = capabilities.reducedMotion
     ? 'h-[135vh]'
-    : 'h-[260vh] md:h-[320vh] lg:h-[400vh]';
+    : 'h-[260vh] md:h-[310vh] lg:h-[340vh]';
+
+  const quickJumpTarget = activeSequenceIndex < 2 ? 0.64 : 0.96;
+  const quickJumpLabel = activeSequenceIndex < 2 ? 'Concepts' : 'Join Now';
 
   return (
     <>
@@ -244,22 +348,21 @@ export const HomePage: React.FC<{
         onClose={() => setDiscordDialogOpen(false)}
       />
 
-      {/* 1. HERO ENGINE V4 — SCROLL-DRIVEN WEBGL CINEMATIC EXPERIENCE */}
+      {/* UNIFIED PERSISTENT 100SVH HERO EXPERIENCE (SEQUENCES 01..04) */}
       <section
         ref={heroTrackRef}
-        aria-label="Rivalz SMP cinematic hero experience"
+        aria-label="Rivalz SMP unified cinematic hero experience"
         className={`relative w-full bg-[#050507] ${trackHeightClass}`}
       >
-        {/* Screen-reader semantic statement stream */}
         <div className="sr-only">
-          <h1>RivalzSmp — Built for Rivals. No Limits. Your Legacy.</h1>
+          <h1>Rivalz SMP — Built for Rivals. No Limits. Your Legacy.</h1>
           <p>
-            Three Concepts. Endless Rivalries. Explore Corrupted SMP, Ranked SMP and
-            Weapons SMP on a semi-private Minecraft SMP built for rivals.
+            A semi-private Minecraft SMP built for rivals. Explore Corrupted SMP, Ranked
+            SMP, and Weapons SMP at {BRAND_CONFIG.serverAddress}.
           </p>
         </div>
 
-        {/* Persistent Sticky WebGL & Editorial Stage */}
+        {/* Single Persistent Sticky WebGL & Editorial Viewport Stage */}
         <div className="sticky top-0 h-[100svh] min-h-[600px] w-full overflow-hidden bg-[#050507]">
           {/* Subtle Atmospheric Film Grain */}
           <div
@@ -267,7 +370,7 @@ export const HomePage: React.FC<{
             className="pointer-events-none absolute inset-0 z-[1] rivalz-grain opacity-60"
           />
 
-          {/* Single Unified WebGL Canvas: Void Backdrop + Particles + Curved Ribbons + Persistent 3D Logo */}
+          {/* Unified WebGL Stage: Void Backdrop + Particles + Ribbons + Rivalz 3D Logo + Concept Carousel */}
           <div
             className={`absolute inset-0 z-[2] transition-all duration-500 ${
               heroUiRetracting ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
@@ -276,48 +379,76 @@ export const HomePage: React.FC<{
             <RivalzHeroLogoScene
               pointerRef={pointerRef}
               externalScrollProgressRef={heroScrollProgressRef}
-              freezeTimeline={heroUiRetracting}
+              freezeTimeline={heroUiRetracting || menuOpen}
+              activeConceptIndex={activeConceptIndex}
+              conceptFloatRef={conceptFloatRef}
+              onSelectConcept={selectConcept}
               onTimelineFrame={handleTimelineFrame}
               onSceneReady={handleSceneReady}
             />
           </div>
 
-          {/* Left Minimal Chapter Index (01..05) */}
+          {/* Persistent Left Direct Sequence Navigator (01 Identity .. 04 Join) */}
           <nav
-            ref={chapterNavRef}
-            aria-label="Hero sequence chapters"
-            className={`hidden md:flex absolute left-6 lg:left-10 top-1/2 -translate-y-1/2 z-20 flex-col gap-3.5 transition-opacity duration-300 ${
+            aria-label="Hero experience sequences"
+            className={`hidden md:flex absolute left-5 lg:left-6 top-1/2 -translate-y-1/2 z-30 flex-col gap-2.5 transition-opacity duration-300 ${
               overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
-            {HERO_TIMELINE_CONFIG.words.map((word) => {
-              const isActive = activeChapter === word.index;
+            {HERO_SEQUENCE_CHAPTERS.map((seq, idx) => {
+              const isActive = activeSequenceIndex === idx;
               return (
                 <button
-                  key={word.chapter}
+                  key={seq.id}
                   type="button"
-                  onClick={() => scrollToChapter(word.centerProgress)}
-                  aria-label={`Jump to chapter ${word.chapter}: ${word.text}`}
+                  onClick={() => scrollToSequence(seq.targetProgress)}
+                  aria-label={`Jump to sequence ${seq.chapter}: ${seq.label}`}
                   aria-current={isActive ? 'step' : undefined}
-                  className="group flex items-center gap-2.5 text-left py-1 rivalz-focus"
+                  className="group flex items-center gap-2 text-left py-1 rivalz-focus"
                 >
                   <span
                     aria-hidden="true"
                     className={`h-[1px] transition-all duration-300 ${
                       isActive
-                        ? 'w-5 bg-[#932EFF]'
-                        : 'w-2.5 bg-white/25 group-hover:w-4 group-hover:bg-white/60'
+                        ? 'w-4 bg-[#932EFF]'
+                        : 'w-2 bg-white/25 group-hover:w-3.5 group-hover:bg-white/60'
                     }`}
                   />
                   <span
-                    className={`font-mono-tech text-[11px] tracking-[0.16em] tabular-nums transition-colors duration-200 ${
+                    className={`font-mono-tech text-[10px] tracking-[0.14em] uppercase tabular-nums transition-colors duration-200 whitespace-nowrap ${
                       isActive
                         ? 'text-[#F5F2F8]'
-                        : 'text-[#8E8899]/65 group-hover:text-[#F5F2F8]'
+                        : 'text-[#A8A3B5]/65 group-hover:text-[#F5F2F8]'
                     }`}
                   >
-                    {word.chapter}
+                    {seq.chapter} {seq.label}
                   </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Compact Top Sequence Strip for Mobile Viewports */}
+          <nav
+            aria-label="Mobile hero sequence selector"
+            className={`md:hidden absolute top-[62px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-4 px-3 py-1 border-b border-white/10 transition-opacity duration-300 ${
+              overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            {HERO_SEQUENCE_CHAPTERS.map((seq, idx) => {
+              const isActive = activeSequenceIndex === idx;
+              return (
+                <button
+                  key={seq.id}
+                  type="button"
+                  onClick={() => scrollToSequence(seq.targetProgress)}
+                  aria-label={`Jump to mobile sequence ${seq.chapter}: ${seq.label}`}
+                  aria-current={isActive ? 'step' : undefined}
+                  className={`font-mono-tech text-[10px] tracking-[0.14em] uppercase py-1 px-1 transition-colors ${
+                    isActive ? 'text-[#F5F2F8] border-b border-[#932EFF]' : 'text-[#A8A3B5]/75'
+                  }`}
+                >
+                  {seq.chapter}
                 </button>
               );
             })}
@@ -326,7 +457,7 @@ export const HomePage: React.FC<{
           {/* Right Minimal Vertical Scroll Progress Rail */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute right-5 md:right-8 top-1/2 -translate-y-1/2 z-20 transition-opacity duration-500 ${
+            className={`pointer-events-none absolute right-4 md:right-8 top-1/2 -translate-y-1/2 z-20 transition-opacity duration-500 ${
               overlayReady ? 'opacity-100' : 'opacity-0'
             }`}
           >
@@ -339,50 +470,159 @@ export const HomePage: React.FC<{
             </div>
           </div>
 
-          {/* PHASE THREE — Left Integrated Editorial Panel (0.72 .. 0.88) */}
+          {/* SEQUENCE 02 — INTRODUCTION OVERLAY (Logo shifted right) */}
           <div
             ref={firstPanelRef}
-            className="pointer-events-none absolute z-20 left-5 right-5 bottom-20 md:bottom-auto md:right-auto md:left-12 lg:left-20 md:top-1/2 md:-translate-y-1/2 max-w-[440px] will-change-transform"
+            className="pointer-events-none absolute z-20 left-5 right-5 bottom-20 md:bottom-auto md:right-auto md:left-40 lg:left-48 md:top-1/2 md:-translate-y-1/2 max-w-[390px] will-change-transform"
             style={{ opacity: 0, visibility: 'hidden' }}
           >
-            <p className="text-xs font-medium tracking-[0.16em] uppercase text-[#932EFF] mb-3">
-              Three Realms
+            <p className="font-mono-tech text-[11px] tracking-[0.18em] uppercase text-[#932EFF] mb-2.5">
+              Semi-Private SMP
             </p>
             <h2
-              className="text-[clamp(1.85rem,3.6vw,3.15rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
+              className="text-[clamp(1.75rem,3.4vw,3.05rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
               style={{ fontFamily: "'Anton', var(--font-display)" }}
             >
-              Three Concepts. Endless Rivalries.
+              A Semi-Private Minecraft SMP Built For Rivals.
             </h2>
-            <p className="mt-4 max-w-[36ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
-              Explore Corrupted SMP, Ranked SMP and Weapons SMP.
-            </p>
+            <div className="mt-5 pt-4 border-t border-white/12 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono-tech tracking-[0.06em] text-[#A8A3B5]">
+              <span>{BRAND_CONFIG.serverAddress}</span>
+              <span className="tabular-nums">MAX {BRAND_CONFIG.teamLimit} PLAYERS</span>
+            </div>
           </div>
 
-          {/* PHASE FOUR — Right Integrated Editorial Panel + Functional CTAs (0.88 .. 1.00) */}
+          {/* SEQUENCE 03 — INTERACTIVE CONCEPT EXHIBITION OVERLAY */}
           <div
-            ref={secondPanelRef}
-            className="pointer-events-none absolute z-20 left-5 right-5 bottom-16 md:bottom-auto md:left-auto md:right-12 lg:right-20 md:top-1/2 md:-translate-y-1/2 max-w-[470px] will-change-transform"
+            ref={conceptPanelRef}
+            className={`absolute z-30 left-5 right-5 bottom-16 md:bottom-auto md:right-auto md:left-40 lg:left-48 md:top-1/2 md:-translate-y-1/2 max-w-[385px] will-change-transform ${
+              conceptInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
             style={{ opacity: 0, visibility: 'hidden' }}
           >
-            <p className="text-xs font-medium tracking-[0.16em] uppercase text-[#932EFF] mb-3">
-              Semi-Private SMP
+            <div className="flex items-center gap-2.5 mb-2">
+              <span
+                className="inline-block h-[2px] w-5 transition-colors duration-300"
+                style={{ backgroundColor: activeConceptLighting.accent }}
+              />
+              <span
+                className="font-mono-tech text-[11px] tracking-[0.18em] uppercase transition-colors duration-300"
+                style={{ color: activeConceptLighting.accent }}
+              >
+                Concept {activeConceptTheme.code} / 03
+              </span>
+            </div>
+
+            <MaskedSlideText
+              textKey={`hero-concept-title-${activeConceptTheme.id}`}
+              direction={conceptDirection}
+              reducedMotion={capabilities.reducedMotion}
+            >
+              <h2
+                className="text-[clamp(1.9rem,3.6vw,3.15rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
+                style={{ fontFamily: "'Anton', var(--font-display)" }}
+              >
+                {activeConceptTheme.name}
+              </h2>
+            </MaskedSlideText>
+
+            <MaskedSlideText
+              textKey={`hero-concept-desc-${activeConceptTheme.id}`}
+              direction={conceptDirection}
+              reducedMotion={capabilities.reducedMotion}
+              className="mt-3"
+            >
+              <p className="max-w-[38ch] text-xs sm:text-sm leading-relaxed text-[#A8A3B5]">
+                {CONCEPT_DESCRIPTIONS[activeConceptTheme.id] ?? activeConceptTheme.tagline}
+              </p>
+            </MaskedSlideText>
+
+            {/* Local Concept Selector Controls + Explore Concept Action */}
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <div className="inline-flex items-center border border-white/15 bg-[#0A0910]/90">
+                <button
+                  type="button"
+                  onClick={() => selectConcept(activeConceptIndex - 1)}
+                  aria-label="Previous concept"
+                  className="px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+                {CONCEPT_LIST.map((c, idx) => {
+                  const selected = idx === activeConceptIndex;
+                  const cLight = HERO_CONCEPT_LIGHTING[c.id];
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => selectConcept(idx)}
+                      aria-label={`Select ${c.name}`}
+                      aria-pressed={selected}
+                      className={`px-2.5 py-2 font-mono-tech text-[11px] tracking-[0.1em] transition-colors rivalz-focus ${
+                        selected ? 'text-[#F5F2F8] bg-white/[0.06]' : 'text-[#8E8899] hover:text-[#F5F2F8]'
+                      }`}
+                      style={selected ? { borderBottom: `2px solid ${cLight.accent}` } : undefined}
+                    >
+                      {c.code}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => selectConcept(activeConceptIndex + 1)}
+                  aria-label="Next concept"
+                  className="px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onMouseEnter={() => prefetchRoute(`/concepts/${activeConceptTheme.id}`)}
+                onFocus={() => prefetchRoute(`/concepts/${activeConceptTheme.id}`)}
+                onClick={() =>
+                  navigateWithTransition(`/concepts/${activeConceptTheme.id}`, {
+                    realmCameraHint: activeConceptTheme.id,
+                    sharedLogoId: activeConceptTheme.id,
+                  })
+                }
+                data-cursor="explore"
+                data-cursor-label={`Explore ${activeConceptTheme.name}`}
+                className="group inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[#050507] transition-colors rivalz-focus"
+                style={{ backgroundColor: activeConceptLighting.accent }}
+              >
+                <span>Explore Concept</span>
+                <ArrowDiagonalIcon
+                  size={12}
+                  className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* SEQUENCE 04 — FINAL JOINING EXPERIENCE (Logo foreground left) */}
+          <div
+            ref={secondPanelRef}
+            className="pointer-events-none absolute z-30 left-5 right-5 bottom-16 md:bottom-auto md:left-auto md:right-12 lg:right-20 md:top-1/2 md:-translate-y-1/2 max-w-[460px] will-change-transform"
+            style={{ opacity: 0, visibility: 'hidden' }}
+          >
+            <p className="font-mono-tech text-[11px] tracking-[0.18em] uppercase text-[#932EFF] mb-2.5">
+              Ready to Compete
             </p>
             <h2
               className="text-[clamp(1.95rem,3.8vw,3.35rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
               style={{ fontFamily: "'Anton', var(--font-display)" }}
             >
-              Your World. Your Rivalry.
+              Built For Rivals.
             </h2>
-            <p className="mt-4 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
-              A semi-private Minecraft SMP built for rivals.
+            <p className="mt-3 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
+              Enter {BRAND_CONFIG.name} across three evolving competitive SMP formats.
             </p>
 
-            {/* Functional Actions Reveal (0.95 .. 1.00) */}
             <div
               ref={ctaGroupRef}
-              className={`mt-7 flex flex-col items-start gap-4 will-change-transform ${
-                panelInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+              className={`mt-6 flex flex-col items-start gap-4 will-change-transform ${
+                joiningInteractive ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
               style={{ opacity: 0 }}
             >
@@ -445,18 +685,18 @@ export const HomePage: React.FC<{
           {/* Bottom Centered Dynamic Editorial Caption */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center transition-opacity duration-500 ${
+            className={`pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center transition-opacity duration-500 ${
               overlayReady ? 'opacity-100' : 'opacity-0'
             }`}
           >
-            <span className="font-mono-tech text-[11px] tracking-[0.22em] uppercase text-[#8E8899] whitespace-nowrap">
+            <span className="font-mono-tech text-[11px] tracking-[0.22em] uppercase text-[#A8A3B5] whitespace-nowrap">
               {captionText}
             </span>
           </div>
 
           {/* Bottom Left Optional Hero Ambient Audio Toggle (Default OFF) */}
           <div
-            className={`absolute bottom-5 left-5 md:left-10 z-30 transition-opacity duration-500 ${
+            className={`absolute bottom-4 left-4 md:left-6 z-30 transition-opacity duration-500 ${
               overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
@@ -465,108 +705,34 @@ export const HomePage: React.FC<{
               onClick={toggleHeroAudio}
               aria-pressed={heroAudioEnabled}
               aria-label={heroAudioEnabled ? 'Mute ambient hero sound' : 'Enable ambient hero sound'}
-              className="inline-flex items-center gap-2 py-1.5 px-2.5 text-[11px] font-mono-tech tracking-[0.08em] uppercase text-[#8E8899] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
+              className="inline-flex items-center gap-2 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.08em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
             >
-              {heroAudioEnabled ? <Volume2 size={13} className="text-[#932EFF]" /> : <VolumeX size={13} />}
+              {heroAudioEnabled ? (
+                <Volume2 size={13} className="text-[#932EFF]" />
+              ) : (
+                <VolumeX size={13} />
+              )}
               <span>{heroAudioEnabled ? 'Audio On' : 'Audio Off'}</span>
             </button>
           </div>
 
-          {/* Bottom Right Direct Continue / Skip Control */}
+          {/* Bottom Right Direct Sequence Jump (Concepts / Join) */}
           <div
-            className={`absolute bottom-5 right-5 md:right-8 z-30 transition-opacity duration-500 ${
+            className={`absolute bottom-4 right-4 md:right-8 z-30 transition-opacity duration-500 ${
               overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
             <button
               type="button"
-              onClick={scrollToOverview}
+              onClick={() => scrollToSequence(quickJumpTarget)}
               data-cursor="clickable"
-              aria-label="Skip scroll intro to overview"
-              className="inline-flex items-center gap-1.5 py-1.5 px-2.5 text-[11px] font-mono-tech tracking-[0.12em] uppercase text-[#8E8899] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
+              aria-label={`Jump directly to ${quickJumpLabel}`}
+              className="inline-flex items-center gap-1.5 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.12em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
             >
-              <span>Explore Concepts</span>
+              <span>{quickJumpLabel}</span>
               <ArrowDown size={12} />
             </button>
           </div>
-        </div>
-      </section>
-
-      {/* 2. SEMI-PRIVATE SMP OVERVIEW */}
-      <section
-        id="overview"
-        ref={overviewRef}
-        className="relative border-t border-white/[0.08] bg-[#08070B]"
-      >
-        <div className="mx-auto max-w-[1360px] px-5 py-24 md:px-10 md:py-36">
-          <div className="max-w-3xl space-y-6">
-            <p
-              data-gsap-reveal
-              className="text-sm font-medium text-[#8429E8]"
-            >
-              Semi-Private SMP
-            </p>
-            <EditorialReveal personality="luxury">
-              <h2 className="font-display text-[clamp(2rem,4vw,3.5rem)] font-bold tracking-[-0.025em] leading-[1.04] text-[#F4F2F7]">
-                Survival. Competition. Community.
-              </h2>
-            </EditorialReveal>
-            <p
-              data-gsap-reveal
-              className="max-w-[52ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]"
-            >
-              {BRAND_CONFIG.name} is an independent semi-private server designed
-              for competitive survival without public network clutter.
-            </p>
-          </div>
-
-          <div
-            data-gsap-reveal
-            className="mt-14 pt-8 border-t border-white/[0.08] grid grid-cols-1 sm:grid-cols-3 gap-10"
-          >
-            <div>
-              <p className="text-xs text-[#726E7C]">Server Address</p>
-              <p className="mt-1.5 font-mono-tech text-sm text-[#F4F2F7]">
-                {BRAND_CONFIG.serverAddress}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-[#726E7C]">Team Limit</p>
-              <p className="mt-1.5 text-sm text-[#F4F2F7] tabular-nums">
-                {BRAND_CONFIG.teamLimit} Players Maximum
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-[#726E7C]">Maces</p>
-              <p className="mt-1.5 text-sm text-[#F4F2F7]">
-                Unlimited under approved kit rules
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. CONCEPT WORLDS — Interactive Concept Logo Presentations */}
-      <section className="relative border-t border-white/[0.08] bg-[#08070B]">
-        <div className="mx-auto max-w-[1360px] px-5 py-24 md:px-10 md:py-32">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-10 border-b border-white/[0.08] mb-10">
-            <div>
-              <p className="text-sm font-medium text-[#8429E8] mb-2">
-                SMP Concepts
-              </p>
-              <EditorialReveal personality="luxury">
-                <h2 className="font-display text-[clamp(1.9rem,3.6vw,3.15rem)] font-bold tracking-[-0.025em] leading-[1.04] text-[#F4F2F7]">
-                  Three Directions
-                </h2>
-              </EditorialReveal>
-            </div>
-            <Button variant="textLink" to="/concepts">
-              <span>Explore Concepts</span>
-              <ArrowDiagonalIcon size={14} />
-            </Button>
-          </div>
-
-          <ConceptLogoShowcase />
         </div>
       </section>
     </>

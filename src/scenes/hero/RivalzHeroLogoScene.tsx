@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BRAND_CONFIG } from '../../config/brand';
@@ -14,6 +14,11 @@ import {
   type LogoDragControlState,
 } from '../logo/RivalzLogo3D';
 import { HeroAtmosphericParticles } from './HeroAtmosphericParticles';
+import {
+  HERO_CONCEPT_LIGHTING,
+  HERO_CONCEPT_ORDER,
+  HeroConceptCarousel3D,
+} from './HeroConceptCarousel3D';
 import { HeroCurvedRibbonField } from './HeroCurvedRibbonMesh';
 import {
   buildHeroTypographyAtlas,
@@ -51,6 +56,11 @@ const VOID_BACKDROP_FRAGMENT = /* glsl */ `
   uniform float uScroll;
   uniform float uRimBoost;
   uniform float uAspect;
+  uniform float uConceptWeight;
+  uniform vec3 uConceptGlow;
+  uniform float uIntroP;
+  uniform float uAwakeningBeam;
+  uniform float uTime;
   varying vec2 vUv;
 
   float hash12(vec2 p) {
@@ -70,9 +80,40 @@ const VOID_BACKDROP_FRAGMENT = /* glsl */ `
     vec3 cBlack = vec3(0.0196, 0.0196, 0.0275); // #050507
     vec3 cVoid  = vec3(0.0431, 0.0353, 0.0627); // #0B0910
     vec3 cPlum  = vec3(0.0902, 0.0431, 0.1490); // #170B26
+    vec3 activeGlow = mix(cPlum, uConceptGlow * 0.19, uConceptWeight);
 
-    vec3 col = mix(cBlack, cVoid, vignette * 0.9);
-    col = mix(col, cPlum, plumField * (0.58 + uRimBoost * 0.28) * (1.0 - uScroll * 0.18));
+    float introAmbient = smoothstep(0.04, 0.65, uIntroP);
+    vec3 col = mix(cBlack, cVoid, vignette * 0.9 * mix(0.25, 1.0, introAmbient));
+    col = mix(
+      col,
+      activeGlow,
+      plumField *
+        mix(0.14, 0.58 + uRimBoost * 0.28 + uConceptWeight * 0.22, introAmbient) *
+        (1.0 - uScroll * 0.12)
+    );
+
+    // Stage 01 Awakening: thin luminous purple ray traveling across the darkness
+    float beamFade = 1.0 - smoothstep(0.32, 0.68, uIntroP);
+    if (beamFade > 0.002 && uAwakeningBeam > 0.002) {
+      float waveOffset = sin(vUv.x * 14.0 + uTime * 2.2) * 0.0035 * beamFade;
+      float beamHead = mix(-0.18, 1.18, clamp(uAwakeningBeam, 0.0, 1.0));
+      float alongSpan = exp(-pow((vUv.x - beamHead) * 2.4, 2.0));
+      float lineDist = abs((vUv.y - 0.5) + waveOffset);
+      float razorCore = exp(-lineDist * 260.0) * alongSpan;
+      float haloScatter = exp(-lineDist * 32.0) * alongSpan * 0.34;
+      float opticalPulse = exp(-distCenter * distCenter * 6.5) * smoothstep(0.12, 0.6, uIntroP) * 0.28;
+
+      vec3 beamViolet = vec3(0.608, 0.114, 0.961);
+      vec3 beamCore = vec3(0.92, 0.78, 1.0);
+      col += (beamViolet * (haloScatter + opticalPulse) + beamCore * razorCore * 0.75) * beamFade;
+    }
+
+    // Restrained selective bloom aura behind 3D logo during materialization
+    float reconHalo = smoothstep(0.18, 0.55, uIntroP) * (1.0 - smoothstep(0.75, 1.0, uIntroP));
+    if (reconHalo > 0.002) {
+      float coreAura = exp(-distCenter * distCenter * 4.5);
+      col += vec3(0.46, 0.14, 0.85) * coreAura * reconHalo * 0.22;
+    }
 
     // Procedural subtle dithering breaks near-black 8-bit quantization banding
     float dither = (hash12(gl_FragCoord.xy) - 0.5) / 255.0;
@@ -83,8 +124,18 @@ const VOID_BACKDROP_FRAGMENT = /* glsl */ `
 const HeroVoidBackdrop: React.FC<{
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
   timelineStateRef: React.MutableRefObject<HeroTimelineState>;
-}> = ({ pointerRef, timelineStateRef }) => {
+  introProgressRef: React.MutableRefObject<number>;
+  awakeningBeamRef: React.MutableRefObject<number>;
+  activeConceptIndex: number;
+}> = ({
+  pointerRef,
+  timelineStateRef,
+  introProgressRef,
+  awakeningBeamRef,
+  activeConceptIndex,
+}) => {
   const { size } = useThree();
+  const targetGlowRef = useRef(new THREE.Color(HERO_CONCEPT_LIGHTING.corrupted.accent));
 
   const material = useMemo(
     () =>
@@ -94,14 +145,24 @@ const HeroVoidBackdrop: React.FC<{
           uScroll: { value: 0 },
           uRimBoost: { value: 0 },
           uAspect: { value: 1.77 },
+          uConceptWeight: { value: 0 },
+          uConceptGlow: { value: new THREE.Color(HERO_CONCEPT_LIGHTING.corrupted.accent) },
+          uIntroP: { value: introProgressRef.current },
+          uAwakeningBeam: { value: awakeningBeamRef.current },
+          uTime: { value: 0 },
         },
         vertexShader: VOID_BACKDROP_VERTEX,
         fragmentShader: VOID_BACKDROP_FRAGMENT,
         depthWrite: false,
         depthTest: false,
       }),
-    [],
+    [introProgressRef, awakeningBeamRef],
   );
+
+  useEffect(() => {
+    const id = HERO_CONCEPT_ORDER[activeConceptIndex] ?? 'corrupted';
+    targetGlowRef.current.set(HERO_CONCEPT_LIGHTING[id].accent);
+  }, [activeConceptIndex]);
 
   useEffect(() => {
     return () => {
@@ -109,12 +170,29 @@ const HeroVoidBackdrop: React.FC<{
     };
   }, [material]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const st = timelineStateRef.current;
     material.uniforms.uAspect.value = Math.max(0.45, size.width / Math.max(1, size.height));
     material.uniforms.uScroll.value = st.progress;
     material.uniforms.uRimBoost.value = st.logoRimIntensity - 1.0;
+    material.uniforms.uIntroP.value = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
+    material.uniforms.uAwakeningBeam.value = THREE.MathUtils.clamp(
+      awakeningBeamRef.current,
+      0,
+      1,
+    );
+    material.uniforms.uTime.value = state.clock.getElapsedTime();
+    material.uniforms.uConceptWeight.value = THREE.MathUtils.damp(
+      material.uniforms.uConceptWeight.value,
+      st.conceptsOpacity,
+      4.5,
+      dt,
+    );
+    (material.uniforms.uConceptGlow.value as THREE.Color).lerp(
+      targetGlowRef.current,
+      1 - Math.exp(-5.0 * dt),
+    );
     material.uniforms.uPointer.value.x = THREE.MathUtils.damp(
       material.uniforms.uPointer.value.x,
       pointerRef.current.x,
@@ -143,9 +221,13 @@ interface HeroSceneCoreProps {
   dragRef: React.MutableRefObject<ExtendedDragState>;
   separatePulseRef: React.MutableRefObject<number>;
   quality: ReturnType<typeof usePerformance>['qualityLevel'];
+  isSoftwareGl: boolean;
   reducedMotion: boolean;
   isMobileViewport: boolean;
   freezeTimeline: boolean;
+  activeConceptIndex: number;
+  conceptFloatRef: React.MutableRefObject<number>;
+  onSelectConcept: (index: number) => void;
   onTimelineFrame?: (state: HeroTimelineState) => void;
   onClickLogo: () => void;
   onReady?: () => void;
@@ -158,17 +240,43 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
   dragRef,
   separatePulseRef,
   quality,
+  isSoftwareGl,
   reducedMotion,
   isMobileViewport,
   freezeTimeline,
+  activeConceptIndex,
+  conceptFloatRef,
+  onSelectConcept,
   onTimelineFrame,
   onClickLogo,
   onReady,
 }) => {
-  const { camera, size, gl } = useThree();
-  const { introProgressRef } = useIntro();
+  const { camera, size, gl, scene } = useThree();
+  const {
+    introProgressRef,
+    awakeningBeamRef,
+    shaderSweepRef,
+    heroEmergeRef,
+    markSceneSubstage,
+  } = useIntro();
+  const baseRimColor = useMemo(() => new THREE.Color(HERO_COLORS.rivalzPurple), []);
+  const conceptRimColor = useMemo(() => new THREE.Color(), []);
 
   const [atlas, setAtlas] = useState<HeroTypographyAtlas | null>(null);
+  const [materialsReady, setMaterialsReady] = useState(false);
+  const [shadersCompiled, setShadersCompiled] = useState(false);
+  const readySignaledRef = useRef(false);
+  const compiledDoneRef = useRef(false);
+
+  const handleBoundsReady = useCallback((b: LogoBoxBounds) => {
+    boundsRef.current = b;
+  }, []);
+
+  const handleMaterialsReady = useCallback(() => {
+    setMaterialsReady(true);
+    markSceneSubstage('materialsReady', true);
+  }, [markSceneSubstage]);
+
   const dampedScrollRef = useRef<number>(targetScrollProgressRef.current);
   const timelineStateRef = useRef<HeroTimelineState>(
     computeHeroTimelineState(targetScrollProgressRef.current),
@@ -196,17 +304,50 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
       const maxAniso = gl.capabilities.getMaxAnisotropy() || 4;
       localAtlas = buildHeroTypographyAtlas(maxTex, maxAniso);
       setAtlas(localAtlas);
+      markSceneSubstage('atlasReady', true);
     });
 
     return () => {
       alive = false;
       localAtlas?.dispose();
     };
-  }, [gl]);
+  }, [gl, markSceneSubstage]);
+
+  // One-time safe shader precompilation once materials & atlas exist (bypassed on software GL / minimal)
+  useEffect(() => {
+    if (!atlas || !materialsReady || compiledDoneRef.current) return;
+
+    const rafId = window.requestAnimationFrame(() => {
+      if (compiledDoneRef.current) return;
+      compiledDoneRef.current = true;
+      if (!isSoftwareGl && quality !== 'minimal' && quality !== 'low') {
+        try {
+          gl.compile(scene, camera);
+        } catch {
+          // Graceful fallback: shaders will compile cleanly on first draw
+        }
+      }
+      setShadersCompiled(true);
+      markSceneSubstage('shadersCompiled', true);
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, [atlas, materialsReady, isSoftwareGl, quality, gl, scene, camera, markSceneSubstage]);
+
+  useEffect(() => {
+    if (atlas && materialsReady && shadersCompiled && !readySignaledRef.current) {
+      readySignaledRef.current = true;
+      onReady?.();
+    }
+  }, [atlas, materialsReady, shadersCompiled, onReady]);
 
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05);
+    const scrollDt = Math.min(delta, 0.16);
     const introP = THREE.MathUtils.clamp(introProgressRef.current, 0, 1);
+
+    // Stage 04: drive curved typography & shard emergence cleanly from intro completion
+    heroEmergeRef.current = THREE.MathUtils.smoothstep(introP, 0.78, 0.99);
 
     if (!freezeTimeline) {
       if (reducedMotion) {
@@ -215,9 +356,12 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
         dampedScrollRef.current = updateDampedScroll(
           dampedScrollRef.current,
           targetScrollProgressRef.current,
-          dt,
-          6.32,
+          scrollDt,
+          10.5,
         );
+        if (Math.abs(targetScrollProgressRef.current - dampedScrollRef.current) < 0.002) {
+          dampedScrollRef.current = targetScrollProgressRef.current;
+        }
       }
       timelineStateRef.current = computeHeroTimelineState(dampedScrollRef.current);
       onTimelineFrame?.(timelineStateRef.current);
@@ -244,13 +388,18 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
       dt,
     );
 
-    const interact = THREE.MathUtils.smoothstep(introP, 0.78, 1.0);
-    const introOffsetZ = (1 - THREE.MathUtils.smoothstep(introP, 0.16, 0.85)) * 0.85;
+    // Subtle pointer camera parallax during loading (non-mobile), full interactive freedom once Stage 04 finishes
+    const interact = isMobileViewport
+      ? THREE.MathUtils.smoothstep(introP, 0.85, 1.0)
+      : THREE.MathUtils.lerp(0.28, 1.0, THREE.MathUtils.smoothstep(introP, 0.7, 1.0)) *
+        THREE.MathUtils.smoothstep(introP, 0.12, 0.45);
+    // Stage 01-04 smooth camera approach toward the emblem
+    const introOffsetZ = (1 - THREE.MathUtils.smoothstep(introP, 0.04, 0.9)) * 2.15;
     const targetZ = Math.max(5.0, (baseDist + introOffsetZ) / zoomCurrentRef.current);
 
     camera.position.x = THREE.MathUtils.damp(
       camera.position.x,
-      pointerRef.current.x * 0.12 * interact,
+      pointerRef.current.x * 0.12 * interact + st.cameraYawBias * (isMobileViewport ? 0.35 : 1.0),
       4.8,
       dt,
     );
@@ -263,14 +412,17 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
     camera.position.z = THREE.MathUtils.damp(camera.position.z, targetZ, 4.8, dt);
     camera.lookAt(0, 0, 0);
 
-    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.5, 0.9);
+    const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.14, 0.88);
     const rimEnergy = st.logoRimIntensity;
 
     if (keyLightRef.current) {
       keyLightRef.current.intensity = 1.55 * surfaceLum;
     }
     if (rimLightRef.current) {
-      rimLightRef.current.intensity = 5.8 * surfaceLum * rimEnergy;
+      rimLightRef.current.intensity = 6.2 * THREE.MathUtils.smoothstep(introP, 0.05, 0.75) * rimEnergy;
+      const activeId = HERO_CONCEPT_ORDER[activeConceptIndex] ?? 'corrupted';
+      conceptRimColor.set(HERO_CONCEPT_LIGHTING[activeId].accent);
+      rimLightRef.current.color.copy(baseRimColor).lerp(conceptRimColor, st.conceptsOpacity);
     }
   });
 
@@ -278,7 +430,13 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
 
   return (
     <>
-      <HeroVoidBackdrop pointerRef={pointerRef} timelineStateRef={timelineStateRef} />
+      <HeroVoidBackdrop
+        pointerRef={pointerRef}
+        timelineStateRef={timelineStateRef}
+        introProgressRef={introProgressRef}
+        awakeningBeamRef={awakeningBeamRef}
+        activeConceptIndex={activeConceptIndex}
+      />
       <StudioEnvironment />
 
       {/* Cool studio atmospheric fill + obsidian contrast key & violet rim */}
@@ -320,14 +478,16 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
       {/* Atmospheric particles & subtle Minecraft obsidian fragments behind foreground logo */}
       <HeroAtmosphericParticles
         timelineStateRef={timelineStateRef}
+        introProgressRef={introProgressRef}
         reducedMotion={reducedMotion}
         isLightweight={isMinimal}
       />
 
-      {/* Curved cylindrical 56-segment ribbon typography rendered strictly behind logo silhouette */}
+      {/* Curved cylindrical 56-segment ribbon typography emerging behind logo in Stage 04 */}
       <HeroCurvedRibbonField
         atlas={atlas}
         timelineStateRef={timelineStateRef}
+        heroEmergeRef={heroEmergeRef}
         isMobileViewport={isMobileViewport}
       />
 
@@ -338,17 +498,27 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
         pointerRef={pointerRef}
         scrollProgressRef={targetScrollProgressRef}
         introProgressRef={introProgressRef}
+        shaderSweepRef={shaderSweepRef}
         hoveredRef={hoveredRef}
         dragRef={dragRef}
         separatePulseRef={separatePulseRef}
         heroTimelineRef={timelineStateRef}
         isMobileViewport={isMobileViewport}
         sweepLightRef={sweepLightRef}
-        onBoundsReady={(b) => {
-          boundsRef.current = b;
-        }}
+        onBoundsReady={handleBoundsReady}
+        onMaterialsReady={handleMaterialsReady}
         onClickLogo={onClickLogo}
-        onReady={onReady}
+      />
+
+      {/* Sequence 03: Interactive 3D Spatial Concept Exhibition Carousel */}
+      <HeroConceptCarousel3D
+        timelineStateRef={timelineStateRef}
+        activeConceptIndex={activeConceptIndex}
+        conceptFloatRef={conceptFloatRef}
+        pointerRef={pointerRef}
+        isMobileViewport={isMobileViewport}
+        reducedMotion={reducedMotion}
+        onSelectConcept={onSelectConcept}
       />
     </>
   );
@@ -368,6 +538,9 @@ interface RivalzHeroLogoSceneProps {
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
   externalScrollProgressRef?: React.MutableRefObject<number>;
   freezeTimeline?: boolean;
+  activeConceptIndex?: number;
+  conceptFloatRef?: React.MutableRefObject<number>;
+  onSelectConcept?: (index: number) => void;
   onTimelineFrame?: (state: HeroTimelineState) => void;
   onSceneReady?: () => void;
 }
@@ -376,16 +549,21 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
   pointerRef,
   externalScrollProgressRef,
   freezeTimeline = false,
+  activeConceptIndex = 0,
+  conceptFloatRef: externalConceptFloatRef,
+  onSelectConcept,
   onTimelineFrame,
   onSceneReady,
 }) => {
   const { qualityLevel, profile, capabilities, isPageVisible } = usePerformance();
+  const { setWebglContextLost, markSceneSubstage } = useIntro();
   const { playSfx } = useAudio();
   const internalScrollRef = useRef<number>(0);
   const targetScrollProgressRef = externalScrollProgressRef || internalScrollRef;
   const hoveredRef = useRef<boolean>(false);
   const separatePulseRef = useRef<number>(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const fallbackConceptFloatRef = useRef<number>(0);
 
   const [contextLost, setContextLost] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -428,9 +606,12 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
 
   useEffect(() => {
     if (qualityLevel === 'static' || !capabilities.webglSupported || contextLost) {
+      markSceneSubstage('materialsReady', true);
+      markSceneSubstage('shadersCompiled', true);
+      markSceneSubstage('atlasReady', true);
       onSceneReady?.();
     }
-  }, [qualityLevel, capabilities.webglSupported, contextLost, onSceneReady]);
+  }, [qualityLevel, capabilities.webglSupported, contextLost, markSceneSubstage, onSceneReady]);
 
   if (qualityLevel === 'static' || !capabilities.webglSupported || contextLost) {
     return <StaticLogoHeroFallback />;
@@ -441,6 +622,9 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
     playSfx('logo-pulse');
     separatePulseRef.current = capabilities.reducedMotion ? 0 : 0.72;
   };
+
+  const resolvedConceptFloatRef = externalConceptFloatRef ?? fallbackConceptFloatRef;
+  const resolvedSelectConcept = onSelectConcept ?? (() => {});
 
   return (
     <WebGLErrorBoundary fallback={<StaticLogoHeroFallback />}>
@@ -569,7 +753,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
           dpr={Math.min(profile.dpr, 2)}
           shadows={profile.shadows}
           frameloop={!isPageVisible || !inViewport ? 'never' : 'always'}
-          camera={{ position: [0, 0.04, 10.6], fov: 34, near: 0.1, far: 50 }}
+          camera={{ position: [0, 0.04, 12.6], fov: 34, near: 0.1, far: 50 }}
           gl={{
             alpha: false,
             antialias: profile.antialias,
@@ -584,9 +768,11 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
             const handleLost = (ev: Event) => {
               ev.preventDefault();
               setContextLost(true);
+              setWebglContextLost(true);
             };
             const handleRestored = () => {
               setContextLost(false);
+              setWebglContextLost(false);
             };
             canvas.addEventListener('webglcontextlost', handleLost, false);
             canvas.addEventListener('webglcontextrestored', handleRestored, false);
@@ -599,9 +785,13 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
             dragRef={dragRef}
             separatePulseRef={separatePulseRef}
             quality={qualityLevel}
+            isSoftwareGl={capabilities.isSoftwareGl}
             reducedMotion={capabilities.reducedMotion}
             isMobileViewport={capabilities.isMobileViewport}
             freezeTimeline={freezeTimeline}
+            activeConceptIndex={activeConceptIndex}
+            conceptFloatRef={resolvedConceptFloatRef}
+            onSelectConcept={resolvedSelectConcept}
             onTimelineFrame={onTimelineFrame}
             onClickLogo={handleClickLogo}
             onReady={onSceneReady}

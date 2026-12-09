@@ -1,4 +1,11 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   AUDIO_STORAGE_KEY,
   DEFAULT_AUDIO_PREFERENCES,
@@ -9,6 +16,7 @@ import { soundEngine, type SoundEffectKind } from './SoundEngine';
 interface AudioContextValue {
   preferences: AudioPreferences;
   toggleMute: () => void;
+  setAudioEnabled: (enabled: boolean) => void;
   updatePreferences: (patch: Partial<AudioPreferences>) => void;
   playSfx: (kind: SoundEffectKind) => void;
 }
@@ -23,8 +31,7 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({
       const raw = window.localStorage.getItem(AUDIO_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<AudioPreferences>;
-        // Always remain muted on fresh load unless user explicitly kept preference,
-        // while still respecting explicit user unmute preference if saved.
+        // Always start muted by default unless the user explicitly persisted an unmute choice
         return {
           ...DEFAULT_AUDIO_PREFERENCES,
           ...parsed,
@@ -40,11 +47,38 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     soundEngine.syncPreferences(preferences);
     try {
-      window.localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(preferences));
+      window.localStorage.setItem(
+        AUDIO_STORAGE_KEY,
+        JSON.stringify(preferences),
+      );
     } catch {
       // ignore storage errors
     }
   }, [preferences]);
+
+  // Require explicit user interaction before unlocking Web Audio if user saved unmuted preference
+  useEffect(() => {
+    const handleFirstGesture = () => {
+      soundEngine.markUserUnlocked();
+      if (!preferences.muted) {
+        soundEngine.unlockAndStartAmbient();
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstGesture, {
+      once: true,
+      passive: true,
+    });
+    window.addEventListener('keydown', handleFirstGesture, {
+      once: true,
+      passive: true,
+    });
+
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+  }, [preferences.muted]);
 
   useEffect(() => {
     return () => {
@@ -52,24 +86,45 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
+  const setAudioEnabled = useCallback((enabled: boolean) => {
+    soundEngine.markUserUnlocked();
+    setPreferences((prev) => {
+      const next = { ...prev, muted: !enabled };
+      soundEngine.syncPreferences(next);
+      if (enabled) {
+        soundEngine.unlockAndStartAmbient();
+        soundEngine.playSfx('click');
+      } else {
+        soundEngine.pauseAmbient();
+      }
+      return next;
+    });
+  }, []);
+
   const toggleMute = useCallback(() => {
+    soundEngine.markUserUnlocked();
     setPreferences((prev) => {
       const next = { ...prev, muted: !prev.muted };
       soundEngine.syncPreferences(next);
       if (!next.muted) {
         soundEngine.unlockAndStartAmbient();
         soundEngine.playSfx('click');
+      } else {
+        soundEngine.pauseAmbient();
       }
       return next;
     });
   }, []);
 
   const updatePreferences = useCallback((patch: Partial<AudioPreferences>) => {
+    soundEngine.markUserUnlocked();
     setPreferences((prev) => {
       const next = { ...prev, ...patch };
       soundEngine.syncPreferences(next);
       if (!next.muted) {
         soundEngine.unlockAndStartAmbient();
+      } else {
+        soundEngine.pauseAmbient();
       }
       return next;
     });
@@ -80,8 +135,14 @@ export const AudioProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const value = useMemo<AudioContextValue>(
-    () => ({ preferences, toggleMute, updatePreferences, playSfx }),
-    [preferences, toggleMute, updatePreferences, playSfx],
+    () => ({
+      preferences,
+      toggleMute,
+      setAudioEnabled,
+      updatePreferences,
+      playSfx,
+    }),
+    [preferences, toggleMute, setAudioEnabled, updatePreferences, playSfx],
   );
 
   return <AudioCtx.Provider value={value}>{children}</AudioCtx.Provider>;

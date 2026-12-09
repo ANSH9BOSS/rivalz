@@ -9,19 +9,31 @@ import React, {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { PUBLIC_ROUTES } from '../../config/routes';
 import type { ConceptId, TransitionKind } from '../../types/brand';
+import {
+  assetPreloader,
+  type AssetPreloadProgress,
+} from '../assets/AssetPreloader';
 import { useAudio } from '../audio/AudioContext';
+import { useCinematicDirector } from '../director/CinematicDirectorContext';
 import { usePerformance } from '../performance/PerformanceContext';
 import {
   navbarAnimationController,
   type NavbarDomRefs,
 } from './NavbarAnimationController';
 
-export type TransitionPhase =
-  | 'IDLE'
-  | 'EXITING'
-  | 'COVERED'
-  | 'ROUTE_CHANGE'
-  | 'ENTERING';
+/**
+ * Deterministic Phase 09 Transition State Machine:
+ * IDLE -> EXITING -> LOADING -> ENTERING -> IDLE
+ */
+export type TransitionPhase = 'IDLE' | 'EXITING' | 'LOADING' | 'ENTERING';
+
+export interface SharedElementRectSnapshot {
+  id: ConceptId | 'home';
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 
 export interface ActiveTransitionMeta {
   id: number;
@@ -32,16 +44,28 @@ export interface ActiveTransitionMeta {
   fromMenu: boolean;
   isPopstate: boolean;
   isLightweight: boolean;
+  sharedElement: SharedElementRectSnapshot | null;
 }
 
 export interface EngineTransitionDriver {
   animateCover: (
     kind: TransitionKind,
-    opts: { isMobile: boolean; reducedMotion: boolean; fromMenu: boolean },
+    opts: {
+      isMobile: boolean;
+      reducedMotion: boolean;
+      fromMenu: boolean;
+      sharedElement: SharedElementRectSnapshot | null;
+    },
   ) => Promise<void>;
   animateReveal: (
     kind: TransitionKind,
-    opts: { isMobile: boolean; reducedMotion: boolean; lightweight?: boolean },
+    opts: {
+      isMobile: boolean;
+      reducedMotion: boolean;
+      lightweight?: boolean;
+      sharedElement: SharedElementRectSnapshot | null;
+      targetPath: string;
+    },
   ) => Promise<void>;
   forceClear: () => void;
 }
@@ -55,16 +79,22 @@ export interface NavigateTransitionOptions {
   fromMenu?: boolean;
   closeMenu?: () => void;
   realmCameraHint?: ConceptId;
+  sharedLogoId?: ConceptId | 'home';
+  sharedElementRect?: DOMRect | null;
 }
 
 interface TransitionContextValue {
   phase: TransitionPhase;
   isTransitioning: boolean;
   activeTransition: ActiveTransitionMeta | null;
+  preloadProgress: AssetPreloadProgress;
   registerNavbarRefs: (refs: NavbarDomRefs | null) => void;
   registerEngineDriver: (driver: EngineTransitionDriver | null) => void;
   registerRealmFlightDriver: (driver: RealmFlightDriver | null) => void;
-  registerHeroUiRetract: (handler: ((retracting: boolean) => void) | null) => void;
+  registerHeroUiRetract: (
+    handler: ((retracting: boolean) => void) | null,
+  ) => void;
+  prefetchRoute: (to: string) => void;
   navigateWithTransition: (
     to: string,
     opts?: NavigateTransitionOptions,
@@ -93,24 +123,49 @@ function normalizeTargetPath(to: string): string {
   return rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
 }
 
-/** Preloads lazy route bundles under shutter cover so destinations never flash unloaded fallbacks */
-function preloadRouteModule(targetPath: string): Promise<void> {
-  let promise: Promise<unknown> | null = null;
-  if (targetPath === '/concepts/corrupted') {
-    promise = import('../../pages/CorruptedExperiencePage');
-  } else if (targetPath === '/concepts') {
-    promise = import('../../pages/ConceptsPage');
-  } else if (targetPath === '/concepts/ranked' || targetPath === '/concepts/weapons') {
-    promise = import('../../pages/ConceptDetailPage');
-  } else if (targetPath === '/apply') {
-    promise = import('../../pages/ApplyPage');
-  } else if (targetPath.startsWith('/dashboard')) {
-    promise = import('../../pages/DashboardPage');
-  } else if (targetPath !== '/') {
-    promise = import('../../pages/PlaceholderRoutePage');
+function resolveSharedElement(
+  targetPath: string,
+  opts?: NavigateTransitionOptions,
+): SharedElementRectSnapshot | null {
+  if (opts?.sharedElementRect && opts?.sharedLogoId) {
+    return {
+      id: opts.sharedLogoId,
+      left: opts.sharedElementRect.left,
+      top: opts.sharedElementRect.top,
+      width: opts.sharedElementRect.width,
+      height: opts.sharedElementRect.height,
+    };
   }
-  if (!promise) return Promise.resolve();
-  return promise.then(() => undefined).catch(() => undefined);
+  const inferredId: ConceptId | 'home' | null =
+    opts?.sharedLogoId ??
+    (targetPath === '/concepts/corrupted'
+      ? 'corrupted'
+      : targetPath === '/concepts/ranked'
+        ? 'ranked'
+        : targetPath === '/concepts/weapons'
+          ? 'weapons'
+          : targetPath === '/'
+            ? 'home'
+            : null);
+
+  if (!inferredId || typeof document === 'undefined') return null;
+
+  const candidates = Array.from(
+    document.querySelectorAll(`[data-shared-logo="${inferredId}"]`),
+  );
+  for (const el of candidates) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 8 && r.height > 8) {
+      return {
+        id: inferredId,
+        left: r.left,
+        top: r.top,
+        width: r.width,
+        height: r.height,
+      };
+    }
+  }
+  return null;
 }
 
 export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
@@ -120,10 +175,23 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
   const location = useLocation();
   const { playSfx } = useAudio();
   const { capabilities } = usePerformance();
+  const {
+    preservedStateRef,
+    updatePreservedState,
+    setActiveSharedLogoHidden,
+    setMenuOpen,
+  } = useCinematicDirector();
 
   const [phase, setPhase] = useState<TransitionPhase>('IDLE');
   const [activeTransition, setActiveTransition] =
     useState<ActiveTransitionMeta | null>(null);
+  const [preloadProgress, setPreloadProgress] = useState<AssetPreloadProgress>({
+    loaded: 0,
+    total: 0,
+    ratio: 1,
+    active: false,
+    failedCount: 0,
+  });
   const [announcement, setAnnouncement] = useState('');
 
   const phaseRef = useRef<TransitionPhase>('IDLE');
@@ -135,6 +203,12 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
   const heroUiRetractRef = useRef<((retracting: boolean) => void) | null>(null);
   const isPopstateRef = useRef(false);
   const prevPathnameRef = useRef(location.pathname);
+
+  useEffect(() => {
+    return assetPreloader.subscribe((progress) => {
+      setPreloadProgress(progress);
+    });
+  }, []);
 
   const setPhaseSynced = useCallback((next: TransitionPhase) => {
     phaseRef.current = next;
@@ -173,6 +247,11 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const prefetchRoute = useCallback((to: string) => {
+    const clean = normalizeTargetPath(to);
+    assetPreloader.warmRoute(clean);
+  }, []);
+
   const focusMainAndAnnounce = useCallback((label: string) => {
     setAnnouncement(`Navigated to ${label}`);
     window.requestAnimationFrame(() => {
@@ -186,13 +265,49 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   }, []);
 
-  // Listen for browser Back / Forward history pops
+  const restoreScrollForTarget = useCallback(
+    (targetPath: string, isReturningHome: boolean) => {
+      if (targetPath === '/' && isReturningHome) {
+        const savedY = preservedStateRef.current.homeScrollY;
+        window.scrollTo(0, savedY > 0 ? savedY : 0);
+        return;
+      }
+      if (targetPath === '/concepts/corrupted') {
+        const track = document.querySelector(
+          '[data-concept="corrupted"]',
+        ) as HTMLElement | null;
+        const p = preservedStateRef.current.corruptedScrollProgress;
+        if (track && p > 0.01) {
+          const scrollable = Math.max(1, track.offsetHeight - window.innerHeight);
+          const docTop = window.scrollY + track.getBoundingClientRect().top;
+          window.scrollTo(0, docTop + p * scrollable);
+          return;
+        }
+      }
+      window.scrollTo(0, 0);
+    },
+    [preservedStateRef],
+  );
+
+  // Listen for browser Back / Forward history pops & disable browser native scroll override
   useEffect(() => {
+    const prevScrollRestoration =
+      'scrollRestoration' in window.history
+        ? window.history.scrollRestoration
+        : null;
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
     const onPopState = () => {
       isPopstateRef.current = true;
     };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (prevScrollRestoration && 'scrollRestoration' in window.history) {
+        window.history.scrollRestoration = prevScrollRestoration;
+      }
+    };
   }, []);
 
   // Coordinate lightweight entrance on browser Back / Forward popstate
@@ -206,6 +321,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
 
     if (!wasPopstate) return;
 
+    setMenuOpen(false);
     const runId = ++runIdRef.current;
     clearWatchdog();
     const meta = resolveRouteMeta(currentPath);
@@ -219,9 +335,12 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       fromMenu: false,
       isPopstate: true,
       isLightweight: true,
+      sharedElement: null,
     });
     setPhaseSynced('ENTERING');
-    window.scrollTo(0, 0);
+    window.requestAnimationFrame(() => {
+      restoreScrollForTarget(currentPath, currentPath === '/');
+    });
     focusMainAndAnnounce(meta.label);
 
     const isMobile = capabilities.isMobileViewport;
@@ -232,10 +351,11 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       driverRef.current?.forceClear();
       realmFlightRef.current?.clearFlight();
       heroUiRetractRef.current?.(false);
+      setActiveSharedLogoHidden(null);
       navbarAnimationController.resetImmediate(navbarRefsRef.current);
       setPhaseSynced('IDLE');
       setActiveTransition(null);
-    }, 1050);
+    }, 1100);
 
     Promise.all([
       driverRef.current
@@ -243,6 +363,8 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
             isMobile,
             reducedMotion,
             lightweight: true,
+            sharedElement: null,
+            targetPath: currentPath,
           })
         : Promise.resolve(),
       navbarAnimationController.animateNavbarIn(navbarRefsRef.current, {
@@ -252,6 +374,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
     ]).then(() => {
       if (runIdRef.current !== runId) return;
       clearWatchdog();
+      setActiveSharedLogoHidden(null);
       setPhaseSynced('IDLE');
       setActiveTransition(null);
     });
@@ -261,6 +384,9 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
     capabilities.reducedMotion,
     clearWatchdog,
     focusMainAndAnnounce,
+    restoreScrollForTarget,
+    setActiveSharedLogoHidden,
+    setMenuOpen,
     setPhaseSynced,
   ]);
 
@@ -271,11 +397,24 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (to === currentFullPath || targetPath === location.pathname) {
         opts?.closeMenu?.();
+        if (targetPath === '/') {
+          updatePreservedState({ homeScrollY: 0, homeScrollProgress: 0 });
+        } else if (targetPath === '/concepts/corrupted') {
+          updatePreservedState({
+            corruptedScrollProgress: 0,
+            corruptedChapterIndex: 0,
+          });
+        }
         window.scrollTo({
           top: 0,
           behavior: capabilities.reducedMotion ? 'auto' : 'smooth',
         });
         return;
+      }
+
+      // Preserve current Homepage scroll before leaving Home
+      if (location.pathname === '/') {
+        updatePreservedState({ homeScrollY: window.scrollY });
       }
 
       const runId = ++runIdRef.current;
@@ -290,6 +429,15 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       const shouldRetractHomeHero =
         fromPath === '/' && !fromMenu && !isLightweight;
 
+      const sharedElement =
+        !isLightweight && !isMobile
+          ? resolveSharedElement(targetPath, opts)
+          : null;
+
+      if (sharedElement) {
+        setActiveSharedLogoHidden(sharedElement.id);
+      }
+
       const transitionRecord: ActiveTransitionMeta = {
         id: runId,
         fromPath,
@@ -299,15 +447,17 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         fromMenu,
         isPopstate: false,
         isLightweight,
+        sharedElement,
       };
 
-      // Safety ceiling so rapid interruption or slow lazy imports can never trap shutters
+      // Safety ceiling so rapid interruption or failing assets never lock the overlay
       watchdogRef.current = window.setTimeout(() => {
         if (runIdRef.current !== runId) return;
         opts?.closeMenu?.();
         driverRef.current?.forceClear();
         realmFlightRef.current?.clearFlight();
         heroUiRetractRef.current?.(false);
+        setActiveSharedLogoHidden(null);
         navbarAnimationController.resetImmediate(navbarRefsRef.current);
         prevPathnameRef.current = targetPath;
         if (window.location.pathname !== targetPath) {
@@ -315,17 +465,14 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         setPhaseSynced('IDLE');
         setActiveTransition(null);
-      }, 2100);
+      }, 2600);
 
       setActiveTransition(transitionRecord);
 
-      // Start lazy route module preload immediately so Suspense settles before reveal
-      const preloadPromise = preloadRouteModule(targetPath);
+      // Begin genuine asset preloading in parallel immediately
+      const preloadPromise = assetPreloader.preloadRoute(targetPath, 1850);
 
-      // If user redirected mid-transition while shutters are already covering the viewport,
-      // jump straight to route swap & open cleanly
-      const alreadyCovered =
-        phaseRef.current === 'COVERED' || phaseRef.current === 'ROUTE_CHANGE';
+      const alreadyCovered = phaseRef.current === 'LOADING';
 
       if (!alreadyCovered) {
         setPhaseSynced('EXITING');
@@ -349,18 +496,22 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
           (async () => {
             if (shouldRetractHomeHero) {
               await new Promise<void>((r) =>
-                window.setTimeout(r, isMobile ? 70 : 110),
+                window.setTimeout(r, isMobile ? 65 : 100),
               );
               if (runIdRef.current !== runId) return;
             }
             if (!isLightweight) {
-              playSfx('shutter-close');
+              if (meta.kind === 'corrupted') playSfx('shutter-corrupted');
+              else if (meta.kind === 'ranked') playSfx('shutter-ranked');
+              else if (meta.kind === 'weapons') playSfx('shutter-weapons');
+              else playSfx('shutter-close');
             }
             if (driverRef.current) {
               await driverRef.current.animateCover(meta.kind, {
                 isMobile,
                 reducedMotion,
                 fromMenu,
+                sharedElement,
               });
             }
           })(),
@@ -369,8 +520,8 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (runIdRef.current !== runId) return;
 
-      setPhaseSynced('COVERED');
-      // Wait for target lazy bundle under dark shutters (bounded by watchdog)
+      // LOADING phase: shutters are closed; wait cleanly for real asset readiness
+      setPhaseSynced('LOADING');
       await preloadPromise;
       if (runIdRef.current !== runId) return;
 
@@ -378,15 +529,14 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       realmFlightRef.current?.clearFlight();
       heroUiRetractRef.current?.(false);
 
-      setPhaseSynced('ROUTE_CHANGE');
       prevPathnameRef.current = targetPath;
       navigate(to);
-      window.scrollTo(0, 0);
 
-      // Allow React router & destination scene mount to settle cleanly under shutters
+      // Allow destination React tree & scroll state restoration to settle cleanly under shutters
       await new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => {
-          window.setTimeout(resolve, isLightweight ? 20 : 56);
+          restoreScrollForTarget(targetPath, targetPath === '/' && fromPath !== '/');
+          window.setTimeout(resolve, isLightweight ? 20 : 60);
         });
       });
 
@@ -405,6 +555,8 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
               isMobile,
               reducedMotion,
               lightweight: isLightweight,
+              sharedElement,
+              targetPath,
             })
           : Promise.resolve(),
         !isLightweight
@@ -418,6 +570,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       if (runIdRef.current !== runId) return;
 
       clearWatchdog();
+      setActiveSharedLogoHidden(null);
       setPhaseSynced('IDLE');
       setActiveTransition(null);
     },
@@ -427,11 +580,14 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       location.hash,
       capabilities.isMobileViewport,
       capabilities.reducedMotion,
+      updatePreservedState,
       clearWatchdog,
+      setActiveSharedLogoHidden,
+      setPhaseSynced,
       playSfx,
       navigate,
+      restoreScrollForTarget,
       focusMainAndAnnounce,
-      setPhaseSynced,
     ],
   );
 
@@ -448,10 +604,12 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         phase,
         isTransitioning: phase !== 'IDLE',
         activeTransition,
+        preloadProgress,
         registerNavbarRefs,
         registerEngineDriver,
         registerRealmFlightDriver,
         registerHeroUiRetract,
+        prefetchRoute,
         navigateWithTransition,
       }}
     >

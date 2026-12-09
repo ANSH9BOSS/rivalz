@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { QualityLevel } from '../../types/brand';
 
+export interface LogoReconstructionUniforms {
+  uReveal: { value: number };
+  uEdgeEnergy: { value: number };
+  uSweep: { value: number };
+  uDispAmt: { value: number };
+  uTime: { value: number };
+}
+
 export interface RivalzLogoMaterialSet {
   rivalzTriplet: [THREE.Material, THREE.Material, THREE.Material];
   smpTriplet: [THREE.Material, THREE.Material, THREE.Material];
@@ -11,6 +19,7 @@ export interface RivalzLogoMaterialSet {
   rivalzBevel: THREE.MeshPhysicalMaterial;
   smpFront: THREE.MeshPhysicalMaterial;
   purpleBorderMat: THREE.MeshStandardMaterial;
+  reconstructionUniforms: LogoReconstructionUniforms;
   dispose: () => void;
 }
 
@@ -20,6 +29,92 @@ function seededRand(seed: number): () => number {
   return () => {
     s = (s * 48271) % 2147483647;
     return (s - 1) / 2147483646;
+  };
+}
+
+/**
+ * Injects deterministic custom GLSL reconstruction & light-sweep behavior
+ * into Three.js PBR materials while reducing strictly to identity at uReveal=1, uSweep=0.
+ */
+function attachReconstructionShader(
+  material: THREE.Material,
+  sharedUniforms: LogoReconstructionUniforms,
+): void {
+  material.customProgramCacheKey = () => 'rivalz-logo-recon-v1';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uReveal = sharedUniforms.uReveal;
+    shader.uniforms.uEdgeEnergy = sharedUniforms.uEdgeEnergy;
+    shader.uniforms.uSweep = sharedUniforms.uSweep;
+    shader.uniforms.uDispAmt = sharedUniforms.uDispAmt;
+    shader.uniforms.uTime = sharedUniforms.uTime;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        'void main() {',
+        /* glsl */ `
+        uniform float uReveal;
+        uniform float uDispAmt;
+        uniform float uTime;
+        varying vec3 vReconPos;
+        void main() {`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
+        #include <begin_vertex>
+        vReconPos = transformed.xyz;
+        if (uDispAmt > 0.0005) {
+          vec3 blockQuant = floor(transformed.xyz * 10.0) / 10.0;
+          float cellSeed = fract(sin(dot(blockQuant.xy, vec2(12.9898, 78.233))) * 43758.5453);
+          float phaseWave = sin(uTime * 2.4 + cellSeed * 6.2831);
+          transformed.z += (cellSeed - 0.35 + phaseWave * 0.08) * uDispAmt * 0.42;
+          transformed.xy += vec2(cellSeed - 0.5, fract(cellSeed * 7.13) - 0.5) * uDispAmt * 0.14;
+        }`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        'void main() {',
+        /* glsl */ `
+        uniform float uReveal;
+        uniform float uEdgeEnergy;
+        uniform float uSweep;
+        uniform float uTime;
+        varying vec3 vReconPos;
+        void main() {`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        /* glsl */ `
+        #include <dithering_fragment>
+        if (uReveal < 0.999 || uSweep > 0.001) {
+          float diag = clamp((vReconPos.x * 0.17 + vReconPos.y * 0.36 + 0.52), 0.0, 1.0);
+          vec2 pxCell = floor(vReconPos.xy * 16.0);
+          float pxNoise = fract(sin(dot(pxCell, vec2(12.9898, 78.233))) * 43758.5453);
+          float sweepFront = uReveal * 1.38 - diag * 0.72 - pxNoise * 0.24;
+          float matMask = smoothstep(-0.08, 0.18, sweepFront);
+
+          float edgePulse = smoothstep(0.24, 0.0, abs(sweepFront)) * uEdgeEnergy;
+          vec3 voidDark = vec3(0.0196, 0.0196, 0.0275);
+          vec3 violetEdge = vec3(0.68, 0.26, 1.0);
+
+          float dormantRim = (1.0 - matMask)
+            * pow(1.0 - clamp(abs(vReconPos.z) * 1.25, 0.0, 1.0), 1.4)
+            * (0.25 + 0.75 * smoothstep(0.3, 0.9, pxNoise))
+            * uEdgeEnergy * 0.18;
+
+          gl_FragColor.rgb = mix(voidDark + violetEdge * dormantRim, gl_FragColor.rgb, matMask);
+          gl_FragColor.rgb += violetEdge * edgePulse * 0.85;
+
+          if (uSweep > 0.001 && uSweep < 0.999) {
+            float diagCoord = vReconPos.x * 0.28 + vReconPos.y * 0.42;
+            float beamCenter = mix(-1.25, 1.35, uSweep);
+            float beamDist = abs(diagCoord - beamCenter);
+            float beamGlow = exp(-beamDist * beamDist * 18.0) * sin(uSweep * 3.14159265);
+            gl_FragColor.rgb += vec3(0.86, 0.68, 1.0) * beamGlow * 0.36;
+          }
+        }`,
+      );
   };
 }
 
@@ -250,6 +345,14 @@ export function createRivalzLogoMaterials(
   const smpTexture = createSmpSurfaceTexture(smpW, smpH, aniso);
   const { roughnessMap, normalMap } = createMineralDetailMaps(detailSize, aniso);
 
+  const reconstructionUniforms: LogoReconstructionUniforms = {
+    uReveal: { value: 1 },
+    uEdgeEnergy: { value: 0 },
+    uSweep: { value: 0 },
+    uDispAmt: { value: 0 },
+    uTime: { value: 0 },
+  };
+
   const rivalzFront = new THREE.MeshPhysicalMaterial({
     map: rivalzTexture,
     roughnessMap: isLightweight ? null : roughnessMap,
@@ -337,6 +440,17 @@ export function createRivalzLogoMaterials(
     envMapIntensity: 0.85,
   });
 
+  [
+    rivalzFront,
+    rivalzSide,
+    rivalzBevel,
+    smpFront,
+    smpSide,
+    smpBevel,
+    blackOutline,
+    purpleBorderMat,
+  ].forEach((m) => attachReconstructionShader(m, reconstructionUniforms));
+
   return {
     rivalzTriplet: [rivalzFront, rivalzSide, rivalzBevel],
     smpTriplet: [smpFront, smpSide, smpBevel],
@@ -347,6 +461,7 @@ export function createRivalzLogoMaterials(
     rivalzBevel,
     smpFront,
     purpleBorderMat,
+    reconstructionUniforms,
     dispose: () => {
       rivalzFront.dispose();
       rivalzSide.dispose();

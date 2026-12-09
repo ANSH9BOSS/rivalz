@@ -1,438 +1,765 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
-import {
-  Maximize2,
-  Minimize2,
-  Pause,
-  Play,
-  RotateCcw,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
-import { CORRUPTION_RECONSTRUCTIONS } from '../../../data/corruptedReconstructionRegistry';
+import { ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
 import { useAudio } from '../../../engine/audio/AudioContext';
+import { useCinematicDirector } from '../../../engine/director/CinematicDirectorContext';
 import { usePerformance } from '../../../engine/performance/PerformanceContext';
-import { AngularFramePanel } from '../shared/AngularFramePanel';
-import { CorruptionDiamondCarousel } from './CorruptionDiamondCarousel';
+import type { ChamberMorphSignal } from '../corruptedTimelineConfig';
+import { ArchiveCursor, type ArchiveCursorMode } from './ArchiveCursor';
+import { ArchiveRuler } from './ArchiveRuler';
 import {
-  CorruptionStage3D,
-  type CorruptionRuntimeChoreography,
-} from './CorruptionStage3D';
+  ARCHIVE_CORRUPTIONS,
+  ARCHIVE_COUNT,
+  shortestLoopDelta,
+  type CorruptionArchiveItem,
+  type ScreenBoundingRect,
+} from './corruptionArchiveMath';
+import {
+  CorruptionArchiveCanvas,
+  createInitialArchiveEngineState,
+  type ArchiveEngineState,
+} from './CorruptionArchiveCanvas';
+import {
+  CorruptionDetailOverlay,
+  type DetailTransitionPhase,
+} from './CorruptionDetailOverlay';
+import { MaskedSlideText } from './MaskedSlideText';
 
-const CORRUPTIONS = CORRUPTION_RECONSTRUCTIONS;
+const DETAIL_REVEAL_DELAY_MS = 520;
+const DETAIL_OPEN_DURATION_MS = 1050;
+const DETAIL_CLOSE_DURATION_MS = 850;
 
-export const CorruptionExhibition: React.FC = () => {
+function resolveInitialCorruptionIndex(): number {
+  if (typeof window === 'undefined') return 2; // Default: Ender
+  try {
+    const param = new URLSearchParams(window.location.search).get('corruption');
+    if (param) {
+      const idx = ARCHIVE_CORRUPTIONS.findIndex((c) => c.id === param);
+      if (idx >= 0) return idx;
+    }
+  } catch {
+    // ignore URL parse issues
+  }
+  return 2;
+}
+
+export interface CorruptionChamberProps {
+  isActive?: boolean;
+  isInteractive?: boolean;
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
+  onJumpToWattChapter?: () => void;
+  onActiveAccentChange?: (hex: string) => void;
+}
+
+export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
+  isActive = true,
+  isInteractive = true,
+  morphRef,
+  onJumpToWattChapter,
+  onActiveAccentChange,
+}) => {
   const { capabilities } = usePerformance();
-  const { preferences, toggleMute, playSfx } = useAudio();
+  const { playSfx } = useAudio();
+  const { preservedStateRef, updatePreservedState } = useCinematicDirector();
 
-  const [activeIndex, setActiveIndex] = useState(2); // Default: Ender
-  const [inspectMode, setInspectMode] = useState(false);
-  const [cinematicPlaying, setCinematicPlaying] = useState(false);
-  const [zoomDistance, setZoomDistance] = useState(3.35);
-  const [resetCounter, setResetCounter] = useState(0);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isVisible, setIsVisible] = useState(true);
+  const [activeIndex, setActiveIndex] = useState<number>(() => {
+    const urlIdx = resolveInitialCorruptionIndex();
+    try {
+      if (new URLSearchParams(window.location.search).has('corruption')) {
+        return urlIdx;
+      }
+    } catch {
+      // ignore
+    }
+    return preservedStateRef.current.selectedCorruptionIndex;
+  });
+  const [navDirection, setNavDirection] = useState<1 | -1>(1);
 
-  const sectionRef = useRef<HTMLElement>(null);
+  const [cursorInside, setCursorInside] = useState(false);
+  const [cursorMode, setCursorMode] = useState<ArchiveCursorMode>('default');
+  const [hoveredName, setHoveredName] = useState<string | null>(null);
+  const [wheelEngaged, setWheelEngaged] = useState(false);
+
+  // Shared-element detail transition state
+  const [detailItem, setDetailItem] = useState<CorruptionArchiveItem | null>(null);
+  const [detailOriginRect, setDetailOriginRect] =
+    useState<ScreenBoundingRect | null>(null);
+  const [detailPhase, setDetailPhase] =
+    useState<DetailTransitionPhase>('closed');
+  const [detailReveal, setDetailReveal] = useState(false);
+  const [uiRetracted, setUiRetracted] = useState(false);
+
   const stageContainerRef = useRef<HTMLDivElement>(null);
-  const pointerRef = useRef({ x: 0, y: 0 });
-  const tweenTlRef = useRef<gsap.core.Timeline | null>(null);
+  const diamondRef = useRef<HTMLDivElement>(null);
+  const bgTextRef = useRef<HTMLDivElement>(null);
 
-  const runtimeRef = useRef<CorruptionRuntimeChoreography>({
-    burst: 0,
-    darkenVeil: 0,
-    warp: 0,
-    heartbeat: 0,
-    orbitSpeed: 1,
-    spinBoost: 0,
+  const engineRef = useRef<ArchiveEngineState>(
+    createInitialArchiveEngineState(activeIndex),
+  );
+
+  const dragMetaRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startX: number;
+    lastX: number;
+    lastTime: number;
+    totalMovePx: number;
+  }>({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    lastX: 0,
+    lastTime: 0,
+    totalMovePx: 0,
   });
 
-  const active = CORRUPTIONS[activeIndex] ?? CORRUPTIONS[0];
+  const detailTimersRef = useRef<number[]>([]);
+  const pushedHistoryRef = useRef(false);
 
-  useEffect(() => {
-    const el = sectionRef.current;
-    if (!el) return;
-    const io = new IntersectionObserver(
-      (entries) => setIsVisible(entries[0]?.isIntersecting ?? true),
-      { threshold: 0.02 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
+  const clearDetailTimers = useCallback(() => {
+    detailTimersRef.current.forEach((id) => window.clearTimeout(id));
+    detailTimersRef.current = [];
   }, []);
 
-  const triggerModeChoreography = useCallback(
-    (index: number) => {
-      const rt = runtimeRef.current;
-      tweenTlRef.current?.kill();
+  const active = ARCHIVE_CORRUPTIONS[activeIndex] ?? ARCHIVE_CORRUPTIONS[0];
 
-      if (capabilities.reducedMotion) return;
-
-      const c = CORRUPTIONS[index] ?? CORRUPTIONS[0];
-      const tl = gsap.timeline();
-      tweenTlRef.current = tl;
-
-      rt.burst = 0;
-      rt.darkenVeil = 0;
-      rt.warp = 0;
-      rt.heartbeat = 0;
-      rt.spinBoost = 0;
-
-      if (c.id === 'darkness') {
-        tl.to(rt, { darkenVeil: 0.72, duration: 0.25, ease: 'power2.in' })
-          .to(rt, { burst: 0.85, duration: 0.45, ease: 'power3.out' }, 0.1)
-          .to(rt, { darkenVeil: 0, burst: 0, duration: 0.55, ease: 'power2.out' }, 0.45);
-      } else if (c.id === 'health') {
-        tl.to(rt, { heartbeat: 1, burst: 0.5, duration: 0.3, ease: 'power2.out' })
-          .to(rt, { heartbeat: 0, duration: 0.28, ease: 'power2.in' })
-          .to(rt, { heartbeat: 0.8, duration: 0.24, ease: 'power2.out' })
-          .to(rt, { heartbeat: 0, burst: 0, duration: 0.5, ease: 'power2.out' });
-      } else if (c.id === 'ender' || c.id === 'velocity') {
-        tl.to(rt, { warp: 1, burst: 1, spinBoost: Math.PI * 0.5, duration: 0.5, ease: 'expo.out' })
-          .to(rt, { warp: 0, burst: 0, spinBoost: 0, duration: 0.65, ease: 'power3.out' });
-      } else {
-        tl.to(rt, { burst: 0.9, spinBoost: 0.75, duration: 0.42, ease: 'power3.out' })
-          .to(rt, { burst: 0, spinBoost: 0, duration: 0.6, ease: 'power2.out' });
-      }
-    },
-    [capabilities.reducedMotion],
-  );
-
-  const selectCorruption = useCallback(
-    (index: number, stopCinematic = true) => {
-      const normalized = ((index % CORRUPTIONS.length) + CORRUPTIONS.length) % CORRUPTIONS.length;
-      if (stopCinematic) setCinematicPlaying(false);
-      setActiveIndex(normalized);
-      playSfx('transition');
-      triggerModeChoreography(normalized);
-    },
-    [playSfx, triggerModeChoreography],
-  );
-
-  // Auto-cycle cinematic sequence across all 9 Corruptions
   useEffect(() => {
-    if (!cinematicPlaying) return;
-    const id = window.setInterval(() => {
-      setActiveIndex((prev) => {
-        const next = (prev + 1) % CORRUPTIONS.length;
-        playSfx('transition');
-        triggerModeChoreography(next);
-        return next;
-      });
-    }, 2400);
-    return () => window.clearInterval(id);
-  }, [cinematicPlaying, playSfx, triggerModeChoreography]);
+    onActiveAccentChange?.(active.accentHex);
+    updatePreservedState({ selectedCorruptionIndex: activeIndex });
+  }, [active.accentHex, activeIndex, onActiveAccentChange, updatePreservedState]);
 
   useEffect(() => {
     return () => {
-      tweenTlRef.current?.kill();
+      clearDetailTimers();
     };
-  }, []);
+  }, [clearDetailTimers]);
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!stageContainerRef.current) return;
-    const rect = stageContainerRef.current.getBoundingClientRect();
-    pointerRef.current.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-    pointerRef.current.y = -(((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1);
-  };
+  const handleActiveIndexChange = useCallback(
+    (nextIdx: number, dir: 1 | -1) => {
+      setNavDirection(dir);
+      setActiveIndex(nextIdx);
+    },
+    [],
+  );
 
-  const resetView = () => {
-    playSfx('click');
-    setInspectMode(false);
-    setZoomDistance(3.35);
-    setResetCounter((c) => c + 1);
-  };
-
-  const toggleFullscreen = async () => {
-    playSfx('click');
-    const el = stageContainerRef.current;
-    if (!el) return;
-    try {
-      if (!document.fullscreenElement) {
-        await el.requestFullscreen();
-        setIsFullscreen(true);
-      } else {
-        await document.exitFullscreen();
-        setIsFullscreen(false);
+  // Navigate to a specific Corruption via shortest modular loop path
+  const navigateToIndex = useCallback(
+    (targetIdx: number) => {
+      const eng = engineRef.current;
+      if (eng.locked || detailPhase !== 'closed') return;
+      const wrappedTarget =
+        ((targetIdx % ARCHIVE_COUNT) + ARCHIVE_COUNT) % ARCHIVE_COUNT;
+      const delta = shortestLoopDelta(eng.s, wrappedTarget);
+      if (Math.abs(delta) < 0.01) {
+        eng.T = Math.round(eng.s);
+        return;
       }
-    } catch {
-      // ignore fullscreen restrictions inside iframe
+      const dir: 1 | -1 = delta >= 0 ? 1 : -1;
+      eng.lastDirection = dir;
+      eng.settledIndex = wrappedTarget;
+      setNavDirection(dir);
+      setActiveIndex(wrappedTarget);
+      eng.T = Math.round(eng.s + delta);
+      eng.burst = 0.75;
+      playSfx('transition');
+    },
+    [detailPhase, playSfx],
+  );
+
+  const stepCarousel = useCallback(
+    (stepDelta: number) => {
+      const eng = engineRef.current;
+      if (eng.locked || detailPhase !== 'closed') return;
+      const dir: 1 | -1 = stepDelta >= 0 ? 1 : -1;
+      const nextTargetSlot = Math.round(eng.T) + stepDelta;
+      const wrappedTarget =
+        ((nextTargetSlot % ARCHIVE_COUNT) + ARCHIVE_COUNT) % ARCHIVE_COUNT;
+      eng.lastDirection = dir;
+      eng.settledIndex = wrappedTarget;
+      setNavDirection(dir);
+      setActiveIndex(wrappedTarget);
+      eng.T = nextTargetSlot;
+      eng.burst = 0.75;
+      playSfx('transition');
+    },
+    [detailPhase, playSfx],
+  );
+
+  const openDetailForIndex = useCallback(
+    (itemIndex: number) => {
+      const eng = engineRef.current;
+      if (detailPhase !== 'closed' || eng.locked) return;
+
+      const targetItem =
+        ARCHIVE_CORRUPTIONS[
+          ((itemIndex % ARCHIVE_COUNT) + ARCHIVE_COUNT) % ARCHIVE_COUNT
+        ];
+      if (!targetItem) return;
+
+      clearDetailTimers();
+
+      const delta = shortestLoopDelta(eng.s, targetItem.index);
+      const settledPos = Math.round(eng.s + delta);
+      eng.s = settledPos;
+      eng.T = settledPos;
+      eng.locked = true;
+      eng.hoveredVirtualIndex = null;
+      setActiveIndex(targetItem.index);
+
+      let rect = eng.captureCenterRect?.() ?? null;
+      if (!rect && stageContainerRef.current) {
+        const sr = stageContainerRef.current.getBoundingClientRect();
+        const boxSize = Math.min(sr.width * 0.34, sr.height * 0.56);
+        rect = {
+          left: sr.left + (sr.width - boxSize) * 0.5,
+          top: sr.top + (sr.height - boxSize) * 0.5,
+          width: boxSize,
+          height: boxSize,
+        };
+      }
+
+      setDetailOriginRect(rect);
+      setDetailItem(targetItem);
+      setDetailReveal(false);
+      setUiRetracted(true);
+      setDetailPhase('opening');
+      setCursorMode('default');
+      playSfx('shutter-open');
+
+      try {
+        window.history.pushState(
+          { rivalzCorruptionDetail: targetItem.id },
+          '',
+        );
+        pushedHistoryRef.current = true;
+      } catch {
+        pushedHistoryRef.current = false;
+      }
+
+      if (capabilities.reducedMotion) {
+        setDetailReveal(true);
+        setDetailPhase('open');
+        return;
+      }
+
+      const tReveal = window.setTimeout(() => {
+        setDetailReveal(true);
+      }, DETAIL_REVEAL_DELAY_MS);
+
+      const tOpen = window.setTimeout(() => {
+        setDetailPhase('open');
+      }, DETAIL_OPEN_DURATION_MS);
+
+      detailTimersRef.current = [tReveal, tOpen];
+    },
+    [capabilities.reducedMotion, clearDetailTimers, detailPhase, playSfx],
+  );
+
+  const closeDetail = useCallback(
+    (fromPopState = false) => {
+      if (detailPhase === 'closed' || detailPhase === 'closing') return;
+
+      clearDetailTimers();
+      setDetailReveal(false);
+      setDetailPhase('closing');
+      playSfx('shutter-close');
+
+      const eng = engineRef.current;
+      const freshRect = eng.captureCenterRect?.();
+      if (freshRect) {
+        setDetailOriginRect(freshRect);
+      }
+
+      if (!fromPopState && pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        try {
+          if (window.history.state?.rivalzCorruptionDetail) {
+            window.history.back();
+          }
+        } catch {
+          // ignore
+        }
+      } else {
+        pushedHistoryRef.current = false;
+      }
+
+      if (capabilities.reducedMotion) {
+        setUiRetracted(false);
+        setDetailPhase('closed');
+        setDetailItem(null);
+        eng.locked = false;
+        return;
+      }
+
+      const tRestoreUi = window.setTimeout(() => {
+        setUiRetracted(false);
+      }, Math.round(DETAIL_CLOSE_DURATION_MS * 0.55));
+
+      const tFinish = window.setTimeout(() => {
+        setDetailPhase('closed');
+        setDetailItem(null);
+        eng.locked = false;
+      }, DETAIL_CLOSE_DURATION_MS);
+
+      detailTimersRef.current = [tRestoreUi, tFinish];
+    },
+    [capabilities.reducedMotion, clearDetailTimers, detailPhase, playSfx],
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (detailPhase === 'open' || detailPhase === 'opening') {
+        closeDetail(true);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [detailPhase, closeDetail]);
+
+  const handleExploreWattSystem = useCallback(
+    (corruption: CorruptionArchiveItem) => {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('corruption', corruption.id);
+        window.history.replaceState(window.history.state, '', url.toString());
+      } catch {
+        // ignore
+      }
+      closeDetail(false);
+      window.setTimeout(() => {
+        onJumpToWattChapter?.();
+      }, capabilities.reducedMotion ? 20 : 380);
+    },
+    [capabilities.reducedMotion, closeDetail, onJumpToWattChapter],
+  );
+
+  const handleHoverSlotChange = useCallback(
+    (slot: { virtualIndex: number; itemIndex: number; isCenter: boolean } | null) => {
+      if (dragMetaRef.current.active || detailPhase !== 'closed') return;
+      if (!slot) {
+        setCursorMode('default');
+        setHoveredName(null);
+        return;
+      }
+      const item = ARCHIVE_CORRUPTIONS[slot.itemIndex];
+      setHoveredName(item?.name ?? null);
+      setCursorMode(slot.isCenter ? 'inspect' : 'select');
+    },
+    [detailPhase],
+  );
+
+  const handleSlotClick = useCallback(
+    (slot: {
+      virtualIndex: number;
+      itemIndex: number;
+      r: number;
+      isSettledCenter: boolean;
+    }) => {
+      if (detailPhase !== 'closed') return;
+      if (slot.isSettledCenter) {
+        openDetailForIndex(slot.itemIndex);
+      } else {
+        const eng = engineRef.current;
+        const dir: 1 | -1 = slot.r >= 0 ? 1 : -1;
+        eng.lastDirection = dir;
+        eng.settledIndex = slot.itemIndex;
+        setNavDirection(dir);
+        setActiveIndex(slot.itemIndex);
+        eng.T = Math.round(eng.s + slot.r);
+        eng.burst = 0.75;
+        playSfx('transition');
+      }
+    },
+    [detailPhase, openDetailForIndex, playSfx],
+  );
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isInteractive || detailPhase !== 'closed' || engineRef.current.locked) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    setWheelEngaged(true);
+    const meta = dragMetaRef.current;
+    meta.active = true;
+    meta.pointerId = e.pointerId;
+    meta.startX = e.clientX;
+    meta.lastX = e.clientX;
+    meta.lastTime = performance.now();
+    meta.totalMovePx = 0;
+
+    engineRef.current.dragging = true;
+    engineRef.current.dragVelocity = 0;
+    setCursorMode('drag');
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const meta = dragMetaRef.current;
+    if (!meta.active) return;
+
+    const now = performance.now();
+    const dx = e.clientX - meta.lastX;
+    const dtMs = Math.max(1, now - meta.lastTime);
+    meta.totalMovePx += Math.abs(dx);
+    meta.lastX = e.clientX;
+    meta.lastTime = now;
+
+    const stageWidth = stageContainerRef.current?.clientWidth || 1000;
+    const pxPerSlot = capabilities.isMobileViewport
+      ? Math.max(130, stageWidth * 0.34)
+      : Math.max(175, stageWidth * 0.165);
+
+    const deltaSlots = -dx / pxPerSlot;
+    engineRef.current.T += deltaSlots;
+    const instVel = (deltaSlots / dtMs) * 1000;
+    engineRef.current.dragVelocity =
+      engineRef.current.dragVelocity * 0.6 + instVel * 0.4;
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const meta = dragMetaRef.current;
+    if (!meta.active) return;
+    meta.active = false;
+
+    if (meta.pointerId !== null) {
+      try {
+        e.currentTarget.releasePointerCapture(meta.pointerId);
+      } catch {
+        // ignore
+      }
+      meta.pointerId = null;
+    }
+
+    const eng = engineRef.current;
+    eng.dragging = false;
+
+    if (meta.totalMovePx < 7) {
+      eng.T = Math.round(eng.T);
+      const canvasEl = stageContainerRef.current?.querySelector('canvas');
+      canvasEl?.dispatchEvent(
+        new CustomEvent('archive-tap', {
+          detail: { clientX: e.clientX, clientY: e.clientY },
+        }),
+      );
+      setCursorMode('default');
+      return;
+    }
+
+    const throwSlots = Math.max(-2.4, Math.min(2.4, eng.dragVelocity * 0.19));
+    eng.T = Math.round(eng.T + throwSlots);
+    eng.dragVelocity = 0;
+    setCursorMode('default');
+    playSfx('transition');
+  };
+
+  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (!isInteractive || detailPhase !== 'closed' || engineRef.current.locked) return;
+
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+    const isHorizontalGesture = absX > absY && absX > 4;
+    const isShiftScroll = e.shiftKey && absY > 2;
+
+    if (!isHorizontalGesture && !isShiftScroll) return;
+
+    e.preventDefault();
+    const rawDelta = isHorizontalGesture ? e.deltaX : e.deltaY;
+    const step = rawDelta > 0 ? 1 : -1;
+    stepCarousel(step);
+  };
+
+  const handleStageKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isInteractive || detailPhase !== 'closed' || engineRef.current.locked) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      stepCarousel(1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      stepCarousel(-1);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openDetailForIndex(activeIndex);
     }
   };
 
+  const customCursorDisabled =
+    !isInteractive ||
+    capabilities.isTouchDevice ||
+    capabilities.reducedMotion ||
+    detailPhase !== 'closed';
+
   return (
-    <section
-      id="chapter-observatory"
-      ref={sectionRef}
-      aria-label="Nine Corruptions Interactive 3D Exhibition"
-      className="relative border-t border-white/[0.08] bg-[#050507] py-10 md:py-14"
+    <div
+      id="chamber-corruptions"
+      aria-label="Chapter 01: Corrupted Artifacts Curved Spatial Archive"
+      className="relative h-full w-full overflow-hidden bg-[#050507]"
     >
-      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 space-y-4">
-        {/* Compact Exhibition Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-3 border-b border-white/[0.08]">
-          <div>
-            <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#873CFF]">
-              Nine Corruptions · 3D Extruded Archive
+      {/* Full-Viewport 3D Curved Artifact Stage */}
+      <div
+        ref={stageContainerRef}
+        tabIndex={isInteractive ? 0 : -1}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="Corrupted Artifacts Curved Carousel"
+        data-archive-cursor-zone={!customCursorDisabled ? 'true' : undefined}
+        onKeyDown={handleStageKeyDown}
+        onFocus={() => setWheelEngaged(true)}
+        onBlur={() => setWheelEngaged(false)}
+        onPointerEnter={() => setCursorInside(true)}
+        onPointerLeave={() => {
+          setCursorInside(false);
+          setWheelEngaged(false);
+          setCursorMode('default');
+          setHoveredName(null);
+        }}
+        onPointerDown={handleStagePointerDown}
+        onPointerMove={handleStagePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onWheel={handleStageWheel}
+        className={`relative h-full w-full overflow-hidden select-none touch-pan-y focus-visible:outline-none ${
+          !customCursorDisabled ? 'cursor-none' : 'cursor-grab active:cursor-grabbing'
+        }`}
+      >
+        <div
+          ref={bgTextRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden opacity-0"
+        />
+
+        <CorruptionArchiveCanvas
+          engineRef={engineRef}
+          diamondRef={diamondRef}
+          bgTextRef={bgTextRef}
+          activeIndex={activeIndex}
+          isVisible={isActive}
+          detailActive={detailPhase === 'open'}
+          isMobile={capabilities.isMobileViewport}
+          isSoftwareGl={capabilities.isSoftwareGl}
+          reducedMotion={capabilities.reducedMotion}
+          morphRef={morphRef}
+          onActiveIndexChange={handleActiveIndexChange}
+          onHoverSlotChange={handleHoverSlotChange}
+          onSlotClick={handleSlotClick}
+        />
+
+        <div
+          aria-hidden="true"
+          className="rivalz-grain pointer-events-none absolute inset-0 z-10 opacity-35"
+        />
+
+        <ArchiveCursor
+          active={cursorInside && !customCursorDisabled}
+          mode={cursorMode}
+          targetName={hoveredName}
+          accentHex={active.accentHex}
+          disabled={customCursorDisabled}
+          containerRef={stageContainerRef}
+        />
+      </div>
+
+      {/* IN-STAGE TOP HUD: Active Artifact Title & Navigation Controls */}
+      <div
+        className={`pointer-events-none absolute top-[98px] lg:top-[82px] inset-x-0 z-20 px-4 sm:px-8 lg:px-14 transition-all duration-300 ${
+          uiRetracted ? 'opacity-0 -translate-y-2' : 'opacity-100 translate-y-0'
+        }`}
+      >
+        <div className="mx-auto max-w-[1380px] flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#8D8996]">
+              Chapter 01 · Corrupted Archive ({String(activeIndex + 1).padStart(2, '0')} / 09)
             </p>
-            <h2 className="mt-1 font-display text-2xl md:text-3xl font-bold tracking-[-0.02em] text-[#F0EDF5]">
-              Corrupted Artifacts Exhibition
-            </h2>
+            <MaskedSlideText
+              textKey={`ch1-title-${active.id}`}
+              direction={navDirection}
+              reducedMotion={capabilities.reducedMotion}
+            >
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 mt-0.5">
+                <h1 className="font-tight text-2xl sm:text-3xl lg:text-4xl font-bold tracking-[-0.025em] text-[#F1EEF5]">
+                  {active.name}
+                </h1>
+                <span
+                  className="font-mono-tech text-[11px] uppercase tracking-[0.16em]"
+                  style={{ color: active.accentHex }}
+                >
+                  {active.epithet}
+                </span>
+              </div>
+            </MaskedSlideText>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={`flex items-center gap-2 shrink-0 ${
+              isInteractive && !uiRetracted ? 'pointer-events-auto' : 'pointer-events-none'
+            }`}
+          >
             <button
               type="button"
-              onClick={() => {
-                playSfx('click');
-                setCinematicPlaying((v) => !v);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono-tech uppercase tracking-[0.14em] border transition-colors rivalz-focus ${
-                cinematicPlaying
-                  ? 'bg-[#191229] text-[#F0EDF5] border-[#873CFF]'
-                  : 'bg-[#09080F] text-[#A8A3B3] border-white/[0.12] hover:text-[#F0EDF5] hover:border-white/[0.25]'
-              }`}
+              onClick={() => stepCarousel(-1)}
+              aria-label="Previous Corruption"
+              className="flex h-8 w-8 items-center justify-center border border-white/[0.14] bg-[#0B0910]/90 text-[#A8A3B3] hover:text-[#F1EEF5] hover:border-white/[0.32] transition-colors rivalz-focus"
             >
-              {cinematicPlaying ? <Pause size={12} /> : <Play size={12} />}
-              <span>{cinematicPlaying ? 'Pause Sequence' : 'Play Cinematic'}</span>
+              <ChevronLeft size={15} />
             </button>
-
             <button
               type="button"
-              onClick={toggleMute}
-              aria-label={preferences.muted ? 'Enable Audio' : 'Mute Audio'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-mono-tech uppercase tracking-[0.14em] border border-white/[0.12] bg-[#09080F] text-[#A8A3B3] hover:text-[#F0EDF5] hover:border-white/[0.25] transition-colors rivalz-focus"
+              onClick={() => stepCarousel(1)}
+              aria-label="Next Corruption"
+              className="flex h-8 w-8 items-center justify-center border border-white/[0.14] bg-[#0B0910]/90 text-[#A8A3B3] hover:text-[#F1EEF5] hover:border-white/[0.32] transition-colors rivalz-focus"
             >
-              {preferences.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
-              <span>{preferences.muted ? 'Audio Off' : 'Audio On'}</span>
+              <ChevronRight size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => openDetailForIndex(activeIndex)}
+              className="hidden sm:inline-flex items-center gap-1.5 border px-3 py-1.5 font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#F1EEF5] bg-[#0B0910]/90 hover:bg-[#14101D] transition-colors rivalz-focus"
+              style={{ borderColor: `${active.accentHex}75` }}
+            >
+              <span>Inspect</span>
+              <ArrowUpRight size={13} style={{ color: active.accentHex }} />
             </button>
           </div>
         </div>
+      </div>
 
-        {/* Restored 3-Column Architectural Exhibition */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* LEFT HUD PANEL (3 cols) */}
-          <div className="lg:col-span-3 flex flex-col gap-4">
-            <AngularFramePanel
-              subtitle={`Corruption ${String(activeIndex + 1).padStart(2, '0')} / 09`}
-              title={active.name}
-              rightMeta={active.epithet}
-              accentHex={active.accentHex}
-              className="flex-1 flex flex-col justify-between"
+      {/* IN-STAGE LEFT PERIMETER: Active Ability + Cooldown + Duration + Watt Requirement */}
+      <div
+        className={`pointer-events-none hidden lg:block absolute left-40 xl:left-44 top-1/2 -translate-y-1/2 z-20 w-[250px] transition-opacity duration-300 ${
+          uiRetracted ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
+        <div className="border-l-2 pl-4 space-y-3" style={{ borderColor: active.accentHex }}>
+          <div>
+            <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#8D8996]">
+              Active Command
+            </p>
+            <MaskedSlideText
+              textKey={`ch1-active-${active.id}`}
+              direction={navDirection}
+              reducedMotion={capabilities.reducedMotion}
             >
-              <div className="space-y-4">
-                <div className="flex items-center gap-3 pb-3 border-b border-white/[0.08]">
-                  <div
-                    className="p-2.5 bg-[#050507] border"
-                    style={{ borderColor: `${active.accentHex}66` }}
-                  >
-                    <img
-                      src={active.iconPath}
-                      alt={`${active.name} original icon`}
-                      width={24}
-                      height={24}
-                      className="pixel-art w-10 h-10 select-none"
-                    />
-                  </div>
-                  <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#7E7A89]">
-                      Original Texture
-                    </p>
-                    <p className="font-mono-tech text-xs text-[#F0EDF5] tabular-nums">
-                      24×24 Extruded Mesh
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
-                    Atmospheric Resonance
-                  </p>
-                  <p className="text-sm text-[#D6D2E0] leading-relaxed">
-                    {active.atmosphereSummary}
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t border-white/[0.08] space-y-2 text-xs">
-                  <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
-                    Passive & Negative Governance
-                  </p>
-                  <p className="text-[#B8B4C4] leading-relaxed">
-                    {active.verifiedMechanics.passiveNote}
-                  </p>
-                  <p className="text-[#8E8B98] leading-relaxed">
-                    {active.verifiedMechanics.negativesNote}
-                  </p>
-                </div>
-              </div>
-            </AngularFramePanel>
+              <p className="mt-0.5 font-mono-tech text-sm font-semibold text-[#F1EEF5]">
+                {active.verifiedMechanics.activationCommand}
+              </p>
+              <p className="mt-1 font-mono-tech text-xs text-[#C7C2D1] tabular-nums">
+                Cooldown {active.verifiedMechanics.cooldown}
+                {active.verifiedMechanics.duration
+                  ? ` · ${active.verifiedMechanics.duration}`
+                  : ''}
+              </p>
+              {active.verifiedMechanics.configuredParams[0] && (
+                <p className="mt-1 text-xs text-[#A8A3B3]">
+                  {active.verifiedMechanics.configuredParams[0]}
+                </p>
+              )}
+            </MaskedSlideText>
           </div>
 
-          {/* CENTER 3D ARTIFACT STAGE (6 cols) */}
-          <div className="lg:col-span-6 flex flex-col">
-            <div
-              ref={stageContainerRef}
-              onPointerMove={handlePointerMove}
-              onPointerLeave={() => {
-                pointerRef.current.x = 0;
-                pointerRef.current.y = 0;
-              }}
-              className={`relative w-full h-[360px] sm:h-[420px] lg:h-[455px] border bg-[#050507] overflow-hidden select-none ${
-                inspectMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
-              }`}
-              style={{ borderColor: `${active.accentHex}45` }}
+          <div className="pt-2 border-t border-white/[0.1]">
+            <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#8D8996]">
+              Watt Requirements
+            </p>
+            <p className="mt-1 font-mono-tech text-xs text-[#E2DFEB] tabular-nums">
+              Active Unlock: +2 Watts
+            </p>
+            <p className="font-mono-tech text-[11px] text-[#8D8996] tabular-nums">
+              Start: -1 Watt · Passive: -2 Watts+
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* IN-STAGE RIGHT PERIMETER: Passive Trait & Negative Effects */}
+      <div
+        className={`pointer-events-none hidden lg:block absolute right-10 xl:right-14 top-1/2 -translate-y-1/2 z-20 w-[275px] transition-opacity duration-300 ${
+          uiRetracted ? 'opacity-0' : 'opacity-100'
+        }`}
+      >
+        <div className="border-r-2 border-white/15 pr-4 text-right space-y-3">
+          <div>
+            <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#8D8996]">
+              Passive Trait
+            </p>
+            <MaskedSlideText
+              textKey={`ch1-passive-${active.id}`}
+              direction={navDirection}
+              reducedMotion={capabilities.reducedMotion}
             >
-              <CorruptionStage3D
-                corruptions={CORRUPTIONS}
-                activeIndex={activeIndex}
-                isVisible={isVisible}
-                inspectMode={inspectMode}
-                zoomDistance={zoomDistance}
-                resetCounter={resetCounter}
-                isMobile={capabilities.isMobileViewport}
-                isSoftwareGl={capabilities.isSoftwareGl}
-                reducedMotion={capabilities.reducedMotion}
-                pointerRef={pointerRef}
-                runtimeRef={runtimeRef}
-              />
+              <p className="mt-1 text-xs leading-relaxed text-[#D0CBD9]">
+                {active.verifiedMechanics.passiveNote}
+              </p>
+            </MaskedSlideText>
+          </div>
 
-              {/* Center Stage Floating Top Label */}
-              <div className="pointer-events-none absolute top-3.5 left-4 right-4 z-10 flex items-center justify-between">
-                <span className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-[#9A96A3]">
-                  {inspectMode ? '360° Free Inspection' : 'Interactive 3D Specimen'}
-                </span>
-                <span
-                  className="font-mono-tech text-[10px] uppercase tracking-[0.18em]"
-                  style={{ color: active.accentHex }}
-                >
-                  {active.name}
-                </span>
-              </div>
+          <div className="pt-2 border-t border-white/[0.1]">
+            <p className="font-mono-tech text-[10px] uppercase tracking-[0.16em] text-[#8D8996]">
+              Negative Effects
+            </p>
+            <MaskedSlideText
+              textKey={`ch1-neg-${active.id}`}
+              direction={navDirection}
+              reducedMotion={capabilities.reducedMotion}
+            >
+              <p className="mt-1 text-xs leading-relaxed text-[#A8A3B3]">
+                {active.verifiedMechanics.negativesNote}
+              </p>
+            </MaskedSlideText>
+          </div>
+        </div>
+      </div>
 
-              {/* Stage Control Toolbar (Bottom Overlay inside Canvas Frame) */}
-              <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('click');
-                      setInspectMode((v) => !v);
-                    }}
-                    className={`px-3 py-1.5 text-[10px] font-mono-tech uppercase tracking-[0.15em] border transition-colors rivalz-focus ${
-                      inspectMode
-                        ? 'bg-[#873CFF] text-[#F0EDF5] border-[#873CFF]'
-                        : 'bg-[#08070D]/90 text-[#F0EDF5] border-white/[0.18] hover:border-[#873CFF]'
-                    }`}
-                  >
-                    {inspectMode ? 'Exit 360° Inspect' : '360° Inspect'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={resetView}
-                    aria-label="Reset camera view"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-mono-tech uppercase tracking-[0.14em] bg-[#08070D]/90 text-[#A8A3B3] border border-white/[0.16] hover:text-[#F0EDF5] hover:border-white/[0.3] transition-colors rivalz-focus"
-                  >
-                    <RotateCcw size={11} />
-                    <span>Reset</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1 bg-[#08070D]/90 border border-white/[0.16] px-1.5 py-1">
-                  <button
-                    type="button"
-                    onClick={() => setZoomDistance((z) => Math.max(2.15, z - 0.3))}
-                    aria-label="Zoom in"
-                    className="p-1 text-[#A8A3B3] hover:text-[#F0EDF5]"
-                  >
-                    <ZoomIn size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setZoomDistance((z) => Math.min(4.45, z + 0.3))}
-                    aria-label="Zoom out"
-                    className="p-1 text-[#A8A3B3] hover:text-[#F0EDF5]"
-                  >
-                    <ZoomOut size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void toggleFullscreen()}
-                    aria-label="Toggle fullscreen stage"
-                    className="p-1 text-[#A8A3B3] hover:text-[#F0EDF5]"
-                  >
-                    {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                  </button>
-                </div>
-              </div>
+      {/* IN-STAGE BOTTOM HUD: Compact Mobile Readout + 9-Position Archive Ruler */}
+      <div
+        className={`absolute bottom-4 sm:bottom-5 inset-x-0 z-20 px-4 sm:px-8 lg:px-14 transition-all duration-300 ${
+          uiRetracted ? 'opacity-0 translate-y-2 pointer-events-none' : 'opacity-100 translate-y-0'
+        }`}
+      >
+        <div className="mx-auto max-w-[1380px] space-y-2">
+          {/* Compact mobile verified readout */}
+          <div className="lg:hidden grid grid-cols-2 gap-2.5 border-t border-white/[0.1] pt-2 text-[11px]">
+            <div>
+              <span className="font-mono-tech uppercase text-[#8D8996]">
+                {active.verifiedMechanics.activationCommand} (+2W)
+              </span>
+              <p className="font-mono-tech text-[#F1EEF5] tabular-nums">
+                CD {active.verifiedMechanics.cooldown}
+                {active.verifiedMechanics.duration
+                  ? ` · ${active.verifiedMechanics.duration}`
+                  : ''}
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="font-mono-tech uppercase text-[#8D8996]">
+                Negatives
+              </span>
+              <p className="font-mono-tech text-[#D0CBD9]">
+                -3/-2 (2) · -1 (1) · 0+ (0)
+              </p>
             </div>
           </div>
 
-          {/* RIGHT HUD PANEL (3 cols) — Confirmed Active Plugin Mechanics */}
-          <div className="lg:col-span-3 flex flex-col gap-4">
-            <AngularFramePanel
-              subtitle="Verified Plugin Mechanics"
-              title={active.verifiedMechanics.activationCommand}
-              rightMeta="At +2 Watts"
-              accentHex={active.accentHex}
-              className="flex-1 flex flex-col justify-between"
-            >
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3 pb-3 border-b border-white/[0.08]">
-                  <div>
-                    <p className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#726E7C]">
-                      Cooldown
-                    </p>
-                    <p className="mt-1 font-mono-tech text-xl font-bold text-[#F0EDF5] tabular-nums">
-                      {active.verifiedMechanics.cooldown}
-                    </p>
-                  </div>
-
-                  {active.verifiedMechanics.duration && (
-                    <div>
-                      <p className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#726E7C]">
-                        Duration
-                      </p>
-                      <p className="mt-1 font-mono-tech text-sm font-semibold text-[#F0EDF5] tabular-nums leading-tight">
-                        {active.verifiedMechanics.duration}
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <p className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-[#726E7C] mb-1.5">
-                    Configured Parameters
-                  </p>
-                  <ul className="space-y-1.5 text-xs font-mono-tech text-[#E2DFEB]">
-                    {active.verifiedMechanics.configuredParams.map((param) => (
-                      <li
-                        key={param}
-                        className="px-2.5 py-1.5 bg-[#050507] border border-white/[0.08]"
-                      >
-                        {param}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              <p className="mt-4 pt-3 border-t border-white/[0.08] text-[11px] text-[#7E7A89] leading-relaxed">
-                {active.verifiedMechanics.configurationDisclaimer}
-              </p>
-            </AngularFramePanel>
+          <div className={isInteractive ? 'pointer-events-auto' : 'pointer-events-none'}>
+            <ArchiveRuler
+              corruptions={ARCHIVE_CORRUPTIONS}
+              activeIndex={activeIndex}
+              disabled={uiRetracted || !isInteractive}
+              diamondRef={diamondRef}
+              onSelect={navigateToIndex}
+            />
           </div>
         </div>
-
-        {/* Bottom Restored Diamond Selector Carousel with Upright 24x24 Pixel Icons */}
-        <div className="pt-2 border-t border-white/[0.08]">
-          <CorruptionDiamondCarousel
-            corruptions={CORRUPTIONS}
-            activeIndex={activeIndex}
-            onSelect={(idx) => selectCorruption(idx, true)}
-          />
-        </div>
       </div>
-    </section>
+
+      {/* Shared-Element Cinematic Detail Experience */}
+      <CorruptionDetailOverlay
+        corruption={detailItem}
+        originRect={detailOriginRect}
+        phase={detailPhase}
+        revealActive={detailReveal}
+        isMobile={capabilities.isMobileViewport}
+        isSoftwareGl={capabilities.isSoftwareGl}
+        reducedMotion={capabilities.reducedMotion}
+        onClose={() => closeDetail(false)}
+        onExploreWattSystem={handleExploreWattSystem}
+      />
+    </div>
   );
 };

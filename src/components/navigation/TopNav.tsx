@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { BRAND_CONFIG } from '../../config/brand';
 import { useAudio } from '../../engine/audio/AudioContext';
 import { useIntro } from '../../engine/intro/IntroContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
+import { navbarAnimationController } from '../../engine/transitions/NavbarAnimationController';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import { RivalzLogo } from '../brand/RivalzLogo';
 
@@ -26,15 +26,21 @@ export const TopNav: React.FC<TopNavProps> = ({
   const { playSfx } = useAudio();
   const { introPhase } = useIntro();
   const { capabilities } = usePerformance();
-  const { registerNavbarRefs, navigateWithTransition, isTransitioning } =
-    useRouteTransition();
+  const {
+    registerNavbarRefs,
+    navigateWithTransition,
+    prefetchRoute,
+    isTransitioning,
+  } = useRouteTransition();
 
   const [scrolled, setScrolled] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [focusedWithin, setFocusedWithin] = useState(false);
   const lastScrollY = useRef(0);
+  const prevMenuOpenRef = useRef(menuOpen);
 
   const headerRef = useRef<HTMLElement>(null);
+  const logoTiltRef = useRef<HTMLSpanElement>(null);
   const logoInnerRef = useRef<HTMLSpanElement>(null);
   const linkInnerRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const activeIndicatorRef = useRef<HTMLSpanElement>(null);
@@ -58,12 +64,48 @@ export const TopNav: React.FC<TopNavProps> = ({
     };
   }, [pathname, registerNavbarRefs]);
 
+  // Coordinate navbar retract when FullscreenMenu opens, and reconstruct on close
   useEffect(() => {
+    const wasOpen = prevMenuOpenRef.current;
+    prevMenuOpenRef.current = menuOpen;
+    if (wasOpen === menuOpen) return;
+
+    const refs = {
+      header: headerRef.current,
+      logoInner: logoInnerRef.current,
+      linkInners: linkInnerRefs.current.filter(Boolean) as HTMLElement[],
+      activeIndicator: activeIndicatorRef.current,
+      menuIconBars: menuBarRefs.current.filter(Boolean) as HTMLElement[],
+      menuLabelInner: menuLabelInnerRef.current,
+    };
+
+    if (menuOpen) {
+      void navbarAnimationController.animateNavbarOut(refs, {
+        isMobile: capabilities.isMobileViewport,
+        reducedMotion: capabilities.reducedMotion,
+      });
+    } else if (!isTransitioning) {
+      void navbarAnimationController.animateNavbarIn(refs, {
+        isMobile: capabilities.isMobileViewport,
+        reducedMotion: capabilities.reducedMotion,
+      });
+    }
+  }, [
+    menuOpen,
+    isTransitioning,
+    capabilities.isMobileViewport,
+    capabilities.reducedMotion,
+  ]);
+
+  useEffect(() => {
+    const isPersistentStage =
+      pathname === '/' || pathname === '/concepts/corrupted';
+
     const onScroll = () => {
       const y = window.scrollY;
       setScrolled(y > 36);
 
-      if (y <= 72 || isTransitioning) {
+      if (isPersistentStage || y <= 72 || isTransitioning) {
         setHidden(false);
       } else if (y - lastScrollY.current > 8) {
         setHidden(true);
@@ -76,11 +118,58 @@ export const TopNav: React.FC<TopNavProps> = ({
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
-  }, [isTransitioning]);
+  }, [isTransitioning, pathname]);
+
+  // Subtle pointer-responsive response on the official Rivalz logo
+  useEffect(() => {
+    if (capabilities.isTouchDevice || capabilities.reducedMotion) return;
+    const header = headerRef.current;
+    const logoTilt = logoTiltRef.current;
+    if (!header || !logoTilt) return;
+
+    let targetX = 0;
+    let targetY = 0;
+    let curX = 0;
+    let curY = 0;
+    let rafId = 0;
+
+    const onMove = (e: PointerEvent) => {
+      const rect = header.getBoundingClientRect();
+      const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+      targetX = Math.max(-1, Math.min(1, nx));
+      targetY = Math.max(-1, Math.min(1, ny));
+    };
+
+    const onLeave = () => {
+      targetX = 0;
+      targetY = 0;
+    };
+
+    const tick = () => {
+      curX += (targetX - curX) * 0.14;
+      curY += (targetY - curY) * 0.14;
+      if (logoTiltRef.current) {
+        logoTiltRef.current.style.transform = `perspective(500px) translate3d(${(curX * 3.2).toFixed(2)}px, ${(curY * 2.2).toFixed(2)}px, 0) rotateY(${(curX * 3.5).toFixed(2)}deg) rotateX(${(-curY * 3.0).toFixed(2)}deg)`;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    header.addEventListener('pointermove', onMove, { passive: true });
+    header.addEventListener('pointerleave', onLeave);
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      header.removeEventListener('pointermove', onMove);
+      header.removeEventListener('pointerleave', onLeave);
+    };
+  }, [capabilities.isTouchDevice, capabilities.reducedMotion]);
 
   const handleNavClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
     targetPath: string,
+    sharedLogoId?: 'home',
   ) => {
     if (
       e.metaKey ||
@@ -93,12 +182,19 @@ export const TopNav: React.FC<TopNavProps> = ({
     }
     e.preventDefault();
     playSfx('click');
-    navigateWithTransition(targetPath);
+    const sharedRect =
+      sharedLogoId && logoInnerRef.current
+        ? logoInnerRef.current.getBoundingClientRect()
+        : null;
+    navigateWithTransition(targetPath, {
+      sharedLogoId,
+      sharedElementRect: sharedRect,
+    });
   };
 
   const isIntroBlocking = pathname === '/' && introPhase === 'active';
   const shouldHide =
-    !menuOpen && !focusedWithin && !isTransitioning && (isIntroBlocking || hidden);
+    menuOpen || (!focusedWithin && !isTransitioning && (isIntroBlocking || hidden));
 
   return (
     <header
@@ -122,19 +218,28 @@ export const TopNav: React.FC<TopNavProps> = ({
       }`}
     >
       <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between px-5 md:px-10 gap-6">
-        {/* Left: Official Rivalz SMP Logo */}
+        {/* Left: Official Rivalz SMP Logo with subtle pointer response */}
         <Link
           to="/"
-          onClick={(e) => handleNavClick(e, '/')}
-          className="inline-flex items-center py-1 overflow-hidden transition-opacity duration-200 hover:opacity-90 rivalz-focus shrink-0"
+          onClick={(e) => handleNavClick(e, '/', 'home')}
+          onMouseEnter={() => prefetchRoute('/')}
+          onFocus={() => prefetchRoute('/')}
+          className="inline-flex items-center py-1 overflow-hidden transition-opacity duration-200 hover:opacity-95 rivalz-focus shrink-0"
           data-cursor="navigation"
+          data-cursor-label="Home"
           aria-label="Rivalz SMP home"
         >
           <span
-            ref={logoInnerRef}
+            ref={logoTiltRef}
             className="inline-flex items-center will-change-transform"
           >
-            <RivalzLogo size="nav" />
+            <span
+              ref={logoInnerRef}
+              data-shared-logo="home"
+              className="inline-flex items-center will-change-transform"
+            >
+              <RivalzLogo size="nav" />
+            </span>
           </span>
         </Link>
 
@@ -151,9 +256,14 @@ export const TopNav: React.FC<TopNavProps> = ({
                   key={item.path}
                   to={item.path}
                   onClick={(e) => handleNavClick(e, item.path)}
-                  onMouseEnter={() => playSfx('hover')}
-                  data-cursor="textLink"
-                  className={`relative py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-200 rivalz-focus ${
+                  onMouseEnter={() => {
+                    playSfx('hover');
+                    prefetchRoute(item.path);
+                  }}
+                  onFocus={() => prefetchRoute(item.path)}
+                  data-cursor="navigation"
+                  data-cursor-label={item.label}
+                  className={`group relative py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-200 rivalz-focus ${
                     active
                       ? 'text-[#FFFFFF]'
                       : 'text-[#E8E6F0]/85 hover:text-[#FFFFFF]'
@@ -172,8 +282,8 @@ export const TopNav: React.FC<TopNavProps> = ({
                   <span
                     ref={active ? activeIndicatorRef : undefined}
                     aria-hidden="true"
-                    className={`absolute left-0 right-0 -bottom-0.5 h-[1.5px] transition-transform duration-200 origin-left ${
-                      active ? 'scale-x-100' : 'scale-x-0'
+                    className={`absolute left-0 right-0 -bottom-0.5 h-[1.5px] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-left ${
+                      active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-75'
                     }`}
                     style={{ backgroundColor: '#8429E8' }}
                   />
@@ -189,7 +299,8 @@ export const TopNav: React.FC<TopNavProps> = ({
               onOpenMenu();
             }}
             onMouseEnter={() => playSfx('hover')}
-            data-cursor="clickable"
+            data-cursor="navigation"
+            data-cursor-label="Menu"
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
             className="inline-flex items-center gap-2.5 py-2 px-1 text-sm font-medium text-[#FFFFFF] hover:text-[#A4A0AC] transition-colors whitespace-nowrap min-h-[40px] rivalz-focus"

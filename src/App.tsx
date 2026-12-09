@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -12,6 +12,7 @@ import { AudioProvider } from './engine/audio/AudioContext';
 import { CursorProvider } from './engine/cursor/CursorContext';
 import { IntroProvider } from './engine/intro/IntroContext';
 import { PerformanceProvider } from './engine/performance/PerformanceContext';
+import { CinematicDirectorProvider } from './engine/director/CinematicDirectorContext';
 import { TransitionProvider } from './engine/transitions/TransitionContext';
 import { PublicLayout } from './layouts/public/PublicLayout';
 import { CinematicLoader } from './components/transitions/CinematicLoader';
@@ -232,16 +233,8 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
 };
 
 export default function App() {
-  const [assetsReady, setAssetsReady] = useState(false);
-
   const handleHeroReady = useCallback(() => {
-    setAssetsReady(true);
-  }, []);
-
-  // Safety ceiling so non-WebGL or delayed environments never stall the loader
-  useEffect(() => {
-    const fallbackTimer = window.setTimeout(() => setAssetsReady(true), 800);
-    return () => window.clearTimeout(fallbackTimer);
+    // Handled natively via IntroContext scenePrep substages
   }, []);
 
   return (
@@ -250,11 +243,13 @@ export default function App() {
         <CursorProvider>
           <IntroProvider>
             <BrowserRouter>
-              <TransitionProvider>
-                <CinematicLoader assetsReady={assetsReady} />
-                <CinematicTransitionEngine />
-                <AppRoutes onHeroReady={handleHeroReady} />
-              </TransitionProvider>
+              <CinematicDirectorProvider>
+                <TransitionProvider>
+                  <CinematicLoader />
+                  <CinematicTransitionEngine />
+                  <AppRoutes onHeroReady={handleHeroReady} />
+                </TransitionProvider>
+              </CinematicDirectorProvider>
             </BrowserRouter>
           </IntroProvider>
         </CursorProvider>

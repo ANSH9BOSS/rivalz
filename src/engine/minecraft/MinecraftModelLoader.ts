@@ -549,10 +549,11 @@ async function tryLoadGlbWeaponModel(
       if (obj instanceof THREE.Mesh) {
         meshCount += 1;
         obj.castShadow = true;
-        obj.receiveShadow = true;
+        obj.receiveShadow = false;
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
           if (m && 'map' in m && m.map instanceof THREE.Texture) {
+            m.map.colorSpace = THREE.SRGBColorSpace;
             m.map.magFilter = THREE.NearestFilter;
             m.map.minFilter = THREE.NearestFilter;
             m.map.generateMipmaps = false;
@@ -562,6 +563,8 @@ async function tryLoadGlbWeaponModel(
         }
       }
     });
+
+    root.userData.ownsTextures = true;
 
     if (meshCount === 0) return null;
     normalizeWeaponGroupToHeight(root, 1.65);
@@ -661,14 +664,17 @@ export async function loadMinecraftWeaponModel(
 
 export function disposeWeaponModelGroup(group: THREE.Group | null): void {
   if (!group) return;
+  const disposeTextures = Boolean(group.userData?.ownsTextures);
   group.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
       obj.geometry.dispose();
       const mat = obj.material;
-      if (Array.isArray(mat)) {
-        mat.forEach((m) => m.dispose());
-      } else if (mat) {
-        mat.dispose();
+      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+      for (const m of mats) {
+        if (disposeTextures && 'map' in m && m.map instanceof THREE.Texture) {
+          m.map.dispose();
+        }
+        m.dispose();
       }
     }
   });

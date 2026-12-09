@@ -10,6 +10,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { WATT_STATES, type WattLevel } from '../../../data/corruptionRegistry';
 import { minecraftAssetEngine } from '../../../engine/minecraft/MinecraftAssetRegistry';
 import { StudioEnvironment } from '../../../engine/rendering/StudioEnvironment';
+import { attachWebGLContextSafety } from '../../../engine/rendering/webglContextSafety';
 import {
   getWattArchitectureProfile,
   REACTOR_SHOCKWAVE_FRAG,
@@ -17,6 +18,7 @@ import {
   updateLightningArcPositions,
   type WattReactorRuntime,
 } from './WattReactorVfxEngine';
+import type { ChamberMorphSignal } from '../corruptedTimelineConfig';
 
 interface WattReactorStage3DProps {
   wattLevel: WattLevel;
@@ -27,6 +29,7 @@ interface WattReactorStage3DProps {
   isSoftwareGl: boolean;
   reducedMotion: boolean;
   runtimeRef: React.MutableRefObject<WattReactorRuntime>;
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
 }
 
 const PLATE_COUNT = 6;
@@ -168,7 +171,9 @@ const SegmentedObsidianReactor: React.FC<{
   wattLevel: WattLevel;
   runtimeRef: React.MutableRefObject<WattReactorRuntime>;
   reducedMotion: boolean;
-}> = ({ wattLevel, runtimeRef, reducedMotion }) => {
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
+}> = ({ wattLevel, runtimeRef, reducedMotion, morphRef }) => {
+  const reactorRootRef = useRef<THREE.Group>(null);
   const profile = useMemo(() => getWattArchitectureProfile(wattLevel), [wattLevel]);
 
   const obsidianMat = useMemo(
@@ -276,10 +281,29 @@ const SegmentedObsidianReactor: React.FC<{
     const dt = Math.min(delta, 0.05);
     const t = state.clock.elapsedTime;
     const rt = runtimeRef.current;
+    const enter = morphRef?.current.enter ?? 1;
+    const exit = morphRef?.current.exit ?? 0;
+
+    if (reactorRootRef.current) {
+      const targetRootY = -(1 - enter) * 1.15 - exit * 0.95;
+      const targetRootScale = 0.72 + 0.28 * enter * (1 - exit * 0.35);
+      reactorRootRef.current.position.y = THREE.MathUtils.lerp(
+        reactorRootRef.current.position.y,
+        targetRootY,
+        dt * 7,
+      );
+      reactorRootRef.current.scale.setScalar(
+        THREE.MathUtils.lerp(reactorRootRef.current.scale.x, targetRootScale, dt * 7),
+      );
+    }
 
     const targetExpand =
-      profile.plateRadialExpand + rt.retractBurst * 0.24 - rt.inwardPull * 0.12;
-    const targetTilt = profile.plateTiltRad - rt.retractBurst * 0.28;
+      profile.plateRadialExpand +
+      rt.retractBurst * 0.24 -
+      rt.inwardPull * 0.12 +
+      (1 - enter) * 1.1 +
+      exit * 1.35;
+    const targetTilt = profile.plateTiltRad - rt.retractBurst * 0.28 + exit * 0.32;
 
     currentExpandRef.current = THREE.MathUtils.lerp(
       currentExpandRef.current,
@@ -458,7 +482,7 @@ const SegmentedObsidianReactor: React.FC<{
   });
 
   return (
-    <group>
+    <group ref={reactorRootRef}>
       {/* Heavy Obsidian + Reinforced Deepslate Octagonal Containment Base */}
       <group position={[0, -0.96, 0]}>
         <mesh material={obsidianMat} receiveShadow>
@@ -605,16 +629,11 @@ const SegmentedObsidianReactor: React.FC<{
   );
 };
 
-const AdaptiveReactorBloom: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+const ActiveReactorBloomComposer: React.FC = () => {
   const { gl, scene, camera, size } = useThree();
   const composerRef = useRef<EffectComposer | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
-      composerRef.current?.dispose();
-      composerRef.current = null;
-      return;
-    }
     const composer = new EffectComposer(gl);
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
@@ -633,19 +652,26 @@ const AdaptiveReactorBloom: React.FC<{ enabled: boolean }> = ({ enabled }) => {
       composer.dispose();
       composerRef.current = null;
     };
-  }, [enabled, gl, scene, camera]);
+  }, [gl, scene, camera]);
 
   useEffect(() => {
     composerRef.current?.setSize(Math.max(1, size.width), Math.max(1, size.height));
   }, [size.width, size.height]);
 
   useFrame(() => {
-    if (enabled && composerRef.current) {
+    if (composerRef.current) {
       composerRef.current.render();
+    } else {
+      gl.render(scene, camera);
     }
   }, 1);
 
   return null;
+};
+
+const AdaptiveReactorBloom: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+  if (!enabled) return null;
+  return <ActiveReactorBloomComposer />;
 };
 
 const CameraRigAndLights: React.FC<{
@@ -656,6 +682,7 @@ const CameraRigAndLights: React.FC<{
   isSoftwareGl: boolean;
   reducedMotion: boolean;
   runtimeRef: React.MutableRefObject<WattReactorRuntime>;
+  morphRef?: React.MutableRefObject<ChamberMorphSignal>;
 }> = ({
   wattLevel,
   inspectMode,
@@ -664,6 +691,7 @@ const CameraRigAndLights: React.FC<{
   isSoftwareGl,
   reducedMotion,
   runtimeRef,
+  morphRef,
 }) => {
   const profile = useMemo(() => getWattArchitectureProfile(wattLevel), [wattLevel]);
   const { camera } = useThree();
@@ -738,6 +766,7 @@ const CameraRigAndLights: React.FC<{
         wattLevel={wattLevel}
         runtimeRef={runtimeRef}
         reducedMotion={reducedMotion}
+        morphRef={morphRef}
       />
 
       {inspectMode && (
@@ -784,6 +813,7 @@ export const WattReactorStage3D: React.FC<WattReactorStage3DProps> = ({
   isSoftwareGl,
   reducedMotion,
   runtimeRef,
+  morphRef,
 }) => {
   const activeSpec =
     WATT_STATES.find((w) => w.level === wattLevel) ?? WATT_STATES[2];
@@ -808,7 +838,7 @@ export const WattReactorStage3D: React.FC<WattReactorStage3DProps> = ({
       <Canvas
         shadows={!isMobile && !isSoftwareGl}
         dpr={isSoftwareGl ? 1 : isMobile ? [1, 1.35] : [1, 2]}
-        frameloop={isVisible ? 'always' : 'demand'}
+        frameloop={isVisible ? 'always' : 'never'}
         camera={{
           fov: isMobile ? 44 : 36,
           near: 0.1,
@@ -816,10 +846,14 @@ export const WattReactorStage3D: React.FC<WattReactorStage3DProps> = ({
           position: [0, 1.35, isMobile ? 4.85 : 4.25],
         }}
         gl={{
+          alpha: false,
           antialias: !isSoftwareGl,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.08,
+        }}
+        onCreated={({ gl }) => {
+          attachWebGLContextSafety(gl.domElement);
         }}
         className="block h-full w-full"
       >
@@ -831,6 +865,7 @@ export const WattReactorStage3D: React.FC<WattReactorStage3DProps> = ({
           isSoftwareGl={isSoftwareGl}
           reducedMotion={reducedMotion}
           runtimeRef={runtimeRef}
+          morphRef={morphRef}
         />
       </Canvas>
     </ReactorErrorBoundary>

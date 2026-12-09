@@ -6,6 +6,7 @@ import { HERO_COLORS, type HeroTimelineState } from './heroTimelineConfig';
 
 interface HeroAtmosphericParticlesProps {
   timelineStateRef: React.MutableRefObject<HeroTimelineState>;
+  introProgressRef?: React.MutableRefObject<number>;
   reducedMotion: boolean;
   isLightweight: boolean;
 }
@@ -34,13 +35,14 @@ const DUST_VERTEX_SHADER = /* glsl */ `
 
 const DUST_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uColor;
+  uniform float uVisibility;
   varying float vAlpha;
 
   void main() {
     float d = length(gl_PointCoord - vec2(0.5));
     if (d > 0.5) discard;
     float soft = smoothstep(0.5, 0.08, d);
-    gl_FragColor = vec4(uColor, soft * vAlpha);
+    gl_FragColor = vec4(uColor, soft * vAlpha * uVisibility);
   }
 `;
 
@@ -54,6 +56,7 @@ interface FragmentDatum {
 
 export const HeroAtmosphericParticles: React.FC<HeroAtmosphericParticlesProps> = ({
   timelineStateRef,
+  introProgressRef,
   reducedMotion,
   isLightweight,
 }) => {
@@ -162,19 +165,26 @@ export const HeroAtmosphericParticles: React.FC<HeroAtmosphericParticlesProps> =
   useFrame((state) => {
     const elapsed = reducedMotion ? 0 : state.clock.getElapsedTime();
     const st = timelineStateRef.current;
+    const introP = introProgressRef ? THREE.MathUtils.clamp(introProgressRef.current, 0, 1) : 1;
+    const dustVisibility = THREE.MathUtils.smoothstep(introP, 0.14, 0.72);
+    const shardVisibility = THREE.MathUtils.smoothstep(introP, 0.74, 0.98);
 
     if (dustMatVioletRef.current) {
       dustMatVioletRef.current.uniforms.uTime.value = elapsed;
       dustMatVioletRef.current.uniforms.uScroll.value = st.progress;
+      dustMatVioletRef.current.uniforms.uVisibility.value = dustVisibility;
     }
     if (dustMatWhiteRef.current) {
       dustMatWhiteRef.current.uniforms.uTime.value = elapsed + 2.4;
       dustMatWhiteRef.current.uniforms.uScroll.value = st.progress;
+      dustMatWhiteRef.current.uniforms.uVisibility.value = dustVisibility * 0.85;
     }
 
     for (let i = 0; i < fragments.length; i++) {
       const mesh = shardRefs.current[i];
       if (!mesh) continue;
+      mesh.visible = shardVisibility > 0.02;
+      if (!mesh.visible) continue;
       const f = fragments[i];
       const bobY = reducedMotion ? 0 : Math.sin(elapsed * 0.6 + f.phase) * 0.14;
       const scrollDriftY = (st.progress - 0.5) * (0.45 + (i % 3) * 0.12);
@@ -190,7 +200,7 @@ export const HeroAtmosphericParticles: React.FC<HeroAtmosphericParticlesProps> =
           elapsed * f.rotSpeed[2],
         );
       }
-      mesh.scale.setScalar(f.scale);
+      mesh.scale.setScalar(f.scale * shardVisibility);
     }
   });
 
@@ -208,6 +218,7 @@ export const HeroAtmosphericParticles: React.FC<HeroAtmosphericParticlesProps> =
               uTime: { value: 0 },
               uScroll: { value: 0 },
               uPixelRatio: { value: dpr },
+              uVisibility: { value: 0 },
               uColor: { value: new THREE.Color(HERO_COLORS.rivalzPurple) },
             }}
             transparent
@@ -227,6 +238,7 @@ export const HeroAtmosphericParticles: React.FC<HeroAtmosphericParticlesProps> =
               uTime: { value: 0 },
               uScroll: { value: 0 },
               uPixelRatio: { value: dpr },
+              uVisibility: { value: 0 },
               uColor: { value: new THREE.Color(HERO_COLORS.crispWhite) },
             }}
             transparent

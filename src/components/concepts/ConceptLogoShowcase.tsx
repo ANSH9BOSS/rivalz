@@ -2,130 +2,18 @@ import React, { useRef, useState } from 'react';
 import { CONCEPT_LOGO_ASSETS } from '../../data/corruptionRegistry';
 import { CONCEPT_LIST } from '../../design-system/themes/concepts';
 import { useAudio } from '../../engine/audio/AudioContext';
+import { useCinematicDirector } from '../../engine/director/CinematicDirectorContext';
 import { minecraftAssetEngine } from '../../engine/minecraft/MinecraftAssetRegistry';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import type { ConceptId } from '../../types/brand';
+import { ConceptMark } from '../brand/ConceptMark';
 import { ArrowDiagonalIcon } from '../ui/Icons';
 
 const CONCEPT_PIXEL_BADGE_ID: Record<ConceptId, string> = {
   corrupted: 'rivalz:corruption/ender',
   ranked: 'minecraft:diamond_chestplate',
   weapons: 'minecraft:mace',
-};
-
-const ConceptInsignia: React.FC<{ id: ConceptId; accent: string }> = ({
-  id,
-  accent,
-}) => {
-  if (id === 'corrupted') {
-    return (
-      <svg
-        viewBox="0 0 120 120"
-        className="w-24 h-24 md:w-28 md:h-28 drop-shadow-[0_12px_28px_rgba(135,60,255,0.28)]"
-        aria-hidden="true"
-      >
-        <polygon
-          points="60,8 96,44 82,110 60,96 38,110 24,44"
-          fill="#101014"
-          stroke={accent}
-          strokeWidth="2"
-        />
-        <polygon
-          points="60,20 82,46 71,94 60,84 49,94 38,46"
-          fill={accent}
-          fillOpacity="0.22"
-          stroke="#F0EDF5"
-          strokeOpacity="0.5"
-          strokeWidth="1.2"
-        />
-        <line
-          x1="60"
-          y1="8"
-          x2="60"
-          y2="96"
-          stroke="#F0EDF5"
-          strokeOpacity="0.35"
-          strokeWidth="1"
-        />
-        <polygon points="60,42 70,56 60,72 50,56" fill={accent} />
-      </svg>
-    );
-  }
-
-  if (id === 'ranked') {
-    return (
-      <svg
-        viewBox="0 0 120 120"
-        className="w-24 h-24 md:w-28 md:h-28 drop-shadow-[0_12px_28px_rgba(226,230,239,0.2)]"
-        aria-hidden="true"
-      >
-        <polygon
-          points="24,20 96,20 92,72 60,108 28,72"
-          fill="#14171F"
-          stroke="#E2E6EF"
-          strokeWidth="2"
-        />
-        <polygon
-          points="36,30 84,30 81,66 60,92 39,66"
-          fill="#FFFFFF"
-          fillOpacity="0.08"
-          stroke="#9CA3B2"
-          strokeWidth="1.2"
-        />
-        <polyline
-          points="42,50 51,38 60,48 69,38 78,50"
-          fill="none"
-          stroke="#FFFFFF"
-          strokeWidth="2.2"
-          strokeLinejoin="miter"
-        />
-        <line
-          x1="60"
-          y1="52"
-          x2="60"
-          y2="88"
-          stroke="#E2E6EF"
-          strokeOpacity="0.55"
-          strokeWidth="1.4"
-        />
-      </svg>
-    );
-  }
-
-  return (
-    <svg
-      viewBox="0 0 120 120"
-      className="w-24 h-24 md:w-28 md:h-28 drop-shadow-[0_12px_28px_rgba(255,107,36,0.26)]"
-      aria-hidden="true"
-    >
-      <polygon
-        points="60,10 72,26 68,84 60,94 52,84 48,26"
-        fill="#171313"
-        stroke="#6B6565"
-        strokeWidth="2"
-      />
-      <polygon points="60,16 64,28 62,78 60,84" fill={accent} fillOpacity="0.85" />
-      <rect
-        x="32"
-        y="78"
-        width="56"
-        height="7"
-        fill="#241F1F"
-        stroke="#FF6B24"
-        strokeWidth="1.5"
-      />
-      <rect
-        x="55"
-        y="85"
-        width="10"
-        height="22"
-        fill="#171313"
-        stroke="#6B6565"
-        strokeWidth="1.5"
-      />
-    </svg>
-  );
 };
 
 interface ConceptCardProps {
@@ -135,7 +23,7 @@ interface ConceptCardProps {
   isAnyHovered: boolean;
   isHovered: boolean;
   onHoverChange: (id: ConceptId | null) => void;
-  onSelect: (id: ConceptId) => void;
+  onSelect: (id: ConceptId, rect: DOMRect | null) => void;
 }
 
 const ConceptLogoStage: React.FC<ConceptCardProps> = ({
@@ -149,15 +37,22 @@ const ConceptLogoStage: React.FC<ConceptCardProps> = ({
 }) => {
   const { capabilities } = usePerformance();
   const { playSfx } = useAudio();
+  const { prefetchRoute } = useRouteTransition();
+  const { activeSharedLogoHidden } = useCinematicDirector();
   const containerRef = useRef<HTMLButtonElement>(null);
+  const logoRef = useRef<HTMLDivElement>(null);
   const [pointer, setPointer] = useState({ x: 0, y: 0, lightX: 50, lightY: 40 });
-  const [logoError, setLogoError] = useState(false);
 
   const spec = CONCEPT_LOGO_ASSETS[id];
   const dimmed = isAnyHovered && !isHovered;
+  const hideForSharedFlight = activeSharedLogoHidden === id;
 
   const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (capabilities.isTouchDevice || capabilities.reducedMotion || !containerRef.current) {
+    if (
+      capabilities.isTouchDevice ||
+      capabilities.reducedMotion ||
+      !containerRef.current
+    ) {
       return;
     }
     const rect = containerRef.current.getBoundingClientRect();
@@ -189,17 +84,25 @@ const ConceptLogoStage: React.FC<ConceptCardProps> = ({
       type="button"
       onClick={() => {
         playSfx('click');
-        onSelect(id);
+        onSelect(
+          id,
+          logoRef.current ? logoRef.current.getBoundingClientRect() : null,
+        );
       }}
       onMouseEnter={() => {
         onHoverChange(id);
         playSfx('hover');
+        prefetchRoute(`/concepts/${id}`);
       }}
-      onFocus={() => onHoverChange(id)}
+      onFocus={() => {
+        onHoverChange(id);
+        prefetchRoute(`/concepts/${id}`);
+      }}
       onBlur={() => onHoverChange(null)}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      data-cursor="navigation"
+      data-cursor="explore"
+      data-cursor-label={spec.title}
       aria-label={`Enter ${spec.title}`}
       className={`group relative flex flex-col justify-between text-left min-h-[420px] md:min-h-[480px] p-7 md:p-9 border transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] rivalz-focus overflow-hidden ${
         dimmed
@@ -213,7 +116,7 @@ const ConceptLogoStage: React.FC<ConceptCardProps> = ({
         ...tiltStyle,
       }}
     >
-      {/* Pure directional studio illumination (no environmental background images) */}
+      {/* Pure directional studio illumination */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-opacity duration-500"
@@ -246,34 +149,33 @@ const ConceptLogoStage: React.FC<ConceptCardProps> = ({
               : undefined,
           }}
         >
-          {spec.uploaded && !logoError ? (
-            <img
-              src={spec.logoPath}
-              alt={`${spec.title} official logo`}
-              onError={() => setLogoError(true)}
-              className="max-h-36 md:max-h-44 w-auto object-contain select-none"
-            />
-          ) : (
-            <div className="flex flex-col items-center gap-5">
-              <ConceptInsignia id={id} accent={spec.palette.accent} />
-              <div className="space-y-1.5">
-                <h3
-                  className="font-display text-3xl md:text-4xl font-bold tracking-[-0.03em] uppercase transition-colors duration-300"
-                  style={{
-                    color: isHovered ? spec.palette.highlight : '#F0EDF5',
-                  }}
-                >
-                  {spec.title}
-                </h3>
-                <p
-                  className="font-mono-tech text-[10px] tracking-[0.2em] uppercase"
-                  style={{ color: spec.palette.accent }}
-                >
-                  {spec.uploaded ? 'Official Identity' : 'Official Logo File Pending'}
-                </p>
-              </div>
+          <div className="flex flex-col items-center gap-5">
+            <div
+              ref={logoRef}
+              data-shared-logo={id}
+              className={`transition-opacity duration-100 ${
+                hideForSharedFlight ? 'opacity-0' : 'opacity-100'
+              }`}
+            >
+              <ConceptMark id={id} />
             </div>
-          )}
+            <div className="space-y-1.5">
+              <h3
+                className="font-display text-3xl md:text-4xl font-bold tracking-[-0.03em] uppercase transition-colors duration-300"
+                style={{
+                  color: isHovered ? spec.palette.highlight : '#F0EDF5',
+                }}
+              >
+                {spec.title}
+              </h3>
+              <p
+                className="font-mono-tech text-[10px] tracking-[0.2em] uppercase"
+                style={{ color: spec.palette.accent }}
+              >
+                {spec.uploaded ? 'Official Identity' : 'Concept Direction'}
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -316,8 +218,12 @@ export const ConceptLogoShowcase: React.FC = () => {
   const { navigateWithTransition } = useRouteTransition();
   const [hoveredConcept, setHoveredConcept] = useState<ConceptId | null>(null);
 
-  const handleSelect = (id: ConceptId) => {
-    navigateWithTransition(`/concepts/${id}`, { realmCameraHint: id });
+  const handleSelect = (id: ConceptId, rect: DOMRect | null) => {
+    navigateWithTransition(`/concepts/${id}`, {
+      realmCameraHint: id,
+      sharedLogoId: id,
+      sharedElementRect: rect,
+    });
   };
 
   return (

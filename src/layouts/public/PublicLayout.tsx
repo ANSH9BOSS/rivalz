@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Lenis from 'lenis';
 import { BRAND_CONFIG } from '../../config/brand';
 import { ExperimentalCursor } from '../../engine/cursor/ExperimentalCursor';
+import { useCinematicDirector } from '../../engine/director/CinematicDirectorContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import { BackgroundEngine } from '../../components/ui/BackgroundEngine';
@@ -34,8 +35,8 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   accentHex,
 }) => {
   const { capabilities } = usePerformance();
-  const { navigateWithTransition } = useRouteTransition();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const { navigateWithTransition, prefetchRoute } = useRouteTransition();
+  const { menuOpen, setMenuOpen } = useCinematicDirector();
   const [discordDialogOpen, setDiscordDialogOpen] = useState(false);
   const lenisRef = useRef<Lenis | null>(null);
   const { copied, copyIp } = useCopyServerIp();
@@ -131,6 +132,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 type="button"
                 onClick={() => void copyIp()}
                 data-cursor="copy"
+                data-cursor-label="Copy IP"
                 className={`font-mono-tech text-xs border-b py-1 transition-colors rivalz-focus ${
                   copied
                     ? 'text-[#A855F7] border-[#A855F7]'
@@ -142,6 +144,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               </button>
               <Link
                 to="/dashboard"
+                onMouseEnter={() => prefetchRoute('/dashboard')}
                 onClick={(e) => handleLinkClick(e, '/dashboard')}
                 className="text-xs text-[#726E7C] hover:text-[#F4F2F7] py-1 transition-colors rivalz-focus"
               >
@@ -159,6 +162,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 <Link
                   key={item.path}
                   to={item.path}
+                  onMouseEnter={() => prefetchRoute(item.path)}
                   onClick={(e) => handleLinkClick(e, item.path)}
                   className="hover:text-[#F4F2F7] transition-colors whitespace-nowrap rivalz-focus"
                 >

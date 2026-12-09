@@ -21,8 +21,8 @@ export const CONCEPT_LOGO_ASSETS: Record<ConceptId, ConceptLogoAsset> = {
     conceptId: 'corrupted',
     title: 'Corrupted SMP',
     subtitle: 'Nine corruptions · Watt polarity · Obsidian dominion',
-    logoPath: '/assets/brand/corrupted-logo.png',
-    uploaded: false,
+    logoPath: '/assets/aistudio/image_95fe106d.png',
+    uploaded: true,
     palette: {
       base: '#050507',
       surface: '#101014',
