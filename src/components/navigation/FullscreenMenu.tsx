@@ -107,7 +107,6 @@ const SECONDARY_LINKS = [
   { path: '/apply', label: 'Apply' },
   { path: '/kit-rules', label: 'Kit Rules' },
   { path: '/recipes', label: 'Recipes' },
-  { path: '/status', label: 'Server Status' },
   { path: '/support', label: 'Support' },
 ];
 
@@ -700,14 +699,9 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                 </button>
               </div>
 
-              <Link
-                to="/dashboard"
-                onMouseEnter={() => prefetchRoute('/dashboard')}
-                onClick={(e) => handleMenuNavigate(e, '/dashboard')}
-                className="text-[#726E7C] hover:text-[#F4F2F7] transition-colors rivalz-focus"
-              >
-                Staff Dashboard
-              </Link>
+              <span className="font-mono-tech text-[11px] text-[#726E7C]">
+                {BRAND_CONFIG.serverAddress}
+              </span>
             </div>
           </div>
         </motion.div>

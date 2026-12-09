@@ -33,6 +33,11 @@ const CorruptedExperiencePage = React.lazy(() =>
     default: m.CorruptedExperiencePage,
   })),
 );
+const RankedExperiencePage = React.lazy(() =>
+  import('./pages/RankedExperiencePage').then((m) => ({
+    default: m.RankedExperiencePage,
+  })),
+);
 const PlaceholderRoutePage = React.lazy(() =>
   import('./pages/PlaceholderRoutePage').then((m) => ({
     default: m.PlaceholderRoutePage,
@@ -40,9 +45,6 @@ const PlaceholderRoutePage = React.lazy(() =>
 );
 const ApplyPage = React.lazy(() =>
   import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage })),
-);
-const DashboardPage = React.lazy(() =>
-  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
 );
 
 const RouteFallback: React.FC = () => (
@@ -53,7 +55,6 @@ const RouteFallback: React.FC = () => (
 
 const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
   const location = useLocation();
-  const isDashboard = location.pathname.startsWith('/dashboard');
 
   const routeMeta = PUBLIC_ROUTES.find((r) => r.path === location.pathname);
   const transitionKind = routeMeta?.transition || 'luxury';
@@ -64,19 +65,6 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
       onHeroReady();
     }
   }, [location.pathname, onHeroReady]);
-
-  if (isDashboard) {
-    return (
-      <Suspense fallback={<RouteFallback />}>
-        <RouteTransitionShell
-          routeKey={location.pathname}
-          transitionKind="dashboard"
-        >
-          <DashboardPage />
-        </RouteTransitionShell>
-      </Suspense>
-    );
-  }
 
   let conceptAttr: string | undefined;
   let accentHex: string | undefined;
@@ -112,7 +100,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             />
             <Route
               path="/concepts/ranked"
-              element={<ConceptDetailPage conceptId="ranked" />}
+              element={<RankedExperiencePage />}
             />
             <Route
               path="/concepts/weapons"
@@ -124,8 +112,12 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                 <PlaceholderRoutePage
                   title="Server Rules"
                   eyebrow="Semi-Private Governance"
-                  summary="Official RivalzSmp conduct, 10-player team limits, and competitive fair-play regulations published by the administration."
-                  integrationTarget="static-pending"
+                  summary="Official RivalzSmp conduct, 10-player team limits, and competitive fair-play regulations."
+                  facts={[
+                    { label: 'Format', value: 'Semi-Private Competitive SMP' },
+                    { label: 'Team Cap', value: '10 Players Maximum' },
+                    { label: 'Maces', value: 'Unlimited under approved kit rules' },
+                  ]}
                   minecraftAssetId="minecraft:enchanted_book"
                 />
               }
@@ -137,8 +129,12 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                 <PlaceholderRoutePage
                   title="Kit Rules"
                   eyebrow="Competitive Format"
-                  summary="Maces are unlimited, subject to existing approved kit rules. Full enchantment and item specifications will be synced directly from the server team."
-                  integrationTarget="static-pending"
+                  summary="Approved weapon classes, Mace permissions, and combat loadout constraints."
+                  facts={[
+                    { label: 'Mace Policy', value: 'Unlimited under approved kit rules' },
+                    { label: 'Ranked Exclusive', value: 'Hierarchy Hammer (#1 Only)' },
+                    { label: 'Team Cap', value: '10 Players' },
+                  ]}
                   minecraftAssetId="minecraft:mace"
                 />
               }
@@ -147,23 +143,15 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
               path="/recipes"
               element={
                 <PlaceholderRoutePage
-                  title="Custom Recipes"
-                  eyebrow="Crafting Schematics"
-                  summary="Verified RivalzSmp crafting schematics and ingredient matrices will appear here upon release."
-                  integrationTarget="static-pending"
+                  title="Crafting & Items"
+                  eyebrow="SMP Reference"
+                  summary="Corrupted SMP Rebirth schematics and verified Ranked SMP artifact restrictions."
+                  facts={[
+                    { label: 'Corrupted Rebirth', value: 'Obsidian Altar · Watt 5 Restore' },
+                    { label: 'Ranked Crafting', value: 'No custom item recipes' },
+                    { label: 'Artifact Drop', value: 'Drop & storage restricted' },
+                  ]}
                   minecraftAssetId="minecraft:netherite_ingot"
-                />
-              }
-            />
-            <Route
-              path="/status"
-              element={
-                <PlaceholderRoutePage
-                  title="Server Status"
-                  eyebrow="Semi-Private Node"
-                  summary="Authorized status diagnostics and connection details for play.rivalzsmp.fun."
-                  integrationTarget="minecraft"
-                  minecraftAssetId="minecraft:end_crystal"
                 />
               }
             />
@@ -173,31 +161,12 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                 <PlaceholderRoutePage
                   title="Community"
                   eyebrow="Survival · Competition · Community"
-                  summary="Connect with RivalzSmp community announcements on Discord. Joining Discord does not automatically grant Minecraft server access."
-                  integrationTarget="discord"
+                  summary="Connect with RivalzSmp announcements and competitive coordination on Discord."
+                  facts={[
+                    { label: 'Server Address', value: 'play.rivalzsmp.fun' },
+                    { label: 'Developer', value: 'ANSH9BOSS' },
+                  ]}
                   showDiscordAction
-                />
-              }
-            />
-            <Route
-              path="/leaderboards"
-              element={
-                <PlaceholderRoutePage
-                  title="Leaderboards"
-                  eyebrow="Competitive Standings"
-                  summary="Verified ELO, combat, and seasonal progression rankings streamed from the RivalzSmp database."
-                  integrationTarget="minecraft"
-                />
-              }
-            />
-            <Route
-              path="/staff"
-              element={
-                <PlaceholderRoutePage
-                  title="Staff Roster"
-                  eyebrow="Administration"
-                  summary="Verified administrators, moderators, and community operators synced with the RivalzSmp Discord role registry."
-                  integrationTarget="discord"
                 />
               }
             />
@@ -207,8 +176,11 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                 <PlaceholderRoutePage
                   title="Support"
                   eyebrow="Player Assistance"
-                  summary="Ticket submission and appeal workflows connected to the RivalzSmp Discord support bridge."
-                  integrationTarget="discord"
+                  summary="Contact server administration through the official RivalzSmp Discord portal."
+                  facts={[
+                    { label: 'Access', value: 'Semi-Private Review' },
+                    { label: 'Address', value: 'play.rivalzsmp.fun' },
+                  ]}
                   showDiscordAction
                 />
               }
@@ -218,12 +190,20 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
               element={
                 <PlaceholderRoutePage
                   title="Changelog"
-                  eyebrow="Release History"
-                  summary="Platform updates, balance adjustments, and deployment notes published by ANSH9BOSS and the RivalzSmp team."
-                  integrationTarget="discord"
+                  eyebrow="Platform Updates"
+                  summary="Interactive showcase updates for Corrupted SMP, Ranked SMP, and Weapons SMP."
+                  facts={[
+                    { label: 'Corrupted SMP', value: 'Watt Engine (-3..+5) & Altar' },
+                    { label: 'Ranked SMP', value: '30 Ranks, Hammer, Spear & Egg' },
+                  ]}
                 />
               }
             />
+            {/* Deferred server-connected interfaces redirect cleanly until bridge integration */}
+            <Route path="/status" element={<Navigate to="/" replace />} />
+            <Route path="/leaderboards" element={<Navigate to="/" replace />} />
+            <Route path="/staff" element={<Navigate to="/" replace />} />
+            <Route path="/dashboard" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </RouteTransitionShell>

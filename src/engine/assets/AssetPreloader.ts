@@ -38,17 +38,17 @@ function getRouteModuleLoader(targetPath: string): (() => Promise<unknown>) | nu
   if (targetPath === '/concepts/corrupted') {
     return () => import('../../pages/CorruptedExperiencePage');
   }
+  if (targetPath === '/concepts/ranked') {
+    return () => import('../../pages/RankedExperiencePage');
+  }
   if (targetPath === '/concepts') {
     return () => import('../../pages/ConceptsPage');
   }
-  if (targetPath === '/concepts/ranked' || targetPath === '/concepts/weapons') {
+  if (targetPath === '/concepts/weapons') {
     return () => import('../../pages/ConceptDetailPage');
   }
   if (targetPath === '/apply') {
     return () => import('../../pages/ApplyPage');
-  }
-  if (targetPath.startsWith('/dashboard')) {
-    return () => import('../../pages/DashboardPage');
   }
   if (targetPath !== '/') {
     return () => import('../../pages/PlaceholderRoutePage');
@@ -152,14 +152,6 @@ function getClassifiedRouteAssets(targetPath: string): ClassifiedAssetSpec {
   if (targetPath === '/recipes') {
     return {
       essentialImages: ['/assets/minecraft/textures/item/netherite_ingot.png'],
-      optionalImages: [],
-      optionalBinaries: [],
-    };
-  }
-
-  if (targetPath === '/status') {
-    return {
-      essentialImages: ['/assets/minecraft/textures/item/end_crystal.png'],
       optionalImages: [],
       optionalBinaries: [],
     };

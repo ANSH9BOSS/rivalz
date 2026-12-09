@@ -12,7 +12,7 @@ const CONCEPT_MINECRAFT_SPRITES: Record<ConceptId, { id: string; label: string }
   corrupted: [
     { id: 'minecraft:obsidian', label: 'Obsidian' },
     { id: 'minecraft:crying_obsidian', label: 'Crying Obsidian' },
-    { id: 'rivalz:item/watt_2', label: 'Watt' },
+    { id: 'rivalz:watt/2', label: 'Watt' },
   ],
   ranked: [
     { id: 'minecraft:diamond_chestplate', label: 'Combat Kit' },

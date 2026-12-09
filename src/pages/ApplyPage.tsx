@@ -73,8 +73,7 @@ export const ApplyPage: React.FC = () => {
           <p className="text-sm leading-relaxed text-[#A4A0AC] max-w-[56ch]">
             Joining the Discord community does not automatically grant access to
             the Minecraft server. Official application instructions and review
-            decisions are handled through the Rivalz SMP Discord portal once
-            configured by the team.
+            decisions are handled through the Rivalz SMP Discord portal.
           </p>
         </div>
 

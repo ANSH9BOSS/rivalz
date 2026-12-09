@@ -69,14 +69,6 @@ export const PUBLIC_ROUTES: RouteDefinition[] = [
     showInMenu: true,
   },
   {
-    path: '/status',
-    label: 'Server Status',
-    shortLabel: 'Status',
-    description: 'Connection status for play.rivalzsmp.fun',
-    transition: 'status',
-    showInMenu: true,
-  },
-  {
     path: '/community',
     label: 'Community',
     description: 'Survival, competition, and Discord community',
@@ -84,40 +76,18 @@ export const PUBLIC_ROUTES: RouteDefinition[] = [
     showInMenu: true,
   },
   {
-    path: '/leaderboards',
-    label: 'Leaderboards',
-    description: 'Competitive standings',
-    transition: 'competitive',
-    showInMenu: false,
-  },
-  {
-    path: '/staff',
-    label: 'Staff',
-    description: 'Moderation and operations roster',
-    transition: 'luxury',
-    showInMenu: false,
-  },
-  {
     path: '/support',
     label: 'Support',
-    description: 'Tickets and community assistance',
+    description: 'Community assistance and Discord portal',
     transition: 'support',
     showInMenu: true,
   },
   {
     path: '/changelog',
     label: 'Changelog',
-    description: 'Platform and server release notes',
+    description: 'Platform release notes',
     transition: 'rules',
     showInMenu: true,
-  },
-  {
-    path: '/dashboard',
-    label: 'Dashboard',
-    description: 'Private operations preview shell',
-    transition: 'dashboard',
-    showInMenu: false,
-    isDashboard: true,
   },
 ];
 

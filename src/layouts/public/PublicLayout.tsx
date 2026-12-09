@@ -25,7 +25,6 @@ const FOOTER_LINKS = [
   { path: '/apply', label: 'Apply' },
   { path: '/kit-rules', label: 'Kit Rules' },
   { path: '/recipes', label: 'Recipes' },
-  { path: '/status', label: 'Status' },
   { path: '/support', label: 'Support' },
 ];
 
@@ -142,14 +141,6 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 {copied ? 'Copied: ' : ''}
                 {BRAND_CONFIG.serverAddress}
               </button>
-              <Link
-                to="/dashboard"
-                onMouseEnter={() => prefetchRoute('/dashboard')}
-                onClick={(e) => handleLinkClick(e, '/dashboard')}
-                className="text-xs text-[#726E7C] hover:text-[#F4F2F7] py-1 transition-colors rivalz-focus"
-              >
-                Staff Dashboard
-              </Link>
             </div>
           </div>
 

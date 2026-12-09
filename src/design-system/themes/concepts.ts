@@ -45,7 +45,7 @@ export const CONCEPT_THEMES: Record<ConceptId, ConceptTheme> = {
     },
     motionPersonality: 'experimental',
     geometryStyle: 'crystalline-distorted',
-    statusNote: 'Visual direction established. Gameplay specification awaits owner release.',
+    statusNote: 'Interactive Watt Engine, Corruption Archive, and Altar schematic active.',
   },
   ranked: {
     id: 'ranked',
@@ -68,7 +68,7 @@ export const CONCEPT_THEMES: Record<ConceptId, ConceptTheme> = {
     },
     motionPersonality: 'competitive',
     geometryStyle: 'precision-geometric',
-    statusNote: 'Visual direction established. Competitive format awaits owner release.',
+    statusNote: 'Interactive 30-rank hierarchy, Hierarchy Hammer, Diamond Spear, and Dragon Egg showcase active.',
   },
   weapons: {
     id: 'weapons',
@@ -91,7 +91,7 @@ export const CONCEPT_THEMES: Record<ConceptId, ConceptTheme> = {
     },
     motionPersonality: 'competitive',
     geometryStyle: 'forged-blade',
-    statusNote: 'Visual direction established. Arsenal mechanics await owner release.',
+    statusNote: 'Forged steel material profile and arsenal showcase active.',
   },
 };
 

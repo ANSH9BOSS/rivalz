@@ -1,20 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, Check, Copy } from 'lucide-react';
 import { BRAND_CONFIG } from '../config/brand';
 import { useCopyServerIp } from '../hooks/useCopyServerIp';
 import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
-import { rivalzService } from '../services/rivalzService';
-import type { ServiceConnectionStatus } from '../types/services';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
 import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
 import { ArrowDiagonalIcon } from '../components/ui/Icons';
 
+export interface StaticRouteFact {
+  label: string;
+  value: string;
+}
+
 interface PlaceholderRoutePageProps {
   title: string;
   eyebrow: string;
   summary: string;
-  integrationTarget: 'minecraft' | 'discord' | 'static-pending';
+  facts?: ReadonlyArray<StaticRouteFact>;
   showDiscordAction?: boolean;
   minecraftAssetId?: string;
 }
@@ -23,44 +26,12 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
   title,
   eyebrow,
   summary,
-  integrationTarget,
+  facts = [],
   showDiscordAction = false,
   minecraftAssetId,
 }) => {
   const { serverAddress, copied, copyIp } = useCopyServerIp();
-  const [status, setStatus] = useState<ServiceConnectionStatus>('loading');
-  const [message, setMessage] = useState<string>('Checking service connection...');
   const [discordOpen, setDiscordOpen] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const check = async () => {
-      if (integrationTarget === 'minecraft') {
-        const res = await rivalzService.getServerStatus();
-        if (active) {
-          setStatus(res.status);
-          setMessage(res.message);
-        }
-      } else if (integrationTarget === 'discord') {
-        const res = await rivalzService.getDiscordInfo();
-        if (active) {
-          setStatus(res.status);
-          setMessage(res.message);
-        }
-      } else {
-        if (active) {
-          setStatus('not_connected');
-          setMessage(
-            `Official ${title.toLowerCase()} records have not been published by ${BRAND_CONFIG.name} yet.`,
-          );
-        }
-      }
-    };
-    void check();
-    return () => {
-      active = false;
-    };
-  }, [integrationTarget, title]);
 
   return (
     <div className="mx-auto max-w-[1360px] px-5 pt-28 pb-24 md:px-10 md:pt-36 md:pb-32">
@@ -102,14 +73,22 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
       </div>
 
       <div className="pt-12 grid grid-cols-1 md:grid-cols-12 gap-10 items-start">
-        <div className="md:col-span-7 space-y-2.5">
-          <p className="text-xs text-[#726E7C]">Service State</p>
-          <p className="font-display text-2xl font-bold text-[#F4F2F7]">
-            {status === 'loading' ? 'Checking...' : 'Not Connected'}
-          </p>
-          <p className="max-w-[52ch] text-sm leading-relaxed text-[#A4A0AC]">
-            {message}
-          </p>
+        <div className="md:col-span-7">
+          {facts.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
+              {facts.map((fact) => (
+                <div
+                  key={fact.label}
+                  className="border-t border-white/[0.08] pt-4"
+                >
+                  <p className="text-xs font-medium text-[#726E7C]">
+                    {fact.label}
+                  </p>
+                  <p className="mt-1.5 text-sm text-[#F4F2F7]">{fact.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="md:col-span-5 flex flex-wrap items-center md:justify-end gap-4">
@@ -137,6 +116,11 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
           >
             {copied ? <Check size={14} /> : <Copy size={14} />}
             <span>{copied ? 'Copied IP' : serverAddress}</span>
+          </Button>
+
+          <Button variant="textLink" to="/concepts">
+            <span>Concepts</span>
+            <ArrowDiagonalIcon size={14} />
           </Button>
         </div>
       </div>
