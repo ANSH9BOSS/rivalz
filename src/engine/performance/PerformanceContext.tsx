@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { QUALITY_STORAGE_KEY } from '../../config/audio';
 import type { QualityLevel } from '../../types/brand';
+import { globalMotionDirector } from '../motion/GlobalMotionDirector';
 import {
   detectHardwareCapabilities,
   getQualityProfile,
@@ -145,6 +146,14 @@ export const PerformanceProvider: React.FC<{ children: React.ReactNode }> = ({
     () => getQualityProfile(qualityLevel, capabilities),
     [qualityLevel, capabilities],
   );
+
+  useEffect(() => {
+    globalMotionDirector.syncCapabilities({
+      reducedMotion: capabilities.reducedMotion,
+      isTouchDevice: capabilities.isTouchDevice,
+      qualityLevel,
+    });
+  }, [capabilities.reducedMotion, capabilities.isTouchDevice, qualityLevel]);
 
   const value = useMemo<PerformanceContextValue>(
     () => ({

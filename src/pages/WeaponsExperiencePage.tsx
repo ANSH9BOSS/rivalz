@@ -29,6 +29,9 @@ import {
   SpatialArchiveEngine,
 } from '../engine/arsenal/SpatialArchiveEngine';
 import { weaponAssetManager } from '../engine/arsenal/WeaponAssetManager';
+import { hapticFeedbackController } from '../engine/interaction/HapticFeedbackController';
+import { useInteractionDirector } from '../engine/interaction/InteractionDirector';
+import { bindInteractiveDisplayHeading } from '../engine/interaction/InteractiveTypographyController';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { ArsenalDirectoryOverlay } from '../components/weapons/ArsenalDirectoryOverlay';
 import { WeaponInfoOverlay } from '../components/weapons/WeaponInfoOverlay';
@@ -89,6 +92,38 @@ export const WeaponsExperiencePage: React.FC = () => {
     [activeWeaponId],
   );
 
+  const {
+    setAccentOverride,
+    setTransientInteraction,
+    clearTransientIfSource,
+    emitClickFeedback,
+  } = useInteractionDirector();
+  const titleHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  // Sync active weapon accent dynamically into ARSENAL X cursor identity
+  useEffect(() => {
+    setAccentOverride(activeWeapon.visualFx.primaryHex);
+  }, [activeWeapon.visualFx.primaryHex, setAccentOverride]);
+
+  // Clear transient inspection/drag states when leaving Weapons page
+  useEffect(() => {
+    return () => {
+      clearTransientIfSource('weapons-archive-drag');
+      clearTransientIfSource('weapons-explode-slider');
+      setAccentOverride(null);
+    };
+  }, [clearTransientIfSource, setAccentOverride]);
+
+  // Interactive proximity response on active weapon display title
+  useEffect(() => {
+    if (!titleHeadingRef.current) return;
+    if (capabilities.reducedMotion || capabilities.isTouchDevice) return;
+    return bindInteractiveDisplayHeading(titleHeadingRef.current, {
+      maxDisplacementPx: 2.8,
+      maxTrackingShiftPx: 1.6,
+    });
+  }, [capabilities.reducedMotion, capabilities.isTouchDevice, activeWeapon.id, experienceState]);
+
   // Lazily preload active +-3 neighbors across the 33-weapon archive
   useEffect(() => {
     weaponAssetManager.preloadNearbyWeapons(
@@ -117,6 +152,11 @@ export const WeaponsExperiencePage: React.FC = () => {
         if (triggerFracture) {
           director.triggerWeaponTransition(currentId, nextWeapon.id);
         }
+        emitClickFeedback({
+          kind: 'weapon-select',
+          accentHex: nextWeapon.visualFx.primaryHex,
+        });
+        hapticFeedbackController.triggerHaptic('fracture');
         setActiveWeaponId(nextWeapon.id);
       }
 
@@ -124,7 +164,7 @@ export const WeaponsExperiencePage: React.FC = () => {
       setExplosionSlider(0);
       director.setExplosionTarget(0);
     },
-    [activeWeaponId, archiveEngine, director],
+    [activeWeaponId, archiveEngine, director, emitClickFeedback],
   );
 
   const stepWeapon = useCallback(
@@ -135,12 +175,17 @@ export const WeaponsExperiencePage: React.FC = () => {
       if (!nextWeapon) return;
       if (nextWeapon.id !== activeWeaponId) {
         director.triggerWeaponTransition(activeWeaponId, nextWeapon.id);
+        emitClickFeedback({
+          kind: 'weapon-select',
+          accentHex: nextWeapon.visualFx.primaryHex,
+        });
+        hapticFeedbackController.triggerHaptic('fracture');
         setActiveWeaponId(nextWeapon.id);
       }
       setExplosionSlider(0);
       director.setExplosionTarget(0);
     },
-    [activeWeaponId, archiveEngine, director],
+    [activeWeaponId, archiveEngine, director, emitClickFeedback],
   );
 
   const handleSelectWeaponById = useCallback(
@@ -152,6 +197,7 @@ export const WeaponsExperiencePage: React.FC = () => {
       if (target.id === activeWeaponId && enterInspectIfCentered) {
         director.enterInspection();
         setExperienceState('INSPECTION');
+        hapticFeedbackController.triggerHaptic('select');
         return;
       }
 
@@ -271,6 +317,13 @@ export const WeaponsExperiencePage: React.FC = () => {
     };
     director.setDragging(true);
     archiveEngine.beginDrag();
+    if (!capabilities.isTouchDevice) {
+      setTransientInteraction({
+        mode: 'horizontal-dragging',
+        accentHex: activeWeapon.visualFx.primaryHex,
+        source: 'weapons-archive-drag',
+      });
+    }
   };
 
   const handleStagePointerUp = () => {
@@ -278,11 +331,17 @@ export const WeaponsExperiencePage: React.FC = () => {
     dragRef.current.active = false;
     director.setDragging(false);
     archiveEngine.endDrag();
+    clearTransientIfSource('weapons-archive-drag');
 
     const landedIdx = archiveEngine.activeIndex;
     const landed = WEAPONS_SMP_REGISTRY[landedIdx];
     if (landed && landed.id !== dragRef.current.startWeaponId) {
       director.triggerWeaponTransition(dragRef.current.startWeaponId, landed.id);
+      emitClickFeedback({
+        kind: 'weapon-select',
+        accentHex: landed.visualFx.primaryHex,
+      });
+      hapticFeedbackController.triggerHaptic('fracture');
       setActiveWeaponId(landed.id);
     }
   };
@@ -395,7 +454,12 @@ export const WeaponsExperiencePage: React.FC = () => {
               </span>
               <span style={{ color: accentHex }}>{categoryLabel}</span>
             </div>
-            <h1 className="font-display text-3xl sm:text-5xl tracking-[0.02em] uppercase leading-none text-[#FFFFFF]">
+            <h1
+              ref={titleHeadingRef}
+              data-motion-fragment-text="true"
+              data-interactive-typo="true"
+              className="font-display text-3xl sm:text-5xl tracking-[0.02em] uppercase leading-none text-[#FFFFFF]"
+            >
               {activeWeapon.name}
             </h1>
           </div>
@@ -408,7 +472,9 @@ export const WeaponsExperiencePage: React.FC = () => {
                   type="button"
                   onClick={() => stepWeapon(-1)}
                   aria-label="Previous weapon"
-                  className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer"
+                  data-cursor="weapon-selection"
+                  data-cursor-accent={accentHex}
+                  className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer rivalz-focus"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>Prev</span>
@@ -418,14 +484,20 @@ export const WeaponsExperiencePage: React.FC = () => {
                   type="button"
                   onClick={() => stepWeapon(1)}
                   aria-label="Next weapon"
-                  className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer"
+                  data-cursor="weapon-selection"
+                  data-cursor-accent={accentHex}
+                  className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer rivalz-focus"
                 >
                   <span>Next</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-2 border border-white/15 bg-[#070709]/92 px-3 py-2">
+              <div
+                data-cursor="exploded-inspection"
+                data-cursor-accent={accentHex}
+                className="flex flex-wrap items-center gap-2 border border-white/15 bg-[#070709]/92 px-3 py-2"
+              >
                 <label className="flex items-center gap-2.5 text-[10px] font-mono-tech uppercase tracking-[0.18em] text-[#C8C3D0]">
                   <Layers className="w-3.5 h-3.5" style={{ color: accentHex }} />
                   <span className="hidden sm:inline">Deconstruct</span>
@@ -434,8 +506,21 @@ export const WeaponsExperiencePage: React.FC = () => {
                     min={0}
                     max={100}
                     value={Math.round(explosionSlider * 100)}
+                    onPointerDown={() => {
+                      if (!capabilities.isTouchDevice) {
+                        setTransientInteraction({
+                          mode: 'exploded-inspection',
+                          accentHex,
+                          source: 'weapons-explode-slider',
+                        });
+                      }
+                    }}
+                    onPointerUp={() => {
+                      clearTransientIfSource('weapons-explode-slider');
+                    }}
                     onChange={(e) => setExplosionSlider(Number(e.target.value) / 100)}
                     aria-label="Exploded view separation"
+                    data-cursor="exploded-inspection"
                     className="w-24 sm:w-32 cursor-pointer"
                     style={{ accentColor: accentHex }}
                   />
@@ -450,7 +535,9 @@ export const WeaponsExperiencePage: React.FC = () => {
                   type="button"
                   onClick={() => setInspectZoomDelta((v) => -(Math.abs(v) + 1))}
                   aria-label="Zoom out"
-                  className="px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer"
+                  data-cursor="zoom"
+                  data-cursor-accent={accentHex}
+                  className="px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
                 >
                   −
                 </button>
@@ -458,7 +545,9 @@ export const WeaponsExperiencePage: React.FC = () => {
                   type="button"
                   onClick={() => setInspectZoomDelta((v) => Math.abs(v) + 1)}
                   aria-label="Zoom in"
-                  className="px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer"
+                  data-cursor="zoom"
+                  data-cursor-accent={accentHex}
+                  className="px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
                 >
                   +
                 </button>
@@ -466,7 +555,9 @@ export const WeaponsExperiencePage: React.FC = () => {
                   type="button"
                   onClick={handleResetInspect}
                   aria-label="Reset camera and deconstruction"
-                  className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono-tech uppercase tracking-[0.14em] text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer"
+                  data-cursor="model-rotation"
+                  data-cursor-accent={accentHex}
+                  className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono-tech uppercase tracking-[0.14em] text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span className="hidden md:inline">Reset</span>

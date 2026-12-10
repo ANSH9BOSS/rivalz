@@ -15,6 +15,7 @@ import { CONCEPT_LIST } from '../design-system/themes/concepts';
 import { useAudio } from '../engine/audio/AudioContext';
 import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
 import { useIntro } from '../engine/intro/IntroContext';
+import { globalMotionDirector } from '../engine/motion/GlobalMotionDirector';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { useCopyServerIp } from '../hooks/useCopyServerIp';
@@ -113,25 +114,13 @@ export const HomePage: React.FC<{
     };
   }, [registerHeroUiRetract]);
 
-  // Pointer-responsive subtle WebGL light & camera parallax
+  // Pointer-responsive subtle WebGL light & camera parallax via GlobalMotionDirector
   useEffect(() => {
     if (capabilities.isTouchDevice) return;
-    const onMove = (e: PointerEvent) => {
-      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
-      const ny = -(e.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
-      pointerRef.current.x = THREE.MathUtils.clamp(nx, -1, 1);
-      pointerRef.current.y = THREE.MathUtils.clamp(ny, -1, 1);
-    };
-    const onLeave = () => {
-      pointerRef.current.x = 0;
-      pointerRef.current.y = 0;
-    };
-    window.addEventListener('pointermove', onMove, { passive: true });
-    document.addEventListener('pointerleave', onLeave);
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerleave', onLeave);
-    };
+    return globalMotionDirector.subscribePointer((ptr) => {
+      pointerRef.current.x = ptr.x;
+      pointerRef.current.y = ptr.y;
+    });
   }, [capabilities.isTouchDevice]);
 
   // Native smooth scroll progress across single unified Hero track
@@ -480,6 +469,7 @@ export const HomePage: React.FC<{
               Semi-Private SMP
             </p>
             <h2
+              data-motion-fragment-text="true"
               className="text-[clamp(1.75rem,3.4vw,3.05rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
               style={{ fontFamily: "'Anton', var(--font-display)" }}
             >
@@ -530,7 +520,7 @@ export const HomePage: React.FC<{
               reducedMotion={capabilities.reducedMotion}
               className="mt-3"
             >
-              <p className="max-w-[38ch] text-xs sm:text-sm leading-relaxed text-[#A8A3B5]">
+              <p className="rivalz-prose max-w-[38ch] text-xs sm:text-sm leading-relaxed text-[#A8A3B5]">
                 {CONCEPT_DESCRIPTIONS[activeConceptTheme.id] ?? activeConceptTheme.tagline}
               </p>
             </MaskedSlideText>
@@ -609,12 +599,13 @@ export const HomePage: React.FC<{
               Ready to Compete
             </p>
             <h2
+              data-motion-fragment-text="true"
               className="text-[clamp(1.95rem,3.8vw,3.35rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
               style={{ fontFamily: "'Anton', var(--font-display)" }}
             >
               Built For Rivals.
             </h2>
-            <p className="mt-3 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
+            <p className="rivalz-prose mt-3 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
               Enter {BRAND_CONFIG.name} across three evolving competitive SMP formats.
             </p>
 
@@ -703,6 +694,7 @@ export const HomePage: React.FC<{
               type="button"
               onClick={toggleHeroAudio}
               aria-pressed={heroAudioEnabled}
+              data-cursor="button-hover"
               aria-label={heroAudioEnabled ? 'Mute ambient hero sound' : 'Enable ambient hero sound'}
               className="inline-flex items-center gap-2 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.08em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
             >

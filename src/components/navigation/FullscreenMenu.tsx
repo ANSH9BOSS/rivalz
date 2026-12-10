@@ -607,8 +607,8 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                     <button
                       type="button"
                       onClick={toggleMute}
-                      data-cursor="navigation"
-                      data-cursor-label={preferences.muted ? 'Enable Audio' : 'Mute Audio'}
+                      data-cursor="button-hover"
+                      data-cursor-label={preferences.muted ? 'Audio On' : 'Mute'}
                       className="inline-flex items-center gap-2 text-xs font-medium text-[#A4A0AC] hover:text-[#F4F2F7] transition-colors rivalz-focus"
                     >
                       {preferences.muted ? (

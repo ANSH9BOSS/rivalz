@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLSL_PROCEDURAL_NOISE } from './GlobalShaderLibrary';
 
 export interface ObsidianBackdropUniforms {
   [uniform: string]: THREE.IUniform;
@@ -40,20 +41,7 @@ export function createObsidianBackdropMaterial(
       uniform vec3 uDeepColor;
       uniform float uGrainStrength;
 
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-      }
-
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-          u.y
-        );
-      }
+      ${GLSL_PROCEDURAL_NOISE}
 
       void main() {
         vec2 uv = vUv;
@@ -74,8 +62,8 @@ export function createObsidianBackdropMaterial(
         float gridMask = smoothstep(0.65, 0.15, dist) * 0.055;
 
         // Procedural obsidian stone noise
-        float n = noise(uv * 5.0 + vec2(uTime * 0.02, -uTime * 0.015));
-        float grain = (hash(uv * 900.0 + fract(uTime) * 13.0) - 0.5) * uGrainStrength;
+        float n = rivalzValueNoise(uv * 5.0 + vec2(uTime * 0.02, -uTime * 0.015));
+        float grain = (rivalzHash2D(uv * 900.0 + fract(uTime) * 13.0) - 0.5) * uGrainStrength;
 
         vec3 base = vec3(0.031, 0.031, 0.035); // #080809
         vec3 col = base;

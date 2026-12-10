@@ -20,6 +20,7 @@ import {
   CORRUPTION_STAGE_VERT,
 } from './corruptionShaders';
 import { minecraftAssetEngine } from '../../../engine/minecraft/MinecraftAssetRegistry';
+import { stepPointerAccentLight } from '../../../engine/interaction/PointerLightingController';
 import { attachWebGLContextSafety } from '../../../engine/rendering/webglContextSafety';
 import {
   loadPixelExtrudedGeometry,
@@ -868,6 +869,20 @@ const CurvedArchiveRig: React.FC<
 
     if (rimLightRef.current) {
       rimLightRef.current.color.copy(_colA);
+      stepPointerAccentLight(
+        rimLightRef.current,
+        eng.pointerNdc.x,
+        eng.pointerNdc.y,
+        dt,
+        {
+          basePosition: [-2.1, 1.3, -1.5],
+          spanX: 1.4,
+          spanY: 0.7,
+          baseIntensity: 3.6,
+          hoverBoostIntensity: 1.1,
+          reducedMotion,
+        },
+      );
     }
     if (keyLightRef.current) {
       keyLightRef.current.position.x = THREE.MathUtils.lerp(

@@ -42,7 +42,8 @@ export const WeaponInfoOverlay: React.FC<WeaponInfoOverlayProps> = ({
           type="button"
           onClick={onClose}
           aria-label="Close weapon specifications"
-          className="p-1.5 text-[#8E8A96] hover:text-[#FFFFFF] transition-colors cursor-pointer"
+          data-cursor="button-hover"
+          className="p-1.5 text-[#8E8A96] hover:text-[#FFFFFF] transition-colors rivalz-focus"
         >
           <X className="w-4 h-4" />
         </button>
@@ -125,7 +126,7 @@ export const WeaponInfoOverlay: React.FC<WeaponInfoOverlayProps> = ({
                   {ab.trigger} · {ab.cooldownSec}s CD
                 </span>
               </div>
-              <p className="text-[11px] leading-relaxed text-[#A8A3B3]">
+              <p className="rivalz-prose text-[11px] leading-relaxed text-[#A8A3B3]">
                 {ab.summaryNote}
               </p>
             </div>

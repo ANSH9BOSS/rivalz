@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import type { CursorState } from '../../types/brand';
+import { interactionBus } from '../interaction/InteractionDirector';
 
 interface CursorContextValue {
   cursorState: CursorState;
@@ -20,6 +21,7 @@ export const CursorProvider: React.FC<{ children: React.ReactNode }> = ({
     (next: CursorState, label: string | null = null) => {
       setState((prev) => (prev === next ? prev : next));
       setCursorLabel((prev) => (prev === label ? prev : label));
+      interactionBus.setLegacyDomHint(next, label);
     },
     [],
   );
@@ -27,6 +29,7 @@ export const CursorProvider: React.FC<{ children: React.ReactNode }> = ({
   const resetCursor = useCallback(() => {
     setState('default');
     setCursorLabel(null);
+    interactionBus.setLegacyDomHint('default', null);
   }, []);
 
   return (

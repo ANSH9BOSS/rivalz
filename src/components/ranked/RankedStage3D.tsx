@@ -9,6 +9,10 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { RankTierSpec } from '../../data/rankedSmpRegistry';
 import type { AbilitySimulationEngine } from '../../engine/abilities/AbilitySimulationEngine';
+import { CinematicCameraDirector } from '../../engine/motion/CameraDirector';
+import { globalMotionDirector } from '../../engine/motion/GlobalMotionDirector';
+import { interactionBus } from '../../engine/interaction/InteractionDirector';
+import { stepPointerAccentLight } from '../../engine/interaction/PointerLightingController';
 import { StudioEnvironment, disposeObject3D } from '../../engine/rendering/StudioEnvironment';
 import { attachWebGLContextSafety } from '../../engine/rendering/webglContextSafety';
 import { WebGLErrorBoundary } from '../../engine/rendering/WebGLCanvasHost';
@@ -107,10 +111,20 @@ const _targetAccent = new THREE.Color();
 const _targetSecondary = new THREE.Color();
 const _targetCamPos = new THREE.Vector3();
 const _targetLook = new THREE.Vector3();
-const _currentLook = new THREE.Vector3(0, 1.35, 0);
 const _lookWorld = new THREE.Vector3();
 const _eggDesiredCamPos = new THREE.Vector3(0, 1.56, 2.32);
 const _eggDesiredLook = new THREE.Vector3(0, 1.48, 0);
+const rankedCameraDirector = new CinematicCameraDirector();
+if (typeof window !== 'undefined') {
+  globalMotionDirector.subscribeSceneExit((impulse) => {
+    rankedCameraDirector.triggerExitImpulse(
+      impulse.directionX,
+      impulse.directionY,
+      impulse.directionZ,
+      0.55,
+    );
+  });
+}
 
 type DebrisVariantSet = {
   cobblestone: { geometry: THREE.BufferGeometry; material: THREE.Material };
@@ -577,6 +591,8 @@ const RankedUnifiedRig: React.FC<{
 
     return () => {
       cancelled = true;
+      interactionBus.clearTransientIfSource('ranked-numeral');
+      interactionBus.clearTransientIfSource('ranked-orbit');
       loadedGroups.forEach((g) => disposeObject3D(g));
       disposeObject3D(arrivalEmblem.group);
       disposeObject3D(arenaAttackerRig.root);
@@ -667,20 +683,31 @@ const RankedUnifiedRig: React.FC<{
     }
 
     if (rimLightRef.current) {
-      if (ch === 0) {
-        _targetAccent.set('#F2BC45');
-      } else if (ch === 1) {
+      let rimHex = '#F2BC45';
+      if (ch === 1) {
         const curIdx = Math.max(0, Math.min(tiers.length - 1, Math.round(eng.s)));
-        _targetAccent.set(tiers[curIdx]?.gradient.from ?? '#F2BC45');
+        rimHex = tiers[curIdx]?.gradient.from ?? '#F2BC45';
       } else if (ch === 3) {
-        _targetAccent.set('#4AEDD9');
+        rimHex = '#4AEDD9';
       } else if (ch === 4) {
-        _targetAccent.set('#9D5CFF');
-      } else {
-        _targetAccent.set('#F2BC45');
+        rimHex = '#9D5CFF';
       }
-      rimLightRef.current.color.lerp(_targetAccent, dt * 5);
-      rimLightRef.current.intensity = 4.2 * sharedLightMul;
+      stepPointerAccentLight(
+        rimLightRef.current,
+        eng.pointerNdc.x,
+        eng.pointerNdc.y,
+        dt,
+        {
+          basePosition: [-2.6, 2.2, -2.0],
+          spanX: 1.4,
+          spanY: 0.7,
+          baseIntensity: 3.6 * sharedLightMul,
+          hoverBoostIntensity: 1.0 * sharedLightMul,
+          targetColorHex: rimHex,
+          reducedMotion,
+          lambdaColor: 5.0,
+        },
+      );
     }
 
     // 2. CHAPTER 01 — ARRIVAL (Darkness -> Directional Reveal -> Morph to Hierarchy)
@@ -1071,7 +1098,7 @@ const RankedUnifiedRig: React.FC<{
       }
     }
 
-    // 12. Precision Camera Choreography
+    // 12. Quaternion Camera Choreography + Route Exit Vector Impulse
     if (!inspectOrbitActive) {
       const distMul = isMobile ? 1.24 : 1.0;
 
@@ -1118,11 +1145,18 @@ const RankedUnifiedRig: React.FC<{
 
       const camLambda = ch === 4 ? 7.2 : 5.5;
       const lookLambda = ch === 4 ? 8.2 : 6.0;
-      camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetCamPos.x, camLambda, dt);
-      camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetCamPos.y, camLambda, dt);
-      camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetCamPos.z, camLambda, dt);
-      _currentLook.lerp(_targetLook, 1 - Math.exp(-lookLambda * dt));
-      camera.lookAt(_currentLook);
+      rankedCameraDirector.stepCameraRig(
+        camera,
+        dt,
+        {
+          position: _targetCamPos,
+          lookAt: _targetLook,
+          bankRadians: ch === 1 ? -eng.dragVelocity * 0.008 : 0,
+          positionLambda: camLambda,
+          orientationLambda: lookLambda,
+        },
+        reducedMotion,
+      );
     } else if (controlsRef.current) {
       controlsRef.current.target.set(0, 1.42, 0);
       controlsRef.current.update();
@@ -1202,10 +1236,15 @@ const RankedUnifiedRig: React.FC<{
             }}
             onPointerOver={(e) => {
               e.stopPropagation();
-              document.body.style.cursor = 'pointer';
+              interactionBus.setTransientInteraction({
+                mode: 'button-hover',
+                accentHex: tier.gradient.from,
+                label: tier.rank > 0 ? `#${tier.rank}` : String(tier.rank),
+                source: 'ranked-numeral',
+              });
             }}
             onPointerOut={() => {
-              document.body.style.cursor = '';
+              interactionBus.clearTransientIfSource('ranked-numeral');
             }}
           >
             <mesh>
@@ -1310,6 +1349,16 @@ const RankedUnifiedRig: React.FC<{
           dampingFactor={0.07}
           minDistance={2.2}
           maxDistance={6.0}
+          onStart={() => {
+            interactionBus.setTransientInteraction({
+              mode: 'model-rotation',
+              label: 'Orbit',
+              source: 'ranked-orbit',
+            });
+          }}
+          onEnd={() => {
+            interactionBus.clearTransientIfSource('ranked-orbit');
+          }}
         />
       )}
     </>

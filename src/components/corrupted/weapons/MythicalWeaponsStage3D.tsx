@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
+import { interactionBus } from '../../../engine/interaction/InteractionDirector';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -643,11 +644,16 @@ const WeaponPedestalSlot: React.FC<WeaponPedestalSlotProps> = ({
       onPointerOver={(e) => {
         if (!inspectMode) {
           e.stopPropagation();
-          document.body.style.cursor = 'pointer';
+          interactionBus.setTransientInteraction({
+            mode: 'weapon-selection',
+            accentHex: weapon.presentation.accent,
+            label: isSelected ? 'Inspect' : weapon.name,
+            source: 'corrupted-weapon-pedestal',
+          });
         }
       }}
       onPointerOut={() => {
-        document.body.style.cursor = '';
+        interactionBus.clearTransientIfSource('corrupted-weapon-pedestal');
       }}
     >
       {/* Multi-Tiered Minecraft Obsidian & Blackstone Stone Altar Pedestal */}

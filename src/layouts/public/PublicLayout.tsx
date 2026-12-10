@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Lenis from 'lenis';
 import { BRAND_CONFIG } from '../../config/brand';
-import { ExperimentalCursor } from '../../engine/cursor/ExperimentalCursor';
 import { useCinematicDirector } from '../../engine/director/CinematicDirectorContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
@@ -93,7 +92,6 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       className="relative min-h-screen flex flex-col bg-[#08070B] text-[#F4F2F7]"
     >
       <BackgroundEngine accentHex={accentHex} showHalftone={false} />
-      <ExperimentalCursor />
 
       <TopNav
         menuOpen={menuOpen}

@@ -48,7 +48,9 @@ export const DiamondSpearChapterHud: React.FC<DiamondSpearChapterHudProps> = ({
             <button
               type="button"
               onClick={onToggleInspectOrbit}
-              className={`flex items-center gap-1.5 transition-colors ${
+              data-cursor="model-rotation"
+              data-cursor-accent="#4AEDD9"
+              className={`flex items-center gap-1.5 transition-colors rivalz-focus ${
                 inspectOrbitActive ? 'text-[#4AEDD9]' : 'text-[#8D95A5] hover:text-[#E2E6EF]'
               }`}
             >

@@ -516,8 +516,12 @@ export const CinematicLoader: React.FC = () => {
         {/* Backdrop veil: solid #050507 on direct concept / non-WebGL fallback, transparent over live Home WebGL stage once canvas materials exist */}
         <motion.div
           aria-hidden="true"
-          initial={{ opacity: 1 }}
-          animate={{ opacity: showBlackVoidBacking ? 1 : 0 }}
+          initial={{ opacity: 1, scale: 1 }}
+          animate={{
+            opacity: showBlackVoidBacking ? 1 : 0,
+            scale:
+              loadingState === 'CINEMATIC_REVEAL' && !isHomeEntry ? 1.04 : 1,
+          }}
           transition={{ duration: 0.35, ease: spec.ease }}
           className="pointer-events-none absolute inset-0 -z-10 bg-[#050507] flex items-center justify-center overflow-hidden"
         >

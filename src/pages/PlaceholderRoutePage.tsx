@@ -4,7 +4,10 @@ import { BRAND_CONFIG } from '../config/brand';
 import { useCopyServerIp } from '../hooks/useCopyServerIp';
 import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
-import { EditorialReveal } from '../components/typography/EditorialText';
+import {
+  CharacterReveal,
+  EditorialReveal,
+} from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
 import { ArrowDiagonalIcon } from '../components/ui/Icons';
 
@@ -60,14 +63,20 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
               />
             </div>
           )}
-          <p className="text-sm font-medium text-[#8429E8]">{eyebrow}</p>
+          <EditorialReveal personality="experimental" fragmentOnExit>
+            <p className="text-sm font-medium text-[#8429E8]">{eyebrow}</p>
+          </EditorialReveal>
         </div>
-        <EditorialReveal personality="luxury">
-          <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
-            {title}
-          </h1>
-        </EditorialReveal>
-        <p className="max-w-[56ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
+        <CharacterReveal
+          text={title}
+          as="h1"
+          personality="luxury"
+          splitBy="char"
+          staggerSec={0.018}
+          className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]"
+          fragmentOnExit
+        />
+        <p className="rivalz-rules-copy max-w-[56ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
           {summary}
         </p>
       </div>
@@ -84,7 +93,7 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
                   <p className="text-xs font-medium text-[#726E7C]">
                     {fact.label}
                   </p>
-                  <p className="mt-1.5 text-sm text-[#F4F2F7]">{fact.value}</p>
+                  <p className="rivalz-prose mt-1.5 text-sm text-[#F4F2F7]">{fact.value}</p>
                 </div>
               ))}
             </div>

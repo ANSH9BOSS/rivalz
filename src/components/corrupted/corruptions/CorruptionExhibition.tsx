@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ArrowUpRight } from 'lucide-react';
 import { useAudio } from '../../../engine/audio/AudioContext';
 import { useCinematicDirector } from '../../../engine/director/CinematicDirectorContext';
+import { hapticFeedbackController } from '../../../engine/interaction/HapticFeedbackController';
+import { useInteractionDirector } from '../../../engine/interaction/InteractionDirector';
+import { bindInteractiveDisplayHeading } from '../../../engine/interaction/InteractiveTypographyController';
 import { usePerformance } from '../../../engine/performance/PerformanceContext';
 import type { ChamberMorphSignal } from '../corruptedTimelineConfig';
-import { ArchiveCursor, type ArchiveCursorMode } from './ArchiveCursor';
 import { ArchiveRuler } from './ArchiveRuler';
 import {
   ARCHIVE_CORRUPTIONS,
@@ -60,6 +62,8 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
   const { capabilities } = usePerformance();
   const { playSfx } = useAudio();
   const { preservedStateRef, updatePreservedState } = useCinematicDirector();
+  const { setAccentOverride, setTransientInteraction, clearTransientIfSource, emitClickFeedback } =
+    useInteractionDirector();
 
   const [activeIndex, setActiveIndex] = useState<number>(() => {
     const urlIdx = resolveInitialCorruptionIndex();
@@ -73,10 +77,6 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
     return preservedStateRef.current.selectedCorruptionIndex;
   });
   const [navDirection, setNavDirection] = useState<1 | -1>(1);
-
-  const [cursorInside, setCursorInside] = useState(false);
-  const [cursorMode, setCursorMode] = useState<ArchiveCursorMode>('default');
-  const [hoveredName, setHoveredName] = useState<string | null>(null);
   const [wheelEngaged, setWheelEngaged] = useState(false);
 
   // Shared-element detail transition state
@@ -91,6 +91,7 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
   const stageContainerRef = useRef<HTMLDivElement>(null);
   const diamondRef = useRef<HTMLDivElement>(null);
   const bgTextRef = useRef<HTMLDivElement>(null);
+  const titleHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const engineRef = useRef<ArchiveEngineState>(
     createInitialArchiveEngineState(activeIndex),
@@ -125,13 +126,28 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
   useEffect(() => {
     onActiveAccentChange?.(active.accentHex);
     updatePreservedState({ selectedCorruptionIndex: activeIndex });
-  }, [active.accentHex, activeIndex, onActiveAccentChange, updatePreservedState]);
+    if (isInteractive) {
+      setAccentOverride(active.accentHex);
+    }
+  }, [active.accentHex, activeIndex, isInteractive, onActiveAccentChange, setAccentOverride, updatePreservedState]);
+
+  useEffect(() => {
+    const el = titleHeadingRef.current;
+    if (!el || capabilities.isTouchDevice || capabilities.reducedMotion) return;
+    return bindInteractiveDisplayHeading(el, {
+      maxTrackingShiftPx: 1.4,
+      maxDisplacementPx: 2.5,
+      maxScaleBoost: 0.018,
+    });
+  }, [active.id, capabilities.isTouchDevice, capabilities.reducedMotion]);
 
   useEffect(() => {
     return () => {
       clearDetailTimers();
+      clearTransientIfSource('corrupted-slot');
+      clearTransientIfSource('corrupted-drag');
     };
-  }, [clearDetailTimers]);
+  }, [clearDetailTimers, clearTransientIfSource]);
 
   const handleActiveIndexChange = useCallback(
     (nextIdx: number, dir: 1 | -1) => {
@@ -153,6 +169,7 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
         eng.T = Math.round(eng.s);
         return;
       }
+      const item = ARCHIVE_CORRUPTIONS[wrappedTarget];
       const dir: 1 | -1 = delta >= 0 ? 1 : -1;
       eng.lastDirection = dir;
       eng.settledIndex = wrappedTarget;
@@ -161,8 +178,13 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
       eng.T = Math.round(eng.s + delta);
       eng.burst = 0.75;
       playSfx('transition');
+      emitClickFeedback({
+        kind: 'corruption-select',
+        accentHex: item?.accentHex ?? active.accentHex,
+      });
+      hapticFeedbackController.triggerHaptic('select');
     },
-    [detailPhase, playSfx],
+    [active.accentHex, detailPhase, emitClickFeedback, playSfx],
   );
 
   const stepCarousel = useCallback(
@@ -173,6 +195,7 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
       const nextTargetSlot = Math.round(eng.T) + stepDelta;
       const wrappedTarget =
         ((nextTargetSlot % ARCHIVE_COUNT) + ARCHIVE_COUNT) % ARCHIVE_COUNT;
+      const item = ARCHIVE_CORRUPTIONS[wrappedTarget];
       eng.lastDirection = dir;
       eng.settledIndex = wrappedTarget;
       setNavDirection(dir);
@@ -180,8 +203,13 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
       eng.T = nextTargetSlot;
       eng.burst = 0.75;
       playSfx('transition');
+      emitClickFeedback({
+        kind: 'corruption-select',
+        accentHex: item?.accentHex ?? active.accentHex,
+      });
+      hapticFeedbackController.triggerHaptic('select');
     },
-    [detailPhase, playSfx],
+    [active.accentHex, detailPhase, emitClickFeedback, playSfx],
   );
 
   const openDetailForIndex = useCallback(
@@ -222,7 +250,13 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
       setDetailReveal(false);
       setUiRetracted(true);
       setDetailPhase('opening');
-      setCursorMode('default');
+      clearTransientIfSource('corrupted-slot');
+      clearTransientIfSource('corrupted-drag');
+      emitClickFeedback({
+        kind: 'corruption-select',
+        accentHex: targetItem.accentHex,
+      });
+      hapticFeedbackController.triggerHaptic('fracture');
       playSfx('shutter-open');
 
       try {
@@ -251,7 +285,14 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
 
       detailTimersRef.current = [tReveal, tOpen];
     },
-    [capabilities.reducedMotion, clearDetailTimers, detailPhase, playSfx],
+    [
+      capabilities.reducedMotion,
+      clearDetailTimers,
+      clearTransientIfSource,
+      detailPhase,
+      emitClickFeedback,
+      playSfx,
+    ],
   );
 
   const closeDetail = useCallback(
@@ -336,15 +377,18 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
     (slot: { virtualIndex: number; itemIndex: number; isCenter: boolean } | null) => {
       if (dragMetaRef.current.active || detailPhase !== 'closed') return;
       if (!slot) {
-        setCursorMode('default');
-        setHoveredName(null);
+        clearTransientIfSource('corrupted-slot');
         return;
       }
       const item = ARCHIVE_CORRUPTIONS[slot.itemIndex];
-      setHoveredName(item?.name ?? null);
-      setCursorMode(slot.isCenter ? 'inspect' : 'select');
+      setTransientInteraction({
+        mode: 'corruption-selection',
+        accentHex: item?.accentHex ?? active.accentHex,
+        label: slot.isCenter ? 'Inspect' : item?.name ?? null,
+        source: 'corrupted-slot',
+      });
     },
-    [detailPhase],
+    [active.accentHex, clearTransientIfSource, detailPhase, setTransientInteraction],
   );
 
   const handleSlotClick = useCallback(
@@ -359,6 +403,7 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
         openDetailForIndex(slot.itemIndex);
       } else {
         const eng = engineRef.current;
+        const item = ARCHIVE_CORRUPTIONS[slot.itemIndex];
         const dir: 1 | -1 = slot.r >= 0 ? 1 : -1;
         eng.lastDirection = dir;
         eng.settledIndex = slot.itemIndex;
@@ -367,9 +412,14 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
         eng.T = Math.round(eng.s + slot.r);
         eng.burst = 0.75;
         playSfx('transition');
+        emitClickFeedback({
+          kind: 'corruption-select',
+          accentHex: item?.accentHex ?? active.accentHex,
+        });
+        hapticFeedbackController.triggerHaptic('select');
       }
     },
-    [detailPhase, openDetailForIndex, playSfx],
+    [active.accentHex, detailPhase, emitClickFeedback, openDetailForIndex, playSfx],
   );
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -387,7 +437,12 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
 
     engineRef.current.dragging = true;
     engineRef.current.dragVelocity = 0;
-    setCursorMode('drag');
+    setTransientInteraction({
+      mode: 'horizontal-dragging',
+      accentHex: active.accentHex,
+      label: 'Drag',
+      source: 'corrupted-drag',
+    });
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -430,6 +485,7 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
 
     const eng = engineRef.current;
     eng.dragging = false;
+    clearTransientIfSource('corrupted-drag');
 
     if (meta.totalMovePx < 7) {
       eng.T = Math.round(eng.T);
@@ -439,14 +495,12 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
           detail: { clientX: e.clientX, clientY: e.clientY },
         }),
       );
-      setCursorMode('default');
       return;
     }
 
     const throwSlots = Math.max(-2.4, Math.min(2.4, eng.dragVelocity * 0.19));
     eng.T = Math.round(eng.T + throwSlots);
     eng.dragVelocity = 0;
-    setCursorMode('default');
     playSfx('transition');
   };
 
@@ -480,12 +534,6 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
     }
   };
 
-  const customCursorDisabled =
-    !isInteractive ||
-    capabilities.isTouchDevice ||
-    capabilities.reducedMotion ||
-    detailPhase !== 'closed';
-
   return (
     <div
       id="chamber-corruptions"
@@ -499,25 +547,19 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
         role="region"
         aria-roledescription="carousel"
         aria-label="Corrupted Artifacts Curved Carousel"
-        data-archive-cursor-zone={!customCursorDisabled ? 'true' : undefined}
         onKeyDown={handleStageKeyDown}
         onFocus={() => setWheelEngaged(true)}
         onBlur={() => setWheelEngaged(false)}
-        onPointerEnter={() => setCursorInside(true)}
         onPointerLeave={() => {
-          setCursorInside(false);
           setWheelEngaged(false);
-          setCursorMode('default');
-          setHoveredName(null);
+          clearTransientIfSource('corrupted-slot');
         }}
         onPointerDown={handleStagePointerDown}
         onPointerMove={handleStagePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
         onWheel={handleStageWheel}
-        className={`relative h-full w-full overflow-hidden select-none touch-pan-y focus-visible:outline-none ${
-          !customCursorDisabled ? 'cursor-none' : 'cursor-grab active:cursor-grabbing'
-        }`}
+        className="relative h-full w-full overflow-hidden select-none touch-pan-y focus-visible:outline-none"
       >
         <div
           ref={bgTextRef}
@@ -545,15 +587,6 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
           aria-hidden="true"
           className="rivalz-grain pointer-events-none absolute inset-0 z-10 opacity-35"
         />
-
-        <ArchiveCursor
-          active={cursorInside && !customCursorDisabled}
-          mode={cursorMode}
-          targetName={hoveredName}
-          accentHex={active.accentHex}
-          disabled={customCursorDisabled}
-          containerRef={stageContainerRef}
-        />
       </div>
 
       {/* IN-STAGE TOP HUD: Active Artifact Title & Navigation Controls */}
@@ -573,7 +606,11 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
               reducedMotion={capabilities.reducedMotion}
             >
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 mt-0.5">
-                <h1 className="font-tight text-2xl sm:text-3xl lg:text-4xl font-bold tracking-[-0.025em] text-[#F1EEF5]">
+                <h1
+                  ref={titleHeadingRef}
+                  data-interactive-typo="true"
+                  className="font-tight text-2xl sm:text-3xl lg:text-4xl font-bold tracking-[-0.025em] text-[#F1EEF5] will-change-transform"
+                >
                   {active.name}
                 </h1>
                 <span
@@ -595,6 +632,8 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
               type="button"
               onClick={() => stepCarousel(-1)}
               aria-label="Previous Corruption"
+              data-cursor="corruption-selection"
+              data-cursor-accent={active.accentHex}
               className="flex h-8 w-8 items-center justify-center border border-white/[0.14] bg-[#0B0910]/90 text-[#A8A3B3] hover:text-[#F1EEF5] hover:border-white/[0.32] transition-colors rivalz-focus"
             >
               <ChevronLeft size={15} />
@@ -603,6 +642,8 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
               type="button"
               onClick={() => stepCarousel(1)}
               aria-label="Next Corruption"
+              data-cursor="corruption-selection"
+              data-cursor-accent={active.accentHex}
               className="flex h-8 w-8 items-center justify-center border border-white/[0.14] bg-[#0B0910]/90 text-[#A8A3B3] hover:text-[#F1EEF5] hover:border-white/[0.32] transition-colors rivalz-focus"
             >
               <ChevronRight size={15} />
@@ -610,6 +651,9 @@ export const CorruptionExhibition: React.FC<CorruptionChamberProps> = ({
             <button
               type="button"
               onClick={() => openDetailForIndex(activeIndex)}
+              data-cursor="corruption-selection"
+              data-cursor-accent={active.accentHex}
+              data-cursor-label="Inspect"
               className="hidden sm:inline-flex items-center gap-1.5 border px-3 py-1.5 font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#F1EEF5] bg-[#0B0910]/90 hover:bg-[#14101D] transition-colors rivalz-focus"
               style={{ borderColor: `${active.accentHex}75` }}
             >

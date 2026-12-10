@@ -34,7 +34,7 @@ export const ApplyPage: React.FC = () => {
             Apply to Join Rivalz SMP
           </h1>
         </EditorialReveal>
-        <p className="max-w-[54ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
+        <p className="rivalz-prose max-w-[54ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">
           {BRAND_CONFIG.name} operates as an independent semi-private Minecraft
           SMP focused on survival, competition, and community. Membership is
           reviewed directly by the server administration.
@@ -64,7 +64,7 @@ export const ApplyPage: React.FC = () => {
             </div>
           </div>
 
-          <p className="text-sm leading-relaxed text-[#A4A0AC] max-w-[56ch]">
+          <p className="rivalz-prose text-sm leading-relaxed text-[#A4A0AC] max-w-[56ch]">
             Joining the Discord community does not automatically grant access to
             the Minecraft server. Official application instructions and review
             decisions are handled through the Rivalz SMP Discord portal.

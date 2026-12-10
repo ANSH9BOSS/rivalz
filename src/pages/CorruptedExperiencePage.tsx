@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useAudio } from '../engine/audio/AudioContext';
 import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
+import { globalMotionDirector } from '../engine/motion/GlobalMotionDirector';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import {
@@ -89,6 +90,7 @@ export const CorruptedExperiencePage: React.FC = () => {
       trigger: track,
       start: 'top top',
       end: 'bottom bottom',
+      invalidateOnRefresh: true,
       onUpdate: (self) => {
         if (
           !jumpingLockRef.current &&
@@ -102,44 +104,28 @@ export const CorruptedExperiencePage: React.FC = () => {
       },
     });
 
-    const onScrollFallback = () => {
-      if (
-        jumpingLockRef.current ||
-        restoringMount ||
-        isTransitioningRef.current
-      ) {
-        return;
-      }
-      const rect = track.getBoundingClientRect();
-      const scrollable = Math.max(1, track.offsetHeight - window.innerHeight);
-      const next = clamp01(-rect.top / scrollable);
-      targetProgressRef.current = next;
-      updatePreservedState({ corruptedScrollProgress: next });
+    const onResizeSync = () => {
+      st.refresh();
     };
     const cancelAutoScroll = () => {
       jumpingLockRef.current = false;
       scrollTweenRef.current?.kill();
     };
-    window.addEventListener('scroll', onScrollFallback, { passive: true });
-    window.addEventListener('resize', onScrollFallback, { passive: true });
+    window.addEventListener('resize', onResizeSync, { passive: true });
     window.addEventListener('wheel', cancelAutoScroll, { passive: true });
     window.addEventListener('touchstart', cancelAutoScroll, { passive: true });
 
     return () => {
       st.kill();
       scrollTweenRef.current?.kill();
-      window.removeEventListener('scroll', onScrollFallback);
-      window.removeEventListener('resize', onScrollFallback);
+      window.removeEventListener('resize', onResizeSync);
       window.removeEventListener('wheel', cancelAutoScroll);
       window.removeEventListener('touchstart', cancelAutoScroll);
     };
   }, [preservedStateRef, updatePreservedState]);
 
-  // Continuous reversible damped rAF director loop synchronizing DOM & WebGL morph refs
+  // Continuous reversible damped GlobalMotionDirector tick synchronizing DOM & WebGL morph refs
   useEffect(() => {
-    let rafId = 0;
-    let prevTime = performance.now();
-
     const applyState = (st: CorruptedDirectorState) => {
       corruptionsMorphRef.current.enter = 1;
       corruptionsMorphRef.current.exit = st.archiveExit;
@@ -194,9 +180,6 @@ export const CorruptedExperiencePage: React.FC = () => {
           corruptedChapterIndex: st.activeChapterIndex,
           corruptedScrollProgress: st.progress,
         });
-        window.requestAnimationFrame(() => {
-          window.dispatchEvent(new Event('resize'));
-        });
       }
 
       // Mount chambers on first visit and keep alive paused when offscreen (frameloop='never')
@@ -230,10 +213,7 @@ export const CorruptedExperiencePage: React.FC = () => {
       });
     };
 
-    const tick = (now: number) => {
-      const dt = Math.min(0.18, Math.max(0.001, (now - prevTime) / 1000));
-      prevTime = now;
-
+    const unsubTick = globalMotionDirector.subscribeTick((dt) => {
       if (capabilities.reducedMotion) {
         dampedProgressRef.current = targetProgressRef.current;
       } else {
@@ -249,12 +229,10 @@ export const CorruptedExperiencePage: React.FC = () => {
       }
 
       applyState(computeCorruptedDirectorState(dampedProgressRef.current));
-      rafId = window.requestAnimationFrame(tick);
-    };
+    });
 
-    rafId = window.requestAnimationFrame(tick);
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unsubTick();
       if (!isTransitioningRef.current) {
         updatePreservedState({
           corruptedScrollProgress: dampedProgressRef.current,

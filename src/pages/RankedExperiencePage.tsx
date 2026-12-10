@@ -16,6 +16,10 @@ import { minecraftAbilitySoundSynth } from '../engine/abilities/MinecraftSoundSy
 import { HierarchyHammerAbilityController } from '../engine/abilities/ParticleAndDebrisBuffer';
 import { useAudio } from '../engine/audio/AudioContext';
 import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
+import { hapticFeedbackController } from '../engine/interaction/HapticFeedbackController';
+import { useInteractionDirector } from '../engine/interaction/InteractionDirector';
+import { bindInteractiveDisplayHeading } from '../engine/interaction/InteractiveTypographyController';
+import { globalMotionDirector } from '../engine/motion/GlobalMotionDirector';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { ConceptMark } from '../components/brand/ConceptMark';
@@ -52,6 +56,8 @@ export const RankedExperiencePage: React.FC = () => {
   const { preferences, playSfx } = useAudio();
   const { isTransitioning } = useRouteTransition();
   const { menuOpen } = useCinematicDirector();
+  const { setAccentOverride, setTransientInteraction, clearTransientIfSource, emitClickFeedback } =
+    useInteractionDirector();
 
   const isTransitioningRef = useRef(isTransitioning);
   isTransitioningRef.current = isTransitioning;
@@ -75,6 +81,7 @@ export const RankedExperiencePage: React.FC = () => {
   const progressFillRef = useRef<HTMLDivElement>(null);
   const conduitBeamRef = useRef<HTMLDivElement>(null);
   const arrivalLayerRef = useRef<HTMLDivElement>(null);
+  const arrivalTitleRef = useRef<HTMLParagraphElement>(null);
   const chapterLayerRef = useRef<HTMLDivElement>(null);
 
   const directorRef = useRef<RankedDirectorState>(
@@ -177,6 +184,22 @@ export const RankedExperiencePage: React.FC = () => {
   ]);
 
   useEffect(() => {
+    const el = arrivalTitleRef.current;
+    if (!el || capabilities.isTouchDevice || capabilities.reducedMotion) return;
+    return bindInteractiveDisplayHeading(el, {
+      maxTrackingShiftPx: 1.6,
+      maxDisplacementPx: 2.5,
+      maxScaleBoost: 0.018,
+    });
+  }, [capabilities.isTouchDevice, capabilities.reducedMotion]);
+
+  useEffect(() => {
+    return () => {
+      clearTransientIfSource('ranked-drag');
+    };
+  }, [clearTransientIfSource]);
+
+  useEffect(() => {
     minecraftAbilitySoundSynth.syncSettings(
       !preferences.muted,
       preferences.masterVolume * preferences.sfxVolume,
@@ -206,6 +229,7 @@ export const RankedExperiencePage: React.FC = () => {
       trigger: track,
       start: 'top top',
       end: 'bottom bottom',
+      invalidateOnRefresh: true,
       onUpdate: (self) => {
         if (!jumpingLockRef.current && !isTransitioningRef.current) {
           targetProgressRef.current = clamp01(self.progress);
@@ -213,11 +237,8 @@ export const RankedExperiencePage: React.FC = () => {
       },
     });
 
-    const onScrollFallback = () => {
-      if (jumpingLockRef.current || isTransitioningRef.current) return;
-      const rect = track.getBoundingClientRect();
-      const scrollable = Math.max(1, track.offsetHeight - window.innerHeight);
-      targetProgressRef.current = clamp01(-rect.top / scrollable);
+    const onResizeSync = () => {
+      st.refresh();
     };
 
     const cancelAutoScroll = () => {
@@ -233,18 +254,11 @@ export const RankedExperiencePage: React.FC = () => {
     );
     observer.observe(track);
 
-    window.addEventListener('scroll', onScrollFallback, { passive: true });
-    window.addEventListener('resize', onScrollFallback, { passive: true });
+    window.addEventListener('resize', onResizeSync, { passive: true });
     window.addEventListener('wheel', cancelAutoScroll, { passive: true });
     window.addEventListener('touchstart', cancelAutoScroll, { passive: true });
 
-    let rafId = 0;
-    let prevTime = performance.now();
-
-    const tick = (now: number) => {
-      const dt = Math.min(0.18, Math.max(0.001, (now - prevTime) / 1000));
-      prevTime = now;
-
+    const unsubTick = globalMotionDirector.subscribeTick((dt) => {
       if (capabilities.reducedMotion) {
         dampedProgressRef.current = targetProgressRef.current;
       } else {
@@ -295,19 +309,14 @@ export const RankedExperiencePage: React.FC = () => {
         lastChapterRef.current = nextDirector.activeChapterIndex;
         setActiveChapterIndex(nextDirector.activeChapterIndex);
       }
-
-      rafId = window.requestAnimationFrame(tick);
-    };
-
-    rafId = window.requestAnimationFrame(tick);
+    });
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      unsubTick();
       st.kill();
       observer.disconnect();
       scrollTweenRef.current?.kill();
-      window.removeEventListener('scroll', onScrollFallback);
-      window.removeEventListener('resize', onScrollFallback);
+      window.removeEventListener('resize', onResizeSync);
       window.removeEventListener('wheel', cancelAutoScroll);
       window.removeEventListener('touchstart', cancelAutoScroll);
     };
@@ -372,8 +381,13 @@ export const RankedExperiencePage: React.FC = () => {
       eng.T = Math.round(eng.s + delta);
       setNavDirection(dir);
       setSelectedRankIndex(wrappedTarget);
+      emitClickFeedback({
+        kind: 'rank-select',
+        accentHex: tiers[wrappedTarget]?.gradient.from ?? '#F2BC45',
+      });
+      hapticFeedbackController.triggerHaptic('select');
     },
-    [tiers.length],
+    [emitClickFeedback, tiers],
   );
 
   const stepHierarchyCarousel = useCallback(
@@ -388,14 +402,27 @@ export const RankedExperiencePage: React.FC = () => {
       eng.T = nextTargetSlot;
       setNavDirection(dir);
       setSelectedRankIndex(wrappedTarget);
+      emitClickFeedback({
+        kind: 'rank-select',
+        accentHex: tiers[wrappedTarget]?.gradient.from ?? '#F2BC45',
+      });
+      hapticFeedbackController.triggerHaptic('select');
     },
-    [tiers.length],
+    [emitClickFeedback, tiers],
   );
 
-  const handleSelectRankFrom3D = useCallback((idx: number, dir: 1 | -1) => {
-    setNavDirection(dir);
-    setSelectedRankIndex(idx);
-  }, []);
+  const handleSelectRankFrom3D = useCallback(
+    (idx: number, dir: 1 | -1) => {
+      setNavDirection(dir);
+      setSelectedRankIndex(idx);
+      emitClickFeedback({
+        kind: 'rank-select',
+        accentHex: tiers[idx]?.gradient.from ?? '#F2BC45',
+      });
+      hapticFeedbackController.triggerHaptic('select');
+    },
+    [emitClickFeedback, tiers],
+  );
 
   // Horizontal drag + pointer parallax + keyboard controls (active during Chapter 02 Hierarchy)
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -441,6 +468,12 @@ export const RankedExperiencePage: React.FC = () => {
       }
       if (Math.abs(dxTotal) > 6) {
         meta.horizontalLocked = true;
+        setTransientInteraction({
+          mode: 'horizontal-dragging',
+          accentHex: tiers[selectedRankIndex]?.gradient.from ?? '#F2BC45',
+          label: 'Drag',
+          source: 'ranked-drag',
+        });
       } else {
         return;
       }
@@ -467,6 +500,7 @@ export const RankedExperiencePage: React.FC = () => {
 
   const finishStageDrag = () => {
     const meta = dragMetaRef.current;
+    clearTransientIfSource('ranked-drag');
     if (!meta.active) return;
     meta.active = false;
 
@@ -655,6 +689,10 @@ export const RankedExperiencePage: React.FC = () => {
           ? '#C04AE8'
           : '#F2BC45';
 
+  useEffect(() => {
+    setAccentOverride(dynamicAccentHex);
+  }, [dynamicAccentHex, setAccentOverride]);
+
   const trackHeightClass = capabilities.reducedMotion
     ? 'h-[160vh]'
     : 'h-[380vh] md:h-[420vh]';
@@ -712,14 +750,23 @@ export const RankedExperiencePage: React.FC = () => {
           className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end pb-16 sm:pb-20 will-change-[opacity]"
         >
           <div className="flex flex-col items-center gap-3 text-center">
-            <ConceptMark id="ranked" sizeClassName="w-16 h-16 sm:w-20 sm:h-20" />
-            <p className="font-display text-3xl sm:text-5xl font-bold tracking-[0.22em] text-[#E2E6EF] uppercase">
+            <div data-cursor="logo-interaction" className="pointer-events-auto">
+              <ConceptMark id="ranked" sizeClassName="w-16 h-16 sm:w-20 sm:h-20" />
+            </div>
+            <p
+              ref={arrivalTitleRef}
+              data-interactive-typo="true"
+              data-motion-fragment-text="true"
+              className="font-display text-3xl sm:text-5xl font-bold tracking-[0.22em] text-[#E2E6EF] uppercase will-change-transform"
+            >
               RANKED SMP
             </p>
             <button
               type="button"
               onClick={() => jumpToChapter(RANKED_CHAPTERS[1])}
-              className="pointer-events-auto mt-2 font-mono-tech text-[10px] uppercase tracking-[0.28em] text-[#8D95A5] hover:text-[#F2BC45] transition-colors"
+              data-cursor="button-hover"
+              data-cursor-accent="#F2BC45"
+              className="pointer-events-auto mt-2 font-mono-tech text-[10px] uppercase tracking-[0.28em] text-[#8D95A5] hover:text-[#F2BC45] transition-colors rivalz-focus"
             >
               01 · Arrival ↓
             </button>

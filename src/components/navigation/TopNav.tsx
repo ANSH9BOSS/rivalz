@@ -120,7 +120,7 @@ export const TopNav: React.FC<TopNavProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, [isTransitioning, pathname]);
 
-  // Subtle pointer-responsive response on the official Rivalz logo
+  // Subtle pointer-responsive response on the official Rivalz logo (sleeps when idle)
   useEffect(() => {
     if (capabilities.isTouchDevice || capabilities.reducedMotion) return;
     const header = headerRef.current;
@@ -132,6 +132,47 @@ export const TopNav: React.FC<TopNavProps> = ({
     let curX = 0;
     let curY = 0;
     let rafId = 0;
+    let prevMs = performance.now();
+
+    const stepTilt = (now: number) => {
+      const dt = Math.min(0.06, Math.max(0.001, (now - prevMs) / 1000));
+      prevMs = now;
+      const alpha = 1 - Math.exp(-12 * dt);
+      curX += (targetX - curX) * alpha;
+      curY += (targetY - curY) * alpha;
+
+      if (logoTiltRef.current) {
+        const settled =
+          Math.abs(targetX - curX) < 0.002 &&
+          Math.abs(targetY - curY) < 0.002 &&
+          targetX === 0 &&
+          targetY === 0;
+        if (settled) {
+          curX = 0;
+          curY = 0;
+          logoTiltRef.current.style.transform = 'none';
+          rafId = 0;
+          return;
+        }
+        logoTiltRef.current.style.transform = `perspective(500px) translate3d(${(curX * 3.2).toFixed(2)}px, ${(curY * 2.2).toFixed(2)}px, 0) rotateY(${(curX * 3.5).toFixed(2)}deg) rotateX(${(-curY * 3.0).toFixed(2)}deg)`;
+      }
+
+      if (
+        Math.abs(targetX - curX) > 0.002 ||
+        Math.abs(targetY - curY) > 0.002
+      ) {
+        rafId = requestAnimationFrame(stepTilt);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const wakeTilt = () => {
+      if (!rafId) {
+        prevMs = performance.now();
+        rafId = requestAnimationFrame(stepTilt);
+      }
+    };
 
     const onMove = (e: PointerEvent) => {
       const rect = header.getBoundingClientRect();
@@ -139,28 +180,20 @@ export const TopNav: React.FC<TopNavProps> = ({
       const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
       targetX = Math.max(-1, Math.min(1, nx));
       targetY = Math.max(-1, Math.min(1, ny));
+      wakeTilt();
     };
 
     const onLeave = () => {
       targetX = 0;
       targetY = 0;
-    };
-
-    const tick = () => {
-      curX += (targetX - curX) * 0.14;
-      curY += (targetY - curY) * 0.14;
-      if (logoTiltRef.current) {
-        logoTiltRef.current.style.transform = `perspective(500px) translate3d(${(curX * 3.2).toFixed(2)}px, ${(curY * 2.2).toFixed(2)}px, 0) rotateY(${(curX * 3.5).toFixed(2)}deg) rotateX(${(-curY * 3.0).toFixed(2)}deg)`;
-      }
-      rafId = requestAnimationFrame(tick);
+      wakeTilt();
     };
 
     header.addEventListener('pointermove', onMove, { passive: true });
     header.addEventListener('pointerleave', onLeave);
-    rafId = requestAnimationFrame(tick);
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       header.removeEventListener('pointermove', onMove);
       header.removeEventListener('pointerleave', onLeave);
     };
@@ -225,7 +258,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           onMouseEnter={() => prefetchRoute('/')}
           onFocus={() => prefetchRoute('/')}
           className="inline-flex items-center py-1 overflow-hidden transition-opacity duration-200 hover:opacity-95 rivalz-focus shrink-0"
-          data-cursor="navigation"
+          data-cursor="logo-interaction"
           data-cursor-label="Home"
           aria-label="Rivalz SMP home"
         >

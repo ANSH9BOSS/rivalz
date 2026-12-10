@@ -38,6 +38,11 @@ class NavbarAnimationControllerClass {
     }
   }
 
+  /**
+   * Beat 1 of dimensional route transition:
+   * Retracts logo smoothly toward the left viewport edge, navigation links upward,
+   * and menu trigger toward the right viewport edge.
+   */
   public animateNavbarOut(
     refs: NavbarDomRefs | null,
     options: { reducedMotion: boolean; isMobile: boolean },
@@ -65,7 +70,7 @@ class NavbarAnimationControllerClass {
             scaleX: 0,
             opacity: 0,
             transformOrigin: 'right center',
-            duration: 0.16 * durationScale,
+            duration: 0.15 * durationScale,
             ease: 'power2.in',
           },
           0,
@@ -76,10 +81,11 @@ class NavbarAnimationControllerClass {
         tl.to(
           refs.linkInners,
           {
-            yPercent: -115,
+            yPercent: -120,
+            x: 10,
             opacity: 0,
-            duration: 0.21 * durationScale,
-            stagger: 0.025,
+            duration: 0.2 * durationScale,
+            stagger: 0.024,
             ease: 'power3.in',
           },
           0,
@@ -90,7 +96,8 @@ class NavbarAnimationControllerClass {
         tl.to(
           refs.menuIconBars,
           {
-            scaleX: 0.15,
+            scaleX: 0.1,
+            x: 14,
             opacity: 0,
             transformOrigin: 'right center',
             duration: 0.18 * durationScale,
@@ -105,7 +112,8 @@ class NavbarAnimationControllerClass {
         tl.to(
           refs.menuLabelInner,
           {
-            yPercent: -115,
+            x: 18,
+            yPercent: -85,
             opacity: 0,
             duration: 0.19 * durationScale,
             ease: 'power3.in',
@@ -118,17 +126,22 @@ class NavbarAnimationControllerClass {
         tl.to(
           refs.logoInner,
           {
-            yPercent: -110,
+            x: -22,
+            yPercent: -80,
             opacity: 0,
-            duration: 0.24 * durationScale,
+            duration: 0.23 * durationScale,
             ease: 'power3.in',
           },
-          0.03,
+          0.02,
         );
       }
     });
   }
 
+  /**
+   * Beat 7 of dimensional route transition:
+   * Reconstructs the navbar cleanly from the viewport edges into locked registration.
+   */
   public animateNavbarIn(
     refs: NavbarDomRefs | null,
     options: { reducedMotion: boolean; isMobile: boolean },
@@ -154,8 +167,9 @@ class NavbarAnimationControllerClass {
       if (refs.logoInner) {
         tl.fromTo(
           refs.logoInner,
-          { yPercent: -108, opacity: 0 },
+          { x: -20, yPercent: -65, opacity: 0 },
           {
+            x: 0,
             yPercent: 0,
             opacity: 1,
             duration: 0.36 * durationScale,
@@ -168,9 +182,10 @@ class NavbarAnimationControllerClass {
       if (refs.linkInners.length > 0) {
         tl.fromTo(
           refs.linkInners,
-          { yPercent: 112, opacity: 0 },
+          { yPercent: 112, x: 8, opacity: 0 },
           {
             yPercent: 0,
+            x: 0,
             opacity: 1,
             duration: 0.34 * durationScale,
             stagger: 0.032,
@@ -183,8 +198,9 @@ class NavbarAnimationControllerClass {
       if (refs.menuLabelInner) {
         tl.fromTo(
           refs.menuLabelInner,
-          { yPercent: 112, opacity: 0 },
+          { x: 16, yPercent: 60, opacity: 0 },
           {
+            x: 0,
             yPercent: 0,
             opacity: 1,
             duration: 0.3 * durationScale,
@@ -197,9 +213,10 @@ class NavbarAnimationControllerClass {
       if (refs.menuIconBars.length > 0) {
         tl.fromTo(
           refs.menuIconBars,
-          { scaleX: 0.2, opacity: 0, transformOrigin: 'left center' },
+          { scaleX: 0.15, x: 12, opacity: 0, transformOrigin: 'right center' },
           {
             scaleX: 1,
+            x: 0,
             opacity: 1,
             duration: 0.28 * durationScale,
             stagger: 0.04,

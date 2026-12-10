@@ -3,7 +3,11 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BRAND_CONFIG } from '../../config/brand';
 import { useAudio } from '../../engine/audio/AudioContext';
+import { hapticFeedbackController } from '../../engine/interaction/HapticFeedbackController';
+import { interactionBus } from '../../engine/interaction/InteractionDirector';
 import { useIntro } from '../../engine/intro/IntroContext';
+import { CinematicCameraDirector } from '../../engine/motion/CameraDirector';
+import { globalMotionDirector } from '../../engine/motion/GlobalMotionDirector';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { StudioEnvironment } from '../../engine/rendering/StudioEnvironment';
 import { WebGLErrorBoundary } from '../../engine/rendering/WebGLCanvasHost';
@@ -286,12 +290,32 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
   const sweepLightRef = useRef<THREE.PointLight>(null);
   const rimLightRef = useRef<THREE.SpotLight>(null);
   const zoomCurrentRef = useRef(1);
+  const cameraDirectorRef = useRef<CinematicCameraDirector | null>(null);
+  const desiredCamPosRef = useRef(new THREE.Vector3(0, 0, 8));
+  const desiredCamLookRef = useRef(new THREE.Vector3(0, 0, 0));
+  if (!cameraDirectorRef.current) {
+    cameraDirectorRef.current = new CinematicCameraDirector();
+  }
   const boundsRef = useRef<LogoBoxBounds>({
     width: 5.5,
     height: 1.9,
     depth: 0.56,
     centerOffset: [0, 0, 0],
   });
+
+  // React smoothly when leaving Homepage via route transitions
+  useEffect(() => {
+    const camDir = cameraDirectorRef.current;
+    if (!camDir) return;
+    return globalMotionDirector.subscribeSceneExit((impulse) => {
+      camDir.triggerExitImpulse(
+        impulse.directionX,
+        impulse.directionY,
+        impulse.directionZ,
+        0.55,
+      );
+    });
+  }, []);
 
   // Load Anton webfont cleanly before building the GPU 4096px typography texture atlas
   useEffect(() => {
@@ -396,21 +420,26 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
     // Stage 01-04 smooth camera approach toward the emblem
     const introOffsetZ = (1 - THREE.MathUtils.smoothstep(introP, 0.04, 0.9)) * 2.15;
     const targetZ = Math.max(5.0, (baseDist + introOffsetZ) / zoomCurrentRef.current);
+    const targetCamX =
+      pointerRef.current.x * 0.12 * interact +
+      st.cameraYawBias * (isMobileViewport ? 0.35 : 1.0);
+    const targetCamY = pointerRef.current.y * 0.08 * interact;
 
-    camera.position.x = THREE.MathUtils.damp(
-      camera.position.x,
-      pointerRef.current.x * 0.12 * interact + st.cameraYawBias * (isMobileViewport ? 0.35 : 1.0),
-      4.8,
+    desiredCamPosRef.current.set(targetCamX, targetCamY, targetZ);
+    desiredCamLookRef.current.set(0, 0, 0);
+
+    cameraDirectorRef.current?.stepCameraRig(
+      camera,
       dt,
+      {
+        position: desiredCamPosRef.current,
+        lookAt: desiredCamLookRef.current,
+        bankRadians: -st.cameraYawBias * 0.012,
+        positionLambda: 5.4,
+        orientationLambda: 6.4,
+      },
+      reducedMotion,
     );
-    camera.position.y = THREE.MathUtils.damp(
-      camera.position.y,
-      pointerRef.current.y * 0.08 * interact,
-      4.8,
-      dt,
-    );
-    camera.position.z = THREE.MathUtils.damp(camera.position.z, targetZ, 4.8, dt);
-    camera.lookAt(0, 0, 0);
 
     const surfaceLum = THREE.MathUtils.smoothstep(introP, 0.14, 0.88);
     const rimEnergy = st.logoRimIntensity;
@@ -620,6 +649,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
   const handleClickLogo = () => {
     if (dragRef.current.movedDistance > 7) return;
     playSfx('logo-pulse');
+    hapticFeedbackController.triggerHaptic('tap');
     separatePulseRef.current = capabilities.reducedMotion ? 0 : 0.72;
   };
 
@@ -633,7 +663,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
         className={`relative w-full h-full select-none touch-pan-y ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
-        data-cursor="artwork3d"
+        data-cursor="logo-interaction"
         role="region"
         aria-label={`Interactive 3D ${BRAND_CONFIG.name} emblem`}
         onPointerEnter={() => {
@@ -643,6 +673,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
           hoveredRef.current = false;
           dragRef.current.dragging = false;
           setIsDragging(false);
+          interactionBus.clearTransientIfSource('hero-logo-drag');
         }}
         onPointerDown={(e) => {
           activePointersRef.current.set(e.pointerId, {
@@ -670,6 +701,12 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
           dragRef.current.velPitch = 0;
           dragRef.current.lastInteractionTime = performance.now();
           setIsDragging(true);
+          if (!capabilities.isTouchDevice) {
+            interactionBus.setTransientInteraction({
+              mode: 'model-rotation',
+              source: 'hero-logo-drag',
+            });
+          }
         }}
         onPointerMove={(e) => {
           if (activePointersRef.current.has(e.pointerId)) {
@@ -731,11 +768,13 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
           dragRef.current.dragging = false;
           dragRef.current.lastInteractionTime = performance.now();
           setIsDragging(false);
+          interactionBus.clearTransientIfSource('hero-logo-drag');
         }}
         onPointerCancel={(e) => {
           activePointersRef.current.delete(e.pointerId);
           dragRef.current.dragging = false;
           setIsDragging(false);
+          interactionBus.clearTransientIfSource('hero-logo-drag');
         }}
         onWheel={(e) => {
           // Only intercept intentional pinch/ctrl zoom so page scroll stays 100% smooth

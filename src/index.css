@@ -75,25 +75,26 @@
   outline-offset: 3px;
 }
 
-/* Hide native cursor only when custom cursor is actively attached, preserving text selection cursor */
+/* Hide native cursor only when custom cursor is actively attached, preserving text selection & form inputs */
 html.rivalz-custom-cursor,
 html.rivalz-custom-cursor * {
   cursor: none !important;
 }
 
 html.rivalz-custom-cursor p,
-html.rivalz-custom-cursor h1,
-html.rivalz-custom-cursor h2,
-html.rivalz-custom-cursor h3,
-html.rivalz-custom-cursor h4,
-html.rivalz-custom-cursor h5,
-html.rivalz-custom-cursor h6,
+html.rivalz-custom-cursor .rivalz-prose,
+html.rivalz-custom-cursor .rivalz-rules-copy,
 html.rivalz-custom-cursor code,
 html.rivalz-custom-cursor pre,
-html.rivalz-custom-cursor input,
+html.rivalz-custom-cursor input:not([type="range"]),
 html.rivalz-custom-cursor textarea,
 html.rivalz-custom-cursor [contenteditable="true"] {
   cursor: text !important;
+}
+
+html.rivalz-custom-cursor select,
+html.rivalz-custom-cursor [data-native-cursor="true"] {
+  cursor: auto !important;
 }
 
 html.rivalz-custom-cursor a,

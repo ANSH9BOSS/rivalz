@@ -101,7 +101,14 @@ const ConceptLogoStage: React.FC<ConceptCardProps> = ({
       onBlur={() => onHoverChange(null)}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      data-cursor="explore"
+      data-cursor={
+        id === 'corrupted'
+          ? 'corruption-selection'
+          : id === 'weapons'
+            ? 'weapon-selection'
+            : 'logo-interaction'
+      }
+      data-cursor-accent={spec.palette.accent}
       data-cursor-label={spec.title}
       aria-label={`Enter ${spec.title}`}
       className={`group relative flex flex-col justify-between text-left min-h-[420px] md:min-h-[480px] p-7 md:p-9 border transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] rivalz-focus overflow-hidden ${

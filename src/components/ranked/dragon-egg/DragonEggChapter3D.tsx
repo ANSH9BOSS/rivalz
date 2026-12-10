@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { interactionBus } from '../../../engine/interaction/InteractionDirector';
 import { disposeObject3D } from '../../../engine/rendering/StudioEnvironment';
 import { smoothRange } from '../../../scenes/hero/heroTimelineConfig';
 import { loadDragonEgg3D } from '../RankedAssetModels';
@@ -258,7 +259,7 @@ export const DragonEggChapter3D: React.FC<DragonEggChapter3DProps> = ({
   // Dispose textures, materials & geometries on unmount
   useEffect(() => {
     return () => {
-      document.body.style.cursor = '';
+      interactionBus.clearTransientIfSource('ranked-egg-player');
       blockGeos.dispose();
       materials.dispose();
       textures.dispose();
@@ -665,10 +666,15 @@ export const DragonEggChapter3D: React.FC<DragonEggChapter3DProps> = ({
             }}
             onPointerOver={(e) => {
               e.stopPropagation();
-              document.body.style.cursor = 'pointer';
+              interactionBus.setTransientInteraction({
+                mode: 'button-hover',
+                accentHex: player.accentHex,
+                label: player.name,
+                source: 'ranked-egg-player',
+              });
             }}
             onPointerOut={() => {
-              document.body.style.cursor = '';
+              interactionBus.clearTransientIfSource('ranked-egg-player');
             }}
           />
         ))}

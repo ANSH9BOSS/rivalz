@@ -1,6 +1,12 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAudio } from '../../engine/audio/AudioContext';
+import { hapticFeedbackController } from '../../engine/interaction/HapticFeedbackController';
+import { interactionBus } from '../../engine/interaction/InteractionDirector';
+import {
+  attachMagneticTarget,
+  type MagneticElementController,
+} from '../../engine/interaction/MagneticInteractionEngine';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import type { CursorState } from '../../types/brand';
@@ -31,9 +37,9 @@ type ButtonProps = BaseButtonProps &
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'relative overflow-hidden bg-[#8429E8] text-[#F4F2F7] hover:bg-[#7522D4] px-6 py-3 text-sm font-semibold tracking-[0.015em] border border-[#8429E8] hover:border-[#A855F7] transition-colors duration-200 min-h-[44px]',
+    'group relative overflow-hidden bg-[#8429E8] text-[#F4F2F7] hover:bg-[#7522D4] px-6 py-3 text-sm font-semibold tracking-[0.015em] border border-[#8429E8] hover:border-[#A855F7] transition-colors duration-200 min-h-[44px]',
   outlined:
-    'relative overflow-hidden bg-transparent text-[#F4F2F7] border border-[#F4F2F7]/22 hover:border-[#A855F7] hover:bg-[#121017]/75 px-6 py-3 text-sm font-medium tracking-[0.015em] transition-colors duration-200 min-h-[44px]',
+    'group relative overflow-hidden bg-transparent text-[#F4F2F7] border border-[#F4F2F7]/22 hover:border-[#A855F7] hover:bg-[#121017]/75 px-6 py-3 text-sm font-medium tracking-[0.015em] transition-colors duration-200 min-h-[44px]',
   textLink:
     'bg-transparent text-[#A4A0AC] hover:text-[#F4F2F7] px-1 py-1.5 text-sm font-medium transition-colors duration-200 min-h-[40px]',
   icon:
@@ -63,11 +69,46 @@ export const Button: React.FC<ButtonProps> = ({
   const { playSfx } = useAudio();
   const { navigateWithTransition } = useRouteTransition();
   const elRef = useRef<HTMLElement>(null);
+  const sheenRef = useRef<HTMLSpanElement>(null);
+  const magneticCtrlRef = useRef<MagneticElementController | null>(null);
 
   const enableMagnetic =
     (magnetic ?? (variant === 'primary' || variant === 'outlined')) &&
     !capabilities.isTouchDevice &&
-    !capabilities.reducedMotion;
+    !capabilities.reducedMotion &&
+    !rest.disabled;
+
+  const hasSheen =
+    (variant === 'primary' || variant === 'outlined') &&
+    !capabilities.reducedMotion &&
+    !capabilities.isTouchDevice;
+
+  useEffect(() => {
+    const el = elRef.current;
+    if (!el || !enableMagnetic) {
+      magneticCtrlRef.current?.destroy();
+      magneticCtrlRef.current = null;
+      return;
+    }
+    const ctrl = attachMagneticTarget(
+      el,
+      {
+        maxPullX: 5.0,
+        maxPullY: 3.6,
+        maxTiltDeg: 1.8,
+        approachRadiusPx: 22,
+        omega: 18,
+      },
+      sheenRef.current,
+    );
+    magneticCtrlRef.current = ctrl;
+    return () => {
+      ctrl.destroy();
+      if (magneticCtrlRef.current === ctrl) {
+        magneticCtrlRef.current = null;
+      }
+    };
+  }, [enableMagnetic]);
 
   const handleMouseEnter = (e: React.MouseEvent<HTMLElement>) => {
     playSfx('hover');
@@ -75,23 +116,30 @@ export const Button: React.FC<ButtonProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (!enableMagnetic || !elRef.current) return;
-    const rect = elRef.current.getBoundingClientRect();
-    const relX = (e.clientX - (rect.left + rect.width / 2)) / Math.max(1, rect.width / 2);
-    const relY = (e.clientY - (rect.top + rect.height / 2)) / Math.max(1, rect.height / 2);
-    const tx = Math.max(-4.5, Math.min(4.5, relX * 4.5));
-    const ty = Math.max(-3.5, Math.min(3.5, relY * 3.5));
-    elRef.current.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
+    if (!enableMagnetic) return;
+    magneticCtrlRef.current?.updateAtPointer(e.clientX, e.clientY);
   };
 
   const handlePointerLeave = () => {
-    if (!elRef.current) return;
-    elRef.current.style.transform = 'translate3d(0, 0, 0)';
+    magneticCtrlRef.current?.release();
   };
 
   const handleButtonClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     playSfx('click');
+    hapticFeedbackController.triggerHaptic('tap');
     onClick?.(e);
+  };
+
+  const handleExternalClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    playSfx('click');
+    interactionBus.emitClickFeedback({
+      kind: 'discord-link',
+      x: e.clientX,
+      y: e.clientY,
+      directionX: 0.72,
+      directionY: -0.72,
+    });
+    hapticFeedbackController.triggerHaptic('nav');
   };
 
   const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -107,19 +155,40 @@ export const Button: React.FC<ButtonProps> = ({
     }
     e.preventDefault();
     playSfx('click');
+    interactionBus.emitClickFeedback({
+      kind: 'navigation',
+      x: e.clientX,
+      y: e.clientY,
+      directionX: 0.72,
+      directionY: -0.72,
+    });
+    hapticFeedbackController.triggerHaptic('nav');
     navigateWithTransition(to);
   };
 
   const sharedClasses = `inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 select-none rivalz-focus will-change-transform ${
     capabilities.reducedMotion
       ? ''
-      : 'active:scale-[0.985] transition-[transform,colors,border-color,background-color] duration-200 ease-out'
+      : 'active:scale-[0.985] transition-[colors,border-color,background-color] duration-200 ease-out'
   } ${VARIANT_CLASSES[variant]} ${active ? 'text-[#F4F2F7]' : ''} ${className}`;
 
   const dataAttrs = {
     'data-cursor': cursor,
     ...(cursorLabel ? { 'data-cursor-label': cursorLabel } : {}),
   };
+
+  const innerContent = (
+    <>
+      {hasSheen && (
+        <span
+          ref={sheenRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200"
+        />
+      )}
+      {children}
+    </>
+  );
 
   if (to) {
     return (
@@ -133,7 +202,7 @@ export const Button: React.FC<ButtonProps> = ({
         onClick={handleLinkClick}
         {...dataAttrs}
       >
-        {children}
+        {innerContent}
       </Link>
     );
   }
@@ -149,10 +218,10 @@ export const Button: React.FC<ButtonProps> = ({
         onMouseEnter={handleMouseEnter}
         onPointerMove={enableMagnetic ? handlePointerMove : undefined}
         onPointerLeave={enableMagnetic ? handlePointerLeave : undefined}
-        onClick={() => playSfx('click')}
+        onClick={handleExternalClick}
         {...dataAttrs}
       >
-        {children}
+        {innerContent}
       </a>
     );
   }
@@ -169,7 +238,7 @@ export const Button: React.FC<ButtonProps> = ({
       {...dataAttrs}
       {...rest}
     >
-      {children}
+      {innerContent}
     </button>
   );
 };

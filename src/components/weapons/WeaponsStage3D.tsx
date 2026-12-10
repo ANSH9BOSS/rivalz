@@ -36,6 +36,10 @@ import {
   weaponAssetManager,
   type ArsenalWeaponInstance,
 } from '../../engine/arsenal/WeaponAssetManager';
+import { interactionBus } from '../../engine/interaction/InteractionDirector';
+import { stepPointerAccentLight } from '../../engine/interaction/PointerLightingController';
+import { CinematicCameraDirector } from '../../engine/motion/CameraDirector';
+import { globalMotionDirector } from '../../engine/motion/GlobalMotionDirector';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { StudioEnvironment } from '../../engine/rendering/StudioEnvironment';
 import { ThreeRealmsPostProcessing } from '../../engine/rendering/ThreeRealmsPostProcessing';
@@ -54,6 +58,7 @@ export interface WeaponsStage3DProps {
 }
 
 const SCRATCH_VEC_A = new THREE.Vector3();
+const SCRATCH_CAM_POS = new THREE.Vector3();
 
 /** Lightweight wing slot for neighboring weapons curving into pure black depth */
 const WingArchiveSlot: React.FC<{
@@ -156,6 +161,18 @@ const WingArchiveSlot: React.FC<{
   return (
     <group
       ref={rootRef}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        interactionBus.setTransientInteraction({
+          mode: 'weapon-selection',
+          accentHex: weapon.visualFx.primaryHex,
+          label: weapon.name,
+          source: 'weapons-wing-hover',
+        });
+      }}
+      onPointerOut={() => {
+        interactionBus.clearTransientIfSource('weapons-wing-hover');
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(weapon.id);
@@ -219,9 +236,10 @@ const ArsenalSceneContent: React.FC<{
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
   const prevInspectionActiveRef = useRef<boolean>(false);
 
-  // Curved 3D Typography & GPU Reality Fracture Pool
+  // Curved 3D Typography & GPU Reality Fracture Pool + Quaternion Camera Director
   const typography = useMemo(() => createReactiveTypographyEngine(), []);
   const fractureEngine = useMemo(() => createRealityFractureEngine(), []);
+  const cameraDirector = useMemo(() => new CinematicCameraDirector(), []);
   const typoMeshRef = useRef<THREE.Mesh>(null);
 
   // React state only updates when the rounded virtual center index shifts
@@ -232,6 +250,18 @@ const ArsenalSceneContent: React.FC<{
     state: director.experienceState,
     idx: slotWindowCenter,
   });
+
+  // Respond smoothly when leaving ARSENAL X via route navigation
+  useEffect(() => {
+    return globalMotionDirector.subscribeSceneExit((impulse) => {
+      cameraDirector.triggerExitImpulse(
+        impulse.directionX,
+        impulse.directionY,
+        impulse.directionZ,
+        0.65,
+      );
+    });
+  }, [cameraDirector]);
 
   // Dispose engines on unmount
   useEffect(() => {
@@ -382,7 +412,7 @@ const ArsenalSceneContent: React.FC<{
       onStateSync(snap.experienceState, archiveTick.activeIndex);
     }
 
-    // 1. Dynamic Lighting Director (smooth interpolation per weapon + Arrival spotlight sweep)
+    // 1. Dynamic Lighting Director + Reusable PointerLightingController accent sweep
     stepDynamicLightingDirector(
       {
         keyLight: keyLightRef.current,
@@ -403,6 +433,25 @@ const ArsenalSceneContent: React.FC<{
       },
     );
 
+    if (director.arrivalCompleted && accentLightRef.current) {
+      stepPointerAccentLight(
+        accentLightRef.current,
+        pointerNdc.x,
+        pointerNdc.y,
+        delta,
+        {
+          basePosition: [0, 1.05, 2.55],
+          spanX: 1.9,
+          spanY: 1.1,
+          baseIntensity: 1.35 + snap.explosionAmount * 0.45,
+          hoverBoostIntensity: 0.9,
+          targetColorHex: activeWeapon.visualFx.primaryHex,
+          reducedMotion: director.reducedMotion,
+          lambdaPos: 8.0,
+        },
+      );
+    }
+
     if (arrivalSpotRef.current) {
       arrivalSpotTargetRef.current.position.set(
         pointerNdc.x * 0.85,
@@ -412,47 +461,53 @@ const ArsenalSceneContent: React.FC<{
       arrivalSpotRef.current.target = arrivalSpotTargetRef.current;
     }
 
-    // 2. Camera Choreography across ARRIVAL -> ARCHIVE -> INSPECTION
+    // 2. Quaternion Camera Choreography across ARRIVAL -> ARCHIVE -> INSPECTION
     const inInspectNow = director.inspectionTarget > 0.5;
     if (!inInspectNow) {
       if (!director.arrivalCompleted) {
-        // Arrival: Start at z=7.4 looking at logo (z=3.35) & ARSENAL X (z=2.35),
-        // then smoothly pass forward through ARSENAL X toward Archive camera (z=4.55)
+        // Arrival: Start at z=7.35 looking at ARSENAL X, then smoothly glide into Archive
         const glideT = THREE.MathUtils.smoothstep(snap.arrivalProgress, 0.64, 1.0);
         const camZ = THREE.MathUtils.lerp(7.35, isMobile ? 5.25 : 4.55, glideT);
         const camX = pointerNdc.x * (0.28 - glideT * 0.08);
         const camY = THREE.MathUtils.lerp(0.24, 0.1, glideT) + pointerNdc.y * 0.14;
-        camera.position.set(camX, camY, camZ);
+        SCRATCH_CAM_POS.set(camX, camY, camZ);
         SCRATCH_VEC_A.set(0, 0.06, 0.25);
-        camera.lookAt(SCRATCH_VEC_A);
+        cameraDirector.snapTo(camera, SCRATCH_CAM_POS, SCRATCH_VEC_A);
       } else if (snap.inspectionBlend < 0.02) {
-        // Archive camera with subtle pointer parallax
         const archiveZ = isMobile ? 5.25 : 4.55;
-        camera.position.x = THREE.MathUtils.lerp(
-          camera.position.x,
+        SCRATCH_CAM_POS.set(
           pointerNdc.x * 0.24,
-          0.08,
-        );
-        camera.position.y = THREE.MathUtils.lerp(
-          camera.position.y,
           0.1 + pointerNdc.y * 0.14,
-          0.08,
-        );
-        camera.position.z = THREE.MathUtils.lerp(
-          camera.position.z,
           archiveZ,
-          0.09,
         );
         SCRATCH_VEC_A.set(0, 0.06, 0.1);
-        camera.lookAt(SCRATCH_VEC_A);
+        cameraDirector.stepCameraRig(
+          camera,
+          delta,
+          {
+            position: SCRATCH_CAM_POS,
+            lookAt: SCRATCH_VEC_A,
+            bankRadians: -archiveTick.velocity * 0.006,
+            positionLambda: 6.0,
+            orientationLambda: 7.2,
+          },
+          director.reducedMotion,
+        );
       } else {
-        // Exiting inspection back to archive
         const archiveZ = isMobile ? 5.25 : 4.55;
-        camera.position.x = THREE.MathUtils.lerp(camera.position.x, 0, 0.1);
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, 0.1, 0.1);
-        camera.position.z = THREE.MathUtils.lerp(camera.position.z, archiveZ, 0.1);
+        SCRATCH_CAM_POS.set(0, 0.1, archiveZ);
         SCRATCH_VEC_A.set(0, 0.06, 0.1);
-        camera.lookAt(SCRATCH_VEC_A);
+        cameraDirector.stepCameraRig(
+          camera,
+          delta,
+          {
+            position: SCRATCH_CAM_POS,
+            lookAt: SCRATCH_VEC_A,
+            positionLambda: 6.5,
+            orientationLambda: 7.5,
+          },
+          director.reducedMotion,
+        );
       }
     }
     prevInspectionActiveRef.current = inInspectNow;
@@ -702,6 +757,28 @@ const ArsenalSceneContent: React.FC<{
       {/* Active Centerpiece Weapon (Archive Center + Inspection + Exploded View) */}
       <group
         ref={centerGroupRef}
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          if (director.arrivalCompleted) {
+            interactionBus.setTransientInteraction({
+              mode:
+                director.inspectionTarget > 0.5
+                  ? explosionSlider > 0.02
+                    ? 'exploded-inspection'
+                    : 'model-rotation'
+                  : 'weapon-selection',
+              accentHex: activeWeapon.visualFx.primaryHex,
+              label:
+                director.inspectionTarget > 0.5
+                  ? null
+                  : 'Inspect',
+              source: 'weapons-center-hover',
+            });
+          }
+        }}
+        onPointerOut={() => {
+          interactionBus.clearTransientIfSource('weapons-center-hover');
+        }}
         onClick={(e) => {
           e.stopPropagation();
           if (director.arrivalCompleted && director.inspectionTarget < 0.5) {
@@ -729,6 +806,17 @@ const ArsenalSceneContent: React.FC<{
           maxDistance={activeWeapon.orientation.inspectMaxDist}
           minPolarAngle={0.08}
           maxPolarAngle={Math.PI - 0.08}
+          onStart={() => {
+            interactionBus.setTransientInteraction({
+              mode:
+                explosionSlider > 0.02 ? 'exploded-inspection' : 'model-rotation',
+              accentHex: activeWeapon.visualFx.primaryHex,
+              source: 'weapons-orbit',
+            });
+          }}
+          onEnd={() => {
+            interactionBus.clearTransientIfSource('weapons-orbit');
+          }}
         />
       )}
     </>

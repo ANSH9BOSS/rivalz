@@ -76,7 +76,8 @@ export const ArsenalDirectoryOverlay: React.FC<ArsenalDirectoryOverlayProps> = (
             type="button"
             onClick={onClose}
             aria-label="Close directory"
-            className="p-2 text-[#847F8E] hover:text-[#FFFFFF] transition-colors cursor-pointer"
+            data-cursor="button-hover"
+            className="p-2 text-[#847F8E] hover:text-[#FFFFFF] transition-colors rivalz-focus"
           >
             <X className="w-5 h-5" />
           </button>
@@ -150,7 +151,9 @@ export const ArsenalDirectoryOverlay: React.FC<ArsenalDirectoryOverlayProps> = (
                     onSelectWeapon(w.id);
                     onClose();
                   }}
-                  className={`w-full px-6 py-3.5 flex items-center justify-between gap-4 text-left transition-colors cursor-pointer ${
+                  data-cursor="weapon-selection"
+                  data-cursor-accent={w.visualFx.primaryHex}
+                  className={`w-full px-6 py-3.5 flex items-center justify-between gap-4 text-left transition-colors rivalz-focus ${
                     selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'
                   }`}
                 >

@@ -19,15 +19,23 @@ interface ContentRevealSpec {
 
 const CONTENT_REVEALS: Record<TransitionKind, ContentRevealSpec> = {
   home: {
-    initial: { opacity: 0 },
-    animate: { opacity: 1 },
-    duration: 0.34,
+    initial: { opacity: 0, scale: 0.992 },
+    animate: { opacity: 1, scale: 1 },
+    duration: 0.36,
     ease: MOTION_PERSONALITIES.luxury.ease,
   },
   concepts: {
-    initial: { opacity: 0, y: 12 },
-    animate: { opacity: 1, y: 0 },
-    duration: 0.36,
+    initial: {
+      opacity: 0,
+      y: 12,
+      clipPath: 'polygon(0 0, 100% 0, 100% 92%, 0 92%)',
+    },
+    animate: {
+      opacity: 1,
+      y: 0,
+      clipPath: 'polygon(0 0, 100% 0, 100% 100%, 0 100%)',
+    },
+    duration: 0.38,
     ease: MOTION_PERSONALITIES.experimental.ease,
   },
   corrupted: {
@@ -43,21 +51,37 @@ const CONTENT_REVEALS: Record<TransitionKind, ContentRevealSpec> = {
     ease: MOTION_PERSONALITIES.competitive.ease,
   },
   weapons: {
-    initial: { opacity: 0, y: 12 },
-    animate: { opacity: 1, y: 0 },
-    duration: 0.3,
+    initial: { opacity: 0, scale: 0.995 },
+    animate: { opacity: 1, scale: 1 },
+    duration: 0.32,
     ease: MOTION_PERSONALITIES.competitive.ease,
   },
   rules: {
-    initial: { opacity: 0, y: 10 },
-    animate: { opacity: 1, y: 0 },
-    duration: 0.3,
+    initial: {
+      opacity: 0,
+      y: 10,
+      clipPath: 'inset(0 0 8% 0)',
+    },
+    animate: {
+      opacity: 1,
+      y: 0,
+      clipPath: 'inset(0 0 0% 0)',
+    },
+    duration: 0.36,
     ease: MOTION_PERSONALITIES.luxury.ease,
   },
   'kit-rules': {
-    initial: { opacity: 0, x: 14 },
-    animate: { opacity: 1, x: 0 },
-    duration: 0.28,
+    initial: {
+      opacity: 0,
+      x: 14,
+      clipPath: 'inset(0 6% 0 0)',
+    },
+    animate: {
+      opacity: 1,
+      x: 0,
+      clipPath: 'inset(0 0% 0 0)',
+    },
+    duration: 0.34,
     ease: MOTION_PERSONALITIES.competitive.ease,
   },
   recipes: {
@@ -81,7 +105,7 @@ const CONTENT_REVEALS: Record<TransitionKind, ContentRevealSpec> = {
   luxury: {
     initial: { opacity: 0, y: 10 },
     animate: { opacity: 1, y: 0 },
-    duration: 0.3,
+    duration: 0.32,
     ease: MOTION_PERSONALITIES.luxury.ease,
   },
   competitive: {

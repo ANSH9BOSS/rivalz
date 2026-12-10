@@ -15,6 +15,7 @@ import {
 } from '../assets/AssetPreloader';
 import { useAudio } from '../audio/AudioContext';
 import { useCinematicDirector } from '../director/CinematicDirectorContext';
+import { globalMotionDirector } from '../motion/GlobalMotionDirector';
 import { usePerformance } from '../performance/PerformanceContext';
 import {
   navbarAnimationController,
@@ -22,10 +23,10 @@ import {
 } from './NavbarAnimationController';
 
 /**
- * Deterministic Phase 09 Transition State Machine:
- * IDLE -> EXITING -> LOADING -> ENTERING -> IDLE
+ * Deterministic Phase 14 Transition State Machine:
+ * IDLE -> EXITING -> PREPARING -> ENTERING -> IDLE
  */
-export type TransitionPhase = 'IDLE' | 'EXITING' | 'LOADING' | 'ENTERING';
+export type TransitionPhase = 'IDLE' | 'EXITING' | 'PREPARING' | 'ENTERING';
 
 export interface SharedElementRectSnapshot {
   id: ConceptId | 'home';
@@ -55,6 +56,7 @@ export interface EngineTransitionDriver {
       reducedMotion: boolean;
       fromMenu: boolean;
       sharedElement: SharedElementRectSnapshot | null;
+      targetLabel: string;
     },
   ) => Promise<void>;
   animateReveal: (
@@ -65,6 +67,7 @@ export interface EngineTransitionDriver {
       lightweight?: boolean;
       sharedElement: SharedElementRectSnapshot | null;
       targetPath: string;
+      targetLabel: string;
     },
   ) => Promise<void>;
   forceClear: () => void;
@@ -103,21 +106,47 @@ interface TransitionContextValue {
 
 const TransitionContext = createContext<TransitionContextValue | null>(null);
 
-function resolveRouteMeta(pathname: string): {
+const ROUTE_ACCENT_HEX: Record<TransitionKind, string> = {
+  home: '#8429E8',
+  concepts: '#8429E8',
+  corrupted: '#9B1DF5',
+  ranked: '#F2BC45',
+  weapons: '#FF6B24',
+  rules: '#A855F7',
+  'kit-rules': '#DF38FA',
+  recipes: '#9B1DF5',
+  status: '#8429E8',
+  support: '#8429E8',
+  luxury: '#8429E8',
+  competitive: '#F2BC45',
+  experimental: '#8429E8',
+  dashboard: '#8429E8',
+};
+
+export function resolveRouteMeta(pathname: string): {
   kind: TransitionKind;
   label: string;
+  accentHex: string;
 } {
   if (pathname.startsWith('/dashboard')) {
-    return { kind: 'dashboard', label: 'Staff Dashboard' };
+    return {
+      kind: 'dashboard',
+      label: 'Staff Dashboard',
+      accentHex: ROUTE_ACCENT_HEX.dashboard,
+    };
   }
   const exact = PUBLIC_ROUTES.find((r) => r.path === pathname);
   if (exact) {
-    return { kind: exact.transition, label: exact.label };
+    return {
+      kind: exact.transition,
+      label: exact.label,
+      accentHex: ROUTE_ACCENT_HEX[exact.transition] || '#8429E8',
+    };
   }
-  return { kind: 'luxury', label: 'Rivalz SMP' };
+  return { kind: 'luxury', label: 'Rivalz SMP', accentHex: '#8429E8' };
 }
 
-function normalizeTargetPath(to: string): string {
+export function normalizeTargetPath(to: string): string {
   const [rawPath] = to.split(/[?#]/);
   if (!rawPath) return '/';
   return rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
@@ -209,6 +238,12 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       setPreloadProgress(progress);
     });
   }, []);
+
+  // Sync route accent smoothly into GlobalMotionDirector
+  useEffect(() => {
+    const meta = resolveRouteMeta(location.pathname);
+    globalMotionDirector.setActiveEnvironmentAccent(meta.accentHex);
+  }, [location.pathname]);
 
   const setPhaseSynced = useCallback((next: TransitionPhase) => {
     phaseRef.current = next;
@@ -324,7 +359,9 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
     setMenuOpen(false);
     const runId = ++runIdRef.current;
     clearWatchdog();
+    globalMotionDirector.restoreFragmentedTexts();
     const meta = resolveRouteMeta(currentPath);
+    globalMotionDirector.setActiveEnvironmentAccent(meta.accentHex);
 
     setActiveTransition({
       id: runId,
@@ -351,6 +388,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       driverRef.current?.forceClear();
       realmFlightRef.current?.clearFlight();
       heroUiRetractRef.current?.(false);
+      globalMotionDirector.restoreFragmentedTexts();
       setActiveSharedLogoHidden(null);
       navbarAnimationController.resetImmediate(navbarRefsRef.current);
       setPhaseSynced('IDLE');
@@ -365,6 +403,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
             lightweight: true,
             sharedElement: null,
             targetPath: currentPath,
+            targetLabel: meta.label,
           })
         : Promise.resolve(),
       navbarAnimationController.animateNavbarIn(navbarRefsRef.current, {
@@ -429,14 +468,15 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       const shouldRetractHomeHero =
         fromPath === '/' && !fromMenu && !isLightweight;
 
-      const sharedElement =
-        !isLightweight && !isMobile
-          ? resolveSharedElement(targetPath, opts)
-          : null;
+      const sharedElement = !isLightweight
+        ? resolveSharedElement(targetPath, opts)
+        : null;
 
       if (sharedElement) {
         setActiveSharedLogoHidden(sharedElement.id);
       }
+
+      globalMotionDirector.setActiveEnvironmentAccent(meta.accentHex);
 
       const transitionRecord: ActiveTransitionMeta = {
         id: runId,
@@ -457,6 +497,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         driverRef.current?.forceClear();
         realmFlightRef.current?.clearFlight();
         heroUiRetractRef.current?.(false);
+        globalMotionDirector.restoreFragmentedTexts();
         setActiveSharedLogoHidden(null);
         navbarAnimationController.resetImmediate(navbarRefsRef.current);
         prevPathnameRef.current = targetPath;
@@ -465,14 +506,14 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         setPhaseSynced('IDLE');
         setActiveTransition(null);
-      }, 2600);
+      }, 2800);
 
       setActiveTransition(transitionRecord);
 
       // Begin genuine asset preloading in parallel immediately
       const preloadPromise = assetPreloader.preloadRoute(targetPath, 1850);
 
-      const alreadyCovered = phaseRef.current === 'LOADING';
+      const alreadyCovered = phaseRef.current === 'PREPARING';
 
       if (!alreadyCovered) {
         setPhaseSynced('EXITING');
@@ -482,10 +523,18 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
           playSfx('transition');
         }
 
+        // Beat 3: Signal active 3D stage to respond cleanly to navigation vector
+        const impulse = globalMotionDirector.emitSceneExitDirection(
+          fromPath,
+          targetPath,
+          meta.kind,
+        );
+
         if (shouldRetractHomeHero) {
           heroUiRetractRef.current?.(true);
         }
 
+        // Beats 1 + 2 + 4: Navbar retracts, active typography fragments, and destination transition covers viewport
         await Promise.all([
           !fromMenu && !isLightweight
             ? navbarAnimationController.animateNavbarOut(navbarRefsRef.current, {
@@ -493,10 +542,16 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
                 reducedMotion,
               })
             : Promise.resolve(),
+          !isLightweight && !fromMenu
+            ? globalMotionDirector.triggerTextFragmentExit({
+                direction: impulse.directionX >= 0 ? 1 : -1,
+                reducedMotion,
+              })
+            : Promise.resolve(),
           (async () => {
             if (shouldRetractHomeHero) {
               await new Promise<void>((r) =>
-                window.setTimeout(r, isMobile ? 65 : 100),
+                window.setTimeout(r, isMobile ? 55 : 85),
               );
               if (runIdRef.current !== runId) return;
             }
@@ -512,6 +567,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
                 reducedMotion,
                 fromMenu,
                 sharedElement,
+                targetLabel: meta.label,
               });
             }
           })(),
@@ -520,14 +576,15 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (runIdRef.current !== runId) return;
 
-      // LOADING phase: shutters are closed; wait cleanly for real asset readiness
-      setPhaseSynced('LOADING');
+      // PREPARING phase: shutters closed cleanly; await asset readiness & swap React route safely
+      setPhaseSynced('PREPARING');
       await preloadPromise;
       if (runIdRef.current !== runId) return;
 
       opts?.closeMenu?.();
       realmFlightRef.current?.clearFlight();
       heroUiRetractRef.current?.(false);
+      globalMotionDirector.restoreFragmentedTexts();
 
       prevPathnameRef.current = targetPath;
       navigate(to);
@@ -549,6 +606,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         playSfx('nav-enter');
       }
 
+      // Beats 5 + 6 + 7: Destination emerges, destination logo/typography materialize, navbar reconstructs
       await Promise.all([
         driverRef.current
           ? driverRef.current.animateReveal(meta.kind, {
@@ -557,6 +615,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
               lightweight: isLightweight,
               sharedElement,
               targetPath,
+              targetLabel: meta.label,
             })
           : Promise.resolve(),
         !isLightweight
@@ -595,6 +654,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       clearWatchdog();
       navbarAnimationController.killActive();
+      globalMotionDirector.restoreFragmentedTexts();
     };
   }, [clearWatchdog]);
 

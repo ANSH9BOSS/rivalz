@@ -249,7 +249,11 @@ export const HierarchyHammerChapterHud: React.FC<HierarchyHammerChapterHudProps>
             {viewMode === 'inspect' && (
               <div className="flex flex-wrap items-center justify-between w-full gap-4 text-[#8D95A5]">
                 <span className="text-[11px]">Drag to orbit · Scroll to zoom</span>
-                <label className="flex items-center gap-2 text-[11px]">
+                <label
+                  data-cursor="zoom"
+                  data-cursor-accent="#F2BC45"
+                  className="flex items-center gap-2 text-[11px]"
+                >
                   <span>Zoom</span>
                   <input
                     type="range"
@@ -258,6 +262,7 @@ export const HierarchyHammerChapterHud: React.FC<HierarchyHammerChapterHudProps>
                     step={0.1}
                     value={zoomDistance}
                     onChange={(e) => onChangeZoom(Number(e.target.value))}
+                    data-cursor="zoom"
                     className="accent-[#F2BC45] w-24"
                   />
                 </label>

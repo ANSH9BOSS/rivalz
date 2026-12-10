@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { createRivalzLogoMaterials } from '../../design-system/materials/logoMaterials';
+import { interactionBus } from '../../engine/interaction/InteractionDirector';
+import { stepPointerAccentLight } from '../../engine/interaction/PointerLightingController';
+import { slerpQuaternion } from '../../engine/motion/MotionQualityMath';
 import { ensureIndexedTangents } from '../../engine/rendering/StudioEnvironment';
 import type { QualityLevel } from '../../types/brand';
 import {
@@ -400,6 +403,9 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
   const separateMixRef = useRef(0);
   const currentYawRef = useRef(0);
   const currentPitchRef = useRef(0.015);
+  const currentRollRef = useRef(0);
+  const scratchEulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
+  const scratchTargetQuatRef = useRef(new THREE.Quaternion());
 
   const maxAniso = useMemo(
     () => Math.min(gl.capabilities.getMaxAnisotropy(), 16),
@@ -637,12 +643,24 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
           ? 1 + (heroSt.logoScale - 1) * 0.65
           : heroSt.logoScale;
 
-        rootRef.current.rotation.y = currentYawRef.current;
-        rootRef.current.rotation.x = currentPitchRef.current;
         rootRef.current.rotation.z = THREE.MathUtils.damp(
-          rootRef.current.rotation.z,
+          currentRollRef.current,
           idleRoll + scrollRoll,
           5.0,
+          dt,
+        );
+        currentRollRef.current = rootRef.current.rotation.z;
+        scratchEulerRef.current.set(
+          currentPitchRef.current,
+          currentYawRef.current,
+          currentRollRef.current,
+          'YXZ',
+        );
+        scratchTargetQuatRef.current.setFromEuler(scratchEulerRef.current);
+        slerpQuaternion(
+          rootRef.current.quaternion,
+          scratchTargetQuatRef.current,
+          14,
           dt,
         );
         rootRef.current.position.x = THREE.MathUtils.damp(
@@ -691,8 +709,19 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
         const targetY = levitationY + scrollP * 0.42;
         const targetZ = hoverMixRef.current * 0.07 * interactWeight - scrollP * 2.1;
 
-        rootRef.current.rotation.y = currentYawRef.current;
-        rootRef.current.rotation.x = currentPitchRef.current;
+        scratchEulerRef.current.set(
+          currentPitchRef.current,
+          currentYawRef.current,
+          0,
+          'YXZ',
+        );
+        scratchTargetQuatRef.current.setFromEuler(scratchEulerRef.current);
+        slerpQuaternion(
+          rootRef.current.quaternion,
+          scratchTargetQuatRef.current,
+          14,
+          dt,
+        );
         rootRef.current.position.y = THREE.MathUtils.damp(
           rootRef.current.position.y,
           targetY,
@@ -709,41 +738,67 @@ export const RivalzLogo3D: React.FC<RivalzLogo3DProps> = ({
     }
 
     if (sweepLightRef?.current) {
-      const targetLx =
-        introP < 0.85
-          ? THREE.MathUtils.lerp(-3.2, 2.8, THREE.MathUtils.smoothstep(introP, 0.08, 0.82))
-          : px * 2.4 + 0.3;
-      const targetLy =
-        introP < 0.85
-          ? THREE.MathUtils.lerp(-0.4, 0.8, THREE.MathUtils.smoothstep(introP, 0.1, 0.8))
-          : 1.0 + py * 0.95;
-
-      sweepLightRef.current.position.x = THREE.MathUtils.damp(
-        sweepLightRef.current.position.x,
-        targetLx,
-        4.6,
-        dt,
-      );
-      sweepLightRef.current.position.y = THREE.MathUtils.damp(
-        sweepLightRef.current.position.y,
-        targetLy,
-        4.6,
-        dt,
-      );
-      sweepLightRef.current.intensity = THREE.MathUtils.damp(
-        sweepLightRef.current.intensity,
-        (3.8 + hoverMixRef.current * 1.6) *
-          (0.28 + 0.72 * surfaceLum) *
-          (heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.6),
-        4.5,
-        dt,
-      );
+      if (introP < 0.85) {
+        const targetLx = THREE.MathUtils.lerp(
+          -3.2,
+          2.8,
+          THREE.MathUtils.smoothstep(introP, 0.08, 0.82),
+        );
+        const targetLy = THREE.MathUtils.lerp(
+          -0.4,
+          0.8,
+          THREE.MathUtils.smoothstep(introP, 0.1, 0.8),
+        );
+        sweepLightRef.current.position.x = THREE.MathUtils.damp(
+          sweepLightRef.current.position.x,
+          targetLx,
+          4.6,
+          dt,
+        );
+        sweepLightRef.current.position.y = THREE.MathUtils.damp(
+          sweepLightRef.current.position.y,
+          targetLy,
+          4.6,
+          dt,
+        );
+        sweepLightRef.current.intensity = THREE.MathUtils.damp(
+          sweepLightRef.current.intensity,
+          (3.8 + hoverMixRef.current * 1.6) *
+            (0.28 + 0.72 * surfaceLum) *
+            (heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.6),
+          4.5,
+          dt,
+        );
+      } else {
+        const rimScale = heroSt ? heroSt.logoRimIntensity : 1 - scrollP * 0.6;
+        stepPointerAccentLight(sweepLightRef.current, px, py, dt, {
+          basePosition: [0.3, 1.0, sweepLightRef.current.position.z],
+          spanX: 2.4,
+          spanY: 0.95,
+          baseIntensity: (3.6 + hoverMixRef.current * 1.5) * rimScale,
+          hoverBoostIntensity: 1.2 * rimScale,
+          reducedMotion,
+          lambdaPos: 5.8,
+        });
+      }
     }
   });
 
   return (
     <group
       ref={rootRef}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        hoveredRef.current = true;
+        interactionBus.setTransientInteraction({
+          mode: 'logo-interaction',
+          source: 'rivalz-logo-3d',
+        });
+      }}
+      onPointerOut={() => {
+        hoveredRef.current = false;
+        interactionBus.clearTransientIfSource('rivalz-logo-3d');
+      }}
       onClick={(e) => {
         e.stopPropagation();
         onClickLogo?.();

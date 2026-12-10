@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
 import { useAudio } from '../engine/audio/AudioContext';
+import { hapticFeedbackController } from '../engine/interaction/HapticFeedbackController';
+import { interactionBus } from '../engine/interaction/InteractionDirector';
 
 export function useCopyServerIp() {
   const { playSfx } = useAudio();
@@ -28,11 +30,19 @@ export function useCopyServerIp() {
         textarea.style.opacity = '0';
         document.body.appendChild(textarea);
         textarea.select();
-        document.execCommand('copy');
+        const copiedOk = document.execCommand('copy');
         document.body.removeChild(textarea);
+        if (!copiedOk) {
+          throw new Error('Clipboard command declined');
+        }
       }
       setCopied(true);
       playSfx('copy');
+      hapticFeedbackController.triggerHaptic('copy');
+      interactionBus.emitClickFeedback({
+        kind: 'copy-success',
+        label: 'IP COPIED',
+      });
       if (timerRef.current) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => setCopied(false), 2200);
       return true;

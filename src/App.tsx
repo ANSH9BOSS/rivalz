@@ -14,6 +14,8 @@ import { IntroProvider } from './engine/intro/IntroContext';
 import { PerformanceProvider } from './engine/performance/PerformanceContext';
 import { CinematicDirectorProvider } from './engine/director/CinematicDirectorContext';
 import { TransitionProvider } from './engine/transitions/TransitionContext';
+import { InteractionDirectorProvider } from './engine/interaction/InteractionDirector';
+import { ContextualCursorRenderer } from './components/interaction/ContextualCursorRenderer';
 import { PublicLayout } from './layouts/public/PublicLayout';
 import { CinematicLoader } from './components/transitions/CinematicLoader';
 import { CinematicTransitionEngine } from './components/transitions/CinematicTransitionEngine';
@@ -50,6 +52,12 @@ const PlaceholderRoutePage = React.lazy(() =>
 );
 const ApplyPage = React.lazy(() =>
   import('./pages/ApplyPage').then((m) => ({ default: m.ApplyPage })),
+);
+const RulesPage = React.lazy(() =>
+  import('./pages/RulesPage').then((m) => ({ default: m.RulesPage })),
+);
+const KitRulesPage = React.lazy(() =>
+  import('./pages/KitRulesPage').then((m) => ({ default: m.KitRulesPage })),
 );
 
 const RouteFallback: React.FC = () => (
@@ -111,37 +119,9 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
               path="/concepts/weapons"
               element={<WeaponsExperiencePage />}
             />
-            <Route
-              path="/rules"
-              element={
-                <PlaceholderRoutePage
-                  title="Server Rules"
-                  eyebrow="Semi-Private Governance"
-                  summary="Official RivalzSmp conduct and competitive fair-play regulations."
-                  facts={[
-                    { label: 'Format', value: 'Semi-Private Competitive SMP' },
-                    { label: 'Maces', value: 'Unlimited under approved kit rules' },
-                  ]}
-                  minecraftAssetId="minecraft:enchanted_book"
-                />
-              }
-            />
+            <Route path="/rules" element={<RulesPage />} />
             <Route path="/apply" element={<ApplyPage />} />
-            <Route
-              path="/kit-rules"
-              element={
-                <PlaceholderRoutePage
-                  title="Kit Rules"
-                  eyebrow="Competitive Format"
-                  summary="Approved weapon classes, Mace permissions, and combat loadout constraints."
-                  facts={[
-                    { label: 'Mace Policy', value: 'Unlimited under approved kit rules' },
-                    { label: 'Ranked Exclusive', value: 'Hierarchy Hammer (#1 Only)' },
-                  ]}
-                  minecraftAssetId="minecraft:mace"
-                />
-              }
-            />
+            <Route path="/kit-rules" element={<KitRulesPage />} />
             <Route
               path="/recipes"
               element={
@@ -228,9 +208,12 @@ export default function App() {
             <BrowserRouter>
               <CinematicDirectorProvider>
                 <TransitionProvider>
-                  <CinematicLoader />
-                  <CinematicTransitionEngine />
-                  <AppRoutes onHeroReady={handleHeroReady} />
+                  <InteractionDirectorProvider>
+                    <CinematicLoader />
+                    <CinematicTransitionEngine />
+                    <ContextualCursorRenderer />
+                    <AppRoutes onHeroReady={handleHeroReady} />
+                  </InteractionDirectorProvider>
                 </TransitionProvider>
               </CinematicDirectorProvider>
             </BrowserRouter>
