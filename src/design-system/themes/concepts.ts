@@ -91,7 +91,8 @@ export const CONCEPT_THEMES: Record<ConceptId, ConceptTheme> = {
     },
     motionPersonality: 'competitive',
     geometryStyle: 'forged-blade',
-    statusNote: 'Interactive 33-weapon Spatial Archive, 3D Inspection, Ability Arena, and Relic Exhibition active.',
+    statusNote:
+      'Interactive ARSENAL X spatial exhibition, 33-weapon curved archive, Reality Fracture transitions, and exploded inspection active.',
   },
 };
 
