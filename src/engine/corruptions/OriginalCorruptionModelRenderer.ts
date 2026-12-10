@@ -7,6 +7,7 @@ import {
 import type { WattDampedRuntime } from './WattTransformationEngine';
 
 export interface CorruptionSculptureHandle {
+  kind: CorruptionEntry['id'];
   group: THREE.Group;
   modelPivot: THREE.Group;
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
@@ -83,6 +84,7 @@ export async function createCorruptionSculpture(
   group.add(rimLight);
 
   return {
+    kind: entry.id,
     group,
     modelPivot,
     mesh,
@@ -105,6 +107,8 @@ export function updateCorruptionSculptureFrame(
     inspectMode: boolean;
     reducedMotion: boolean;
     transitionWeight: number;
+    transitionKind?: 'enter' | 'exit' | 'idle';
+    demoSuppression?: number;
     chamberExit: number;
   },
 ): void {
@@ -116,27 +120,98 @@ export function updateCorruptionSculptureFrame(
     inspectMode,
     reducedMotion,
     transitionWeight,
+    transitionKind = 'idle',
+    demoSuppression = 0,
     chamberExit,
   } = opts;
 
-  const { group, modelPivot, mesh, rimLight } = handle;
+  const { kind, group, modelPivot, mesh, rimLight } = handle;
   const mat = mesh.material;
 
   const clampedDt = Math.min(0.05, Math.max(0.001, dt));
+  const demoAlpha = Math.max(0, 1 - demoSuppression);
+  group.visible = demoAlpha > 0.01;
+  if (!group.visible) {
+    rimLight.intensity = 0;
+    return;
+  }
+
   const exitScale = Math.max(0.001, 1 - chamberExit * 0.28);
   const weightScale = Math.max(0.001, transitionWeight);
   const pulseBoost =
     1 + watt.killBurst * 0.12 + watt.unlockShock * 0.14 - watt.deathDrop * 0.08;
-  const scaleTarget = Math.max(
+  const baseScaleTarget = Math.max(
     0.001,
-    watt.corruptionScaleGain * pulseBoost * exitScale * weightScale,
+    watt.corruptionScaleGain * pulseBoost * exitScale * weightScale * demoAlpha,
   );
-  group.scale.setScalar(scaleTarget);
+
+  // Signature per-corruption entry/exit kinematics (§17)
+  const tInv = 1 - transitionWeight;
+  let offX = 0;
+  let offY = 0;
+  let offZ = 0;
+  let sigRotY = 0;
+  let sigRotZ = 0;
+  let sx = 1;
+  let sy = 1;
+
+  if (!reducedMotion && tInv > 0.005) {
+    switch (kind) {
+      case 'clown':
+        sigRotY = tInv * Math.PI * 0.85 * (transitionKind === 'exit' ? -1 : 1);
+        offY = tInv * 0.32;
+        break;
+      case 'darkness':
+        offY = -tInv * 0.55;
+        sx = 1 - tInv * 0.35;
+        sy = 1 - tInv * 0.35;
+        break;
+      case 'ender':
+        // Quantized spatial warp + snap
+        sx = 1 - tInv * 0.65;
+        sy = 1 + tInv * 0.55;
+        break;
+      case 'breeze':
+        offX = tInv * 1.45 * (transitionKind === 'exit' ? 1 : -1);
+        sigRotZ = -tInv * 0.28;
+        break;
+      case 'fire':
+        offY = (transitionKind === 'exit' ? 1 : -1) * tInv * 0.65;
+        break;
+      case 'velocity':
+        offZ = (transitionKind === 'exit' ? -1 : 1) * tInv * 1.8;
+        sigRotZ = tInv * 0.22;
+        break;
+      case 'health': {
+        const beat = 1 + Math.sin(tInv * Math.PI * 2) * 0.14;
+        sx = beat;
+        sy = beat;
+        break;
+      }
+      case 'invin':
+        offY = tInv * 0.72;
+        break;
+      case 'ocean':
+        offY = -tInv * 0.45;
+        sigRotZ = Math.sin(tInv * Math.PI) * 0.14;
+        break;
+    }
+  }
+
+  group.scale.set(
+    baseScaleTarget * sx,
+    baseScaleTarget * sy,
+    baseScaleTarget,
+  );
+  group.position.x += offX;
+  group.position.y += offY;
+  group.position.z += offZ;
 
   // Selective emissive intensity reflects -3 depletion vs +2..+5 awakening
   mat.emissiveIntensity =
     (watt.emissiveStrength * 0.68 + watt.killBurst * 0.72 + watt.unlockShock * 0.95) *
     transitionWeight *
+    demoAlpha *
     (1 - chamberExit * 0.85);
 
   if (watt.negativeDistortion > 0.55) {
@@ -150,6 +225,7 @@ export function updateCorruptionSculptureFrame(
   rimLight.intensity =
     (1.6 + watt.emissiveStrength * 1.5 + watt.unlockShock * 1.8) *
     transitionWeight *
+    demoAlpha *
     (1 - chamberExit);
 
   if (reducedMotion || inspectMode) {
@@ -172,14 +248,14 @@ export function updateCorruptionSculptureFrame(
 
   modelPivot.position.set(0, floatY, 0);
 
-  const targetRotY = pointerNdc.x * 0.36 + Math.sin(elapsed * 0.6) * 0.09;
+  const targetRotY = pointerNdc.x * 0.36 + Math.sin(elapsed * 0.6) * 0.09 + sigRotY;
   const targetRotX = -pointerNdc.y * 0.18 + Math.cos(elapsed * 0.5) * 0.03;
   const rotAlpha = 1 - Math.exp(-clampedDt * 6.0);
   modelPivot.rotation.y = THREE.MathUtils.lerp(modelPivot.rotation.y, targetRotY, rotAlpha);
   modelPivot.rotation.x = THREE.MathUtils.lerp(modelPivot.rotation.x, targetRotX, rotAlpha);
   modelPivot.rotation.z = THREE.MathUtils.lerp(
     modelPivot.rotation.z,
-    -pointerNdc.x * 0.045 + unstableTiltZ,
+    -pointerNdc.x * 0.045 + unstableTiltZ + sigRotZ,
     rotAlpha,
   );
 }

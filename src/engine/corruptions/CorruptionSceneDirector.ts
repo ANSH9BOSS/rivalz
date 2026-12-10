@@ -27,11 +27,21 @@ import {
   type WattReactorHandle,
 } from './WattReactorRenderer';
 import {
+  CORRUPTION_POWERS_V7,
+  getPowerGateForWatt,
+  type PowerDemoCategory,
+} from '../../data/corruptionPowersV7';
+import {
   computeWattVisualTarget,
   createInitialWattRuntime,
   stepWattRuntime,
   type WattDampedRuntime,
 } from './WattTransformationEngine';
+import {
+  CorruptionAbilitySimulationEngine,
+  type SimulationUiSnapshot,
+} from './v7/CorruptionAbilitySimulationEngine';
+import { CorruptionDemonstrationStage } from './v7/CorruptionDemonstrationStage';
 
 export interface CorruptionCameraPreset {
   desktopCamPos: [number, number, number];
@@ -142,11 +152,17 @@ export class CorruptionSceneDirector {
   public readonly wattReactor: WattReactorHandle;
   public readonly wattRuntime: WattDampedRuntime;
   public readonly inspectTarget = new THREE.Vector3(0, 0.12, 0);
+  public readonly simEngine = new CorruptionAbilitySimulationEngine();
+  public readonly demoStage: CorruptionDemonstrationStage;
 
   private activeEntry: CorruptionEntry;
   private activeWatt: WattLevel;
   private preparingSeq = -1;
   private disposed = false;
+
+  private demoActive = false;
+  private demoCategory: PowerDemoCategory = 'active';
+  private demoBlend = 0;
 
   // Authoritative damped camera state (never fights OrbitControls when inspectMode === true)
   private readonly currentCamPos = new THREE.Vector3(-0.08, 0.24, 5.55);
@@ -167,7 +183,12 @@ export class CorruptionSceneDirector {
       this.activeEntry.decorativeVisual.accentHex,
       this.activeEntry.decorativeVisual.secondaryHex,
     );
+    this.demoStage = new CorruptionDemonstrationStage(
+      this.activeEntry.id,
+      this.activeEntry.decorativeVisual.accentHex,
+    );
     this.root.add(this.wattReactor.group);
+    this.root.add(this.demoStage.root);
     void this.setCorruption(safeIdx, true);
   }
 
@@ -181,7 +202,13 @@ export class CorruptionSceneDirector {
   public setCorruption(index: number, immediate = false): void {
     const wrapped = this.wrapIndex(index);
     const entry = CORRUPTION_ENTRIES[wrapped];
+    const changed = entry.id !== this.activeEntry.id;
     this.activeEntry = entry;
+
+    if (changed) {
+      this.demoActive = false;
+      this.demoStage.setCorruptionTheme(entry.id, entry.decorativeVisual.accentHex);
+    }
 
     const req = this.transitionEngine.requestSwitch(wrapped, immediate);
     if (req.disposedImmediate) {
@@ -191,6 +218,43 @@ export class CorruptionSceneDirector {
     if (req.shouldPrepareNow) {
       void this.prepareAndMount(wrapped, req.seq, immediate);
     }
+  }
+
+  public startDemo(category: PowerDemoCategory, playAudio = false): boolean {
+    const spec = CORRUPTION_POWERS_V7[this.activeEntry.id];
+    const gate = getPowerGateForWatt(spec, category, this.activeWatt);
+    if (!gate.allowed) {
+      return false;
+    }
+    this.demoCategory = category;
+    this.demoActive = true;
+    this.demoStage.setCorruptionTheme(
+      this.activeEntry.id,
+      this.activeEntry.decorativeVisual.accentHex,
+    );
+    this.simEngine.start(this.activeEntry.id, category, playAudio);
+    return true;
+  }
+
+  public replayDemo(playAudio = false): void {
+    if (!this.demoActive) return;
+    this.simEngine.start(this.activeEntry.id, this.demoCategory, playAudio);
+  }
+
+  public resetDemo(): void {
+    this.simEngine.start(this.activeEntry.id, this.demoCategory, false);
+  }
+
+  public returnToSculpture(): void {
+    this.demoActive = false;
+  }
+
+  public isDemoActive(): boolean {
+    return this.demoActive;
+  }
+
+  public getDemoSnapshot(): SimulationUiSnapshot {
+    return this.simEngine.getSnapshot();
   }
 
   private async prepareAndMount(
@@ -268,6 +332,15 @@ export class CorruptionSceneDirector {
     const prev = this.activeWatt;
     this.activeWatt = nextWatt;
     this.wattReactor.setWattLevel(nextWatt);
+
+    // §14: If Watt polarity changes mid-demonstration and locks the running power, cancel cleanly
+    if (this.demoActive) {
+      const spec = CORRUPTION_POWERS_V7[this.activeEntry.id];
+      const gate = getPowerGateForWatt(spec, this.demoCategory, nextWatt);
+      if (!gate.allowed) {
+        this.demoActive = false;
+      }
+    }
 
     if (eventKind === 'kill' || nextWatt > prev) {
       this.wattRuntime.killBurst = 1.0;
@@ -347,6 +420,40 @@ export class CorruptionSceneDirector {
       ? { role: null, object: null }
       : this.reactive.performRaycast(camera, rayRoots, false);
 
+    // Smooth in-scene blend between Sculpture showcase and 20-TPS Demonstration stage
+    const blendTarget = this.demoActive ? 1.0 : 0.0;
+    if (reducedMotion) {
+      this.demoBlend = blendTarget;
+    } else {
+      this.demoBlend = THREE.MathUtils.lerp(
+        this.demoBlend,
+        blendTarget,
+        1 - Math.exp(-clampedDt * 8.0),
+      );
+      if (Math.abs(this.demoBlend - blendTarget) < 0.004) {
+        this.demoBlend = blendTarget;
+      }
+    }
+
+    // Advance deterministic 20 TPS ability simulation when demo visible
+    const simInterpAlpha =
+      this.demoActive && this.demoBlend > 0.22
+        ? this.simEngine.advanceFrame(clampedDt)
+        : 0;
+    this.demoStage.syncFrame(
+      this.simEngine,
+      simInterpAlpha,
+      this.demoBlend * (1 - chamberExit),
+      elapsed,
+    );
+
+    const transitionKind =
+      this.transitionEngine.state === 'EXITING'
+        ? 'exit'
+        : this.transitionEngine.state === 'ENTERING'
+          ? 'enter'
+          : 'idle';
+
     // Update the strictly SINGLE mounted corruption + environment slot
     const slot = this.transitionEngine.mounted;
     if (slot) {
@@ -362,6 +469,8 @@ export class CorruptionSceneDirector {
         inspectMode,
         reducedMotion,
         transitionWeight: slot.progress,
+        transitionKind,
+        demoSuppression: 0,
         chamberExit,
       });
 
@@ -373,12 +482,8 @@ export class CorruptionSceneDirector {
         watt: this.wattRuntime,
         hoveredObject: hover.object,
         transitionAlpha: slot.progress,
-        transitionKind:
-          this.transitionEngine.state === 'EXITING'
-            ? 'exit'
-            : this.transitionEngine.state === 'ENTERING'
-              ? 'enter'
-              : 'idle',
+        transitionKind,
+        demoSuppression: 0,
         chamberExit,
         reducedMotion,
       });
@@ -398,8 +503,25 @@ export class CorruptionSceneDirector {
 
     // Single camera owner: director ONLY moves camera when NOT under OrbitControls inspectMode
     if (!inspectMode) {
-      const [cx, cy, cz] = isMobile ? preset.mobileCamPos : preset.desktopCamPos;
-      const [lx, ly, lz] = isMobile ? preset.mobileLookAt : preset.desktopLookAt;
+      const [scx, scy, baseScz] = isMobile ? preset.mobileCamPos : preset.desktopCamPos;
+      const [slx, sly, slz] = isMobile ? preset.mobileLookAt : preset.desktopLookAt;
+      const isNarrowPortrait = camera.aspect < 0.75;
+      const scz = isNarrowPortrait ? Math.max(baseScz, 7.8) : baseScz;
+
+      // Subtle breathing pullback during active ability effects around the sculpture
+      const dcx = scx;
+      const dcy = scy + 0.08;
+      const dcz = scz + (isNarrowPortrait ? 0.55 : 0.42);
+      const dlx = slx;
+      const dly = sly;
+      const dlz = slz;
+
+      const cx = THREE.MathUtils.lerp(scx, dcx, this.demoBlend);
+      const cy = THREE.MathUtils.lerp(scy, dcy, this.demoBlend);
+      const cz = THREE.MathUtils.lerp(scz, dcz, this.demoBlend);
+      const lx = THREE.MathUtils.lerp(slx, dlx, this.demoBlend);
+      const ly = THREE.MathUtils.lerp(sly, dly, this.demoBlend);
+      const lz = THREE.MathUtils.lerp(slz, dlz, this.demoBlend);
 
       const parallaxX = reducedMotion ? 0 : this.reactive.pointerNdc.x * 0.14;
       const parallaxY = reducedMotion ? 0 : this.reactive.pointerNdc.y * 0.09;
@@ -412,7 +534,7 @@ export class CorruptionSceneDirector {
         this.currentLookAt.copy(this.desiredLookAt);
         this.camInitialized = true;
       } else {
-        const camAlpha = 1 - Math.exp(-clampedDt * 5.0);
+        const camAlpha = 1 - Math.exp(-clampedDt * (this.demoBlend > 0.02 && this.demoBlend < 0.98 ? 8.5 : 5.5));
         this.currentCamPos.lerp(this.desiredCamPos, camAlpha);
         this.currentLookAt.lerp(this.desiredLookAt, camAlpha);
       }
@@ -425,6 +547,8 @@ export class CorruptionSceneDirector {
   public dispose(): void {
     this.disposed = true;
     this.transitionEngine.disposeAll(this.root);
+    this.root.remove(this.demoStage.root);
+    this.demoStage.dispose();
     this.root.remove(this.wattReactor.group);
     this.wattReactor.dispose();
   }

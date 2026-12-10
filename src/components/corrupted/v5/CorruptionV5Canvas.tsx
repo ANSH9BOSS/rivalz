@@ -8,17 +8,33 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CORRUPTION_ENTRIES, type WattLevel } from '../../../data/corruptionRegistry';
+import type { PowerDemoCategory } from '../../../data/corruptionPowersV7';
 import { CorruptionSceneDirector } from '../../../engine/corruptions/CorruptionSceneDirector';
+import type { SimulationUiSnapshot } from '../../../engine/corruptions/v7/CorruptionAbilitySimulationEngine';
 import type { InteractiveHitRole } from '../../../engine/corruptions/ReactiveEnvironmentController';
 import { StudioEnvironment } from '../../../engine/rendering/StudioEnvironment';
 import { attachWebGLContextSafety } from '../../../engine/rendering/webglContextSafety';
 import { WebGLErrorBoundary } from '../../../engine/rendering/WebGLCanvasHost';
 import type { ChamberMorphSignal } from '../corruptedTimelineConfig';
 
+export interface DemoCommandSignal {
+  seq: number;
+  action: 'activate' | 'replay' | 'reset' | 'return';
+  category: PowerDemoCategory;
+  playAudio: boolean;
+}
+
+export interface DemoStatusPayload {
+  active: boolean;
+  snapshot: SimulationUiSnapshot | null;
+}
+
 interface CorruptionV5CanvasProps {
   activeIndex: number;
   wattLevel: WattLevel;
   wattEventSeq: { seq: number; kind: 'kill' | 'death' | 'reset' | 'select' };
+  demoCommand?: DemoCommandSignal;
+  onDemoStatusChange?: (status: DemoStatusPayload) => void;
   isActive: boolean;
   inspectMode: boolean;
   isMobile: boolean;
@@ -70,9 +86,9 @@ const SelectiveBloomPipeline: React.FC<{
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-      0.24,
-      0.38,
-      0.86,
+      0.22,
+      0.36,
+      0.88,
     );
     const outputPass = new OutputPass();
 
@@ -89,7 +105,6 @@ const SelectiveBloomPipeline: React.FC<{
       renderTarget.dispose();
       pipelineRef.current = null;
     };
-    // Rebuild composer ONLY when core WebGL instances or enabled state change (never every pixel resize!)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, enabled, gl, scene]);
 
@@ -119,6 +134,8 @@ interface DirectorRigProps {
   activeIndex: number;
   wattLevel: WattLevel;
   wattEventSeq: { seq: number; kind: 'kill' | 'death' | 'reset' | 'select' };
+  demoCommand?: DemoCommandSignal;
+  onDemoStatusChange?: (status: DemoStatusPayload) => void;
   inspectMode: boolean;
   isMobile: boolean;
   reducedMotion: boolean;
@@ -132,6 +149,8 @@ const CorruptionDirectorRig: React.FC<DirectorRigProps> = ({
   activeIndex,
   wattLevel,
   wattEventSeq,
+  demoCommand,
+  onDemoStatusChange,
   inspectMode,
   isMobile,
   reducedMotion,
@@ -144,6 +163,9 @@ const CorruptionDirectorRig: React.FC<DirectorRigProps> = ({
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const accentLightRef = useRef<THREE.PointLight>(null);
   const lastHoverRoleRef = useRef<InteractiveHitRole>(null);
+  const lastDemoReportMsRef = useRef(0);
+  const lastDemoActiveRef = useRef(false);
+  const lastDemoTickRef = useRef(-1);
 
   const director = useMemo(
     () => new CorruptionSceneDirector(activeIndex, wattLevel),
@@ -166,6 +188,25 @@ const CorruptionDirectorRig: React.FC<DirectorRigProps> = ({
   useEffect(() => {
     director.setWattLevel(wattLevel, wattEventSeq.kind);
   }, [director, wattEventSeq.kind, wattEventSeq.seq, wattLevel]);
+
+  useEffect(() => {
+    if (!demoCommand || demoCommand.seq === 0) return;
+    if (demoCommand.action === 'activate') {
+      director.startDemo(demoCommand.category, demoCommand.playAudio);
+    } else if (demoCommand.action === 'replay') {
+      director.replayDemo(demoCommand.playAudio);
+    } else if (demoCommand.action === 'reset') {
+      director.resetDemo();
+    } else if (demoCommand.action === 'return') {
+      director.returnToSculpture();
+    }
+    const active = director.isDemoActive();
+    lastDemoActiveRef.current = active;
+    onDemoStatusChange?.({
+      active,
+      snapshot: active ? director.getDemoSnapshot() : null,
+    });
+  }, [demoCommand, director, onDemoStatusChange]);
 
   useEffect(() => {
     const dom = gl.domElement;
@@ -262,6 +303,22 @@ const CorruptionDirectorRig: React.FC<DirectorRigProps> = ({
       lastHoverRoleRef.current = role;
       onHoverRoleChange?.(role);
     }
+
+    const active = director.isDemoActive();
+    const nowMs = performance.now();
+    if (
+      active !== lastDemoActiveRef.current ||
+      (active && nowMs - lastDemoReportMsRef.current > 120)
+    ) {
+      const snap = active ? director.getDemoSnapshot() : null;
+      const tickNow = snap?.tick ?? -1;
+      if (active !== lastDemoActiveRef.current || tickNow !== lastDemoTickRef.current) {
+        lastDemoActiveRef.current = active;
+        lastDemoTickRef.current = tickNow;
+        lastDemoReportMsRef.current = nowMs;
+        onDemoStatusChange?.({ active, snapshot: snap });
+      }
+    }
   });
 
   return (
@@ -300,6 +357,8 @@ export const CorruptionV5Canvas: React.FC<CorruptionV5CanvasProps> = ({
   activeIndex,
   wattLevel,
   wattEventSeq,
+  demoCommand,
+  onDemoStatusChange,
   isActive,
   inspectMode,
   isMobile,
@@ -341,7 +400,7 @@ export const CorruptionV5Canvas: React.FC<CorruptionV5CanvasProps> = ({
     <WebGLErrorBoundary fallback={fallback}>
       <Canvas
         frameloop={isActive ? 'always' : 'never'}
-        dpr={isSoftwareGl ? 1 : isMobile ? [1, 1.5] : [1, 2]}
+        dpr={isSoftwareGl ? 0.75 : isMobile ? [1, 1.5] : [1, 2]}
         camera={{
           position: [isMobile ? 0 : -0.08, isMobile ? 0.16 : 0.24, isMobile ? 6.45 : 5.55],
           fov: 40,
@@ -368,6 +427,8 @@ export const CorruptionV5Canvas: React.FC<CorruptionV5CanvasProps> = ({
           activeIndex={activeIndex}
           wattLevel={wattLevel}
           wattEventSeq={wattEventSeq}
+          demoCommand={demoCommand}
+          onDemoStatusChange={onDemoStatusChange}
           inspectMode={inspectMode}
           isMobile={isMobile}
           reducedMotion={reducedMotion}

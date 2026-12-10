@@ -236,6 +236,21 @@ export function createWattReactor(
   channelMotes.frustumCulled = false;
   coreGroup.add(channelMotes);
 
+  // Subtle awakening pulse ring triggered cleanly upon reaching +2 Watts
+  const wakeRingGeo = trackGeo(new THREE.RingGeometry(0.18, 0.23, 8));
+  const wakeRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: initialAccentHex,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  const wakeRing = new THREE.Mesh(wakeRingGeo, wakeRingMat);
+  wakeRing.visible = false;
+  coreGroup.add(wakeRing);
+
   const polarityLight = new THREE.PointLight(
     new THREE.Color(initialAccentHex),
     1.5,
@@ -336,6 +351,17 @@ export function createWattReactor(
 
     const coreScale = 0.84 + watt.normalizedEnergy * 0.28 + watt.unlockShock * 0.18;
     coreCube.scale.setScalar(coreScale);
+
+    if (watt.unlockShock > 0.02) {
+      wakeRing.visible = true;
+      const expand = 1 + (1 - watt.unlockShock) * 2.1;
+      wakeRing.scale.setScalar(expand);
+      wakeRing.rotation.z = elapsed * 1.4;
+      wakeRingMat.color.copy(_colorA);
+      wakeRingMat.opacity = watt.unlockShock * 0.78 * (1 - chamberExit);
+    } else {
+      wakeRing.visible = false;
+    }
 
     if (!reducedMotion) {
       const clampedDt = Math.min(0.05, Math.max(0.001, dt));

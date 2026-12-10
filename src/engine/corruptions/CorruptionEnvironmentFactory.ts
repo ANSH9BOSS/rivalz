@@ -50,6 +50,7 @@ export interface CorruptionEnvironmentInstance {
     hoveredObject: THREE.Object3D | null;
     transitionAlpha: number;
     transitionKind: 'enter' | 'exit' | 'idle';
+    demoSuppression?: number;
     chamberExit: number;
     reducedMotion: boolean;
   }) => void;
@@ -260,6 +261,46 @@ export function createCorruptionEnvironment(
         placePedestalBlock(x, midY, z, isCorner ? baseMat : trimMat, isCorner);
       }
     }
+
+    // Grounded subtle radial accent reflection pool on top dais surface (matching image_4574c3f7 aesthetic)
+    const poolCanvas = document.createElement('canvas');
+    poolCanvas.width = 64;
+    poolCanvas.height = 64;
+    const pCtx = poolCanvas.getContext('2d');
+    const accentByKind: Record<CorruptionChoreographyKind, string> = {
+      clown: 'rgba(255, 54, 71, 0.42)',
+      darkness: 'rgba(142, 136, 153, 0.34)',
+      ender: 'rgba(135, 60, 255, 0.44)',
+      breeze: 'rgba(94, 234, 212, 0.36)',
+      fire: 'rgba(255, 107, 26, 0.46)',
+      velocity: 'rgba(34, 211, 238, 0.4)',
+      health: 'rgba(244, 63, 94, 0.42)',
+      invin: 'rgba(234, 179, 8, 0.38)',
+      ocean: 'rgba(56, 189, 248, 0.42)',
+    };
+    if (pCtx) {
+      const grad = pCtx.createRadialGradient(32, 32, 2, 32, 32, 31);
+      grad.addColorStop(0, accentByKind[kind]);
+      grad.addColorStop(0.55, 'rgba(18, 16, 26, 0.22)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      pCtx.fillStyle = grad;
+      pCtx.fillRect(0, 0, 64, 64);
+    }
+    const poolTex = new THREE.CanvasTexture(poolCanvas);
+    poolTex.colorSpace = THREE.SRGBColorSpace;
+    ownedTextures.push(poolTex);
+    const poolMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        map: poolTex,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    const poolPlane = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.8, 2.8)), poolMat);
+    poolPlane.rotation.x = -Math.PI / 2;
+    poolPlane.position.set(0, topY + 0.008, 0);
+    architectureGroup.add(poolPlane);
   };
 
   /**
@@ -387,22 +428,6 @@ export function createCorruptionEnvironment(
       group.add(card);
       registerProp(card, 'card', i * 1.15, true);
     });
-
-    voxelCount = 24;
-    const pGeo = trackGeo(new THREE.BoxGeometry(0.072, 0.072, 0.072));
-    const pMat = trackMat(new THREE.MeshBasicMaterial({ color: '#FFFFFF' }));
-    instancedVoxels = new THREE.InstancedMesh(pGeo, pMat, voxelCount);
-    instancedVoxels.frustumCulled = false;
-    voxelSeeds = new Float32Array(voxelCount * 3);
-    for (let i = 0; i < voxelCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      voxelSeeds[i * 3] = side * (1.05 + Math.random() * 1.7);
-      voxelSeeds[i * 3 + 1] = -0.8 + Math.random() * 2.4;
-      voxelSeeds[i * 3 + 2] = -0.2 - Math.random() * 1.6;
-      _color.set(i % 2 === 0 ? '#FF3647' : i % 3 === 0 ? '#C718FF' : '#F4F1EA');
-      instancedVoxels.setColorAt(i, _color);
-    }
-    group.add(instancedVoxels);
   }
 
   // =========================================================================
@@ -434,22 +459,6 @@ export function createCorruptionEnvironment(
     buildStackedColumn(2.08, -1.45, -1.35, [obsMat, obsMat, cryingMat, obsMat, obsMat], cryingMat, 'monolith', 1.0);
     buildStackedColumn(-1.38, -1.45, -1.65, [cryingMat, obsMat, obsMat], undefined, 'monolith', 1.8);
     buildStackedColumn(1.38, -1.45, -1.65, [obsMat, cryingMat, obsMat], undefined, 'monolith', 2.4);
-
-    voxelCount = 22;
-    const sGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.1, 0.1));
-    const sMat = trackMat(new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.55 }));
-    instancedVoxels = new THREE.InstancedMesh(sGeo, sMat, voxelCount);
-    instancedVoxels.frustumCulled = false;
-    voxelSeeds = new Float32Array(voxelCount * 3);
-    for (let i = 0; i < voxelCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      voxelSeeds[i * 3] = side * (1.1 + Math.random() * 1.75);
-      voxelSeeds[i * 3 + 1] = -1.1 + Math.random() * 2.5;
-      voxelSeeds[i * 3 + 2] = -0.3 - Math.random() * 1.6;
-      _color.set(i % 4 === 0 ? '#7C3AED' : '#2C2736');
-      instancedVoxels.setColorAt(i, _color);
-    }
-    group.add(instancedVoxels);
   }
 
   // =========================================================================
@@ -862,22 +871,6 @@ export function createCorruptionEnvironment(
       })
       .catch(() => {});
 
-    voxelCount = 20;
-    const hGeo = trackGeo(new THREE.BoxGeometry(0.068, 0.068, 0.068));
-    const hMat = trackMat(new THREE.MeshBasicMaterial({ color: '#FFFFFF' }));
-    instancedVoxels = new THREE.InstancedMesh(hGeo, hMat, voxelCount);
-    instancedVoxels.frustumCulled = false;
-    voxelSeeds = new Float32Array(voxelCount * 3);
-    for (let i = 0; i < voxelCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      voxelSeeds[i * 3] = side * (1.0 + Math.random() * 1.75);
-      voxelSeeds[i * 3 + 1] = -0.9 + Math.random() * 2.2;
-      voxelSeeds[i * 3 + 2] = -0.2 - Math.random() * 1.4;
-      _color.set(i % 3 === 0 ? '#10B981' : '#F43F5E');
-      instancedVoxels.setColorAt(i, _color);
-    }
-    group.add(instancedVoxels);
-
     customUpdater = (elapsed, _dt, watt, reducedMotion) => {
       const bpmFreq = 1.0 + watt.normalizedEnergy * 0.55;
       const phase = ((elapsed * bpmFreq) % 1 + 1) % 1;
@@ -915,22 +908,6 @@ export function createCorruptionEnvironment(
     buildStackedColumn(2.05, -1.42, -1.55, [quartzMat, quartzMat, ironMat, goldMat], quartzMat, 'bastion', 1.1);
     buildStackedColumn(-1.35, -1.42, -1.8, [ironMat, goldMat], quartzMat, 'bastion', 1.8);
     buildStackedColumn(1.35, -1.42, -1.8, [ironMat, goldMat], quartzMat, 'bastion', 2.4);
-
-    voxelCount = 20;
-    const bGeo = trackGeo(new THREE.BoxGeometry(0.1, 0.1, 0.1));
-    const bMat = trackMat(new THREE.MeshBasicMaterial({ color: '#FFFFFF' }));
-    instancedVoxels = new THREE.InstancedMesh(bGeo, bMat, voxelCount);
-    instancedVoxels.frustumCulled = false;
-    voxelSeeds = new Float32Array(voxelCount * 3);
-    for (let i = 0; i < voxelCount; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      voxelSeeds[i * 3] = side * (1.2 + Math.random() * 1.45);
-      voxelSeeds[i * 3 + 1] = -0.8 + Math.random() * 2.1;
-      voxelSeeds[i * 3 + 2] = -1.0 - Math.random() * 0.9;
-      _color.set(i % 3 === 0 ? '#FEF08A' : i % 2 === 0 ? '#EAB308' : '#E2E8F0');
-      instancedVoxels.setColorAt(i, _color);
-    }
-    group.add(instancedVoxels);
   }
 
   // =========================================================================
@@ -1037,15 +1014,20 @@ export function createCorruptionEnvironment(
     hoveredObject,
     transitionAlpha,
     transitionKind,
+    demoSuppression = 0,
     chamberExit,
     reducedMotion,
   }) => {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
-    const visFactor = Math.max(0.001, transitionAlpha * (1 - chamberExit * 1.1));
-    const shaderAlpha = Math.max(0, transitionAlpha * (1 - chamberExit * 1.15));
+    const demoAlpha = Math.max(0, 1 - demoSuppression);
+    const visFactor = Math.max(0.001, transitionAlpha * (1 - chamberExit * 1.1) * demoAlpha);
+    const shaderAlpha = Math.max(0, transitionAlpha * (1 - chamberExit * 1.15) * (1 - demoSuppression * 0.45));
 
     // Step pedestal ground scale smoothly without sinking center sculpture
-    architectureGroup.scale.setScalar(Math.max(0.001, transitionAlpha * (1 - chamberExit * 0.6)));
+    architectureGroup.visible = demoAlpha > 0.02;
+    architectureGroup.scale.setScalar(
+      Math.max(0.001, transitionAlpha * (1 - chamberExit * 0.6) * demoAlpha),
+    );
 
     for (const sMat of shaderMaterials) {
       sMat.uniforms.uTime.value = elapsed;
@@ -1119,32 +1101,17 @@ export function createCorruptionEnvironment(
         prop.object.scale
           .copy(prop.baseScale)
           .multiplyScalar((1 + prop.hoverAmount * 0.08) * visFactor);
+      } else {
+        prop.object.visible = visFactor > 0.04;
       }
     }
 
     if (customUpdater) {
       customUpdater(elapsed, safeDt, watt, reducedMotion, pointerVelocity);
-    } else if (instancedVoxels && !reducedMotion) {
-      for (let i = 0; i < voxelCount; i++) {
-        const bx = voxelSeeds[i * 3];
-        const by = voxelSeeds[i * 3 + 1];
-        const bz = voxelSeeds[i * 3 + 2];
-        const speed = 0.55 + watt.normalizedEnergy * 0.8;
-        _dummy.position.set(
-          bx + Math.sin(elapsed * speed + i) * 0.12,
-          by + Math.cos(elapsed * speed * 0.8 + i) * 0.14,
-          bz,
-        );
-        _dummy.scale.setScalar((0.72 + watt.normalizedEnergy * 0.45) * visFactor);
-        _dummy.rotation.set(elapsed * 0.55 + i, elapsed * 0.38, 0);
-        _dummy.updateMatrix();
-        instancedVoxels.setMatrixAt(i, _dummy.matrix);
-      }
-      instancedVoxels.instanceMatrix.needsUpdate = true;
     }
 
     if (instancedVoxels) {
-      instancedVoxels.visible = visFactor > 0.03;
+      instancedVoxels.visible = visFactor > 0.04;
     }
   };
 
