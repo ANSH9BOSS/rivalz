@@ -45,7 +45,7 @@ function getRouteModuleLoader(targetPath: string): (() => Promise<unknown>) | nu
     return () => import('../../pages/ConceptsPage');
   }
   if (targetPath === '/concepts/weapons') {
-    return () => import('../../pages/ConceptDetailPage');
+    return () => import('../../pages/WeaponsExperiencePage');
   }
   if (targetPath === '/apply') {
     return () => import('../../pages/ApplyPage');
@@ -129,7 +129,7 @@ function getClassifiedRouteAssets(targetPath: string): ClassifiedAssetSpec {
         '/assets/minecraft/textures/item/netherite_sword.png',
         '/assets/minecraft/textures/item/netherite_ingot.png',
       ],
-      optionalBinaries: [],
+      optionalBinaries: ['/models/weaving.glb'],
     };
   }
 

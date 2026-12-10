@@ -38,6 +38,11 @@ const RankedExperiencePage = React.lazy(() =>
     default: m.RankedExperiencePage,
   })),
 );
+const WeaponsExperiencePage = React.lazy(() =>
+  import('./pages/WeaponsExperiencePage').then((m) => ({
+    default: m.WeaponsExperiencePage,
+  })),
+);
 const PlaceholderRoutePage = React.lazy(() =>
   import('./pages/PlaceholderRoutePage').then((m) => ({
     default: m.PlaceholderRoutePage,
@@ -104,7 +109,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             />
             <Route
               path="/concepts/weapons"
-              element={<ConceptDetailPage conceptId="weapons" />}
+              element={<WeaponsExperiencePage />}
             />
             <Route
               path="/rules"

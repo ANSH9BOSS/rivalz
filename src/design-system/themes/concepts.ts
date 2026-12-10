@@ -91,7 +91,7 @@ export const CONCEPT_THEMES: Record<ConceptId, ConceptTheme> = {
     },
     motionPersonality: 'competitive',
     geometryStyle: 'forged-blade',
-    statusNote: 'Forged steel material profile and arsenal showcase active.',
+    statusNote: 'Interactive 33-weapon Spatial Archive, 3D Inspection, Ability Arena, and Relic Exhibition active.',
   },
 };
 
