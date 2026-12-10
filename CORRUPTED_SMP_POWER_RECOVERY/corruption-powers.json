@@ -1,0 +1,259 @@
+{
+  "schemaVersion": "2.0.0",
+  "plugin": "CorruptedSMP",
+  "author": "Doomwen",
+  "websiteDeveloper": "ANSH9BOSS",
+  "generatedAt": "2026-12-10T06:24:00-08:00",
+  "runtimeEnvironmentStatus": "Blocked — no Paper 1.21.11 / Java / CorruptedSMP v1.6 JAR available in container",
+  "sources": {
+    "guiScreenshots": {
+      "classification": "Runtime observed",
+      "description": "Nine in-game FireClient screenshots of the /corruptions GUI showing verbatim Passives, Negatives, Active Ability titles/descriptions, Cooldown, and Duration."
+    },
+    "workspaceConfig": {
+      "classification": "Configuration verified",
+      "description": "Verified configuration registry values and Watt state rules (-3 to +5) previously extracted in src/data/corruptionRegistry.ts."
+    },
+    "marketplaceDocs": {
+      "classification": "Official documentation verified",
+      "description": "BuiltByBit plugin listing & Modrinth resource pack by Doomwen."
+    }
+  },
+  "wattSystem": {
+    "range": [-3, 5],
+    "startingLevel": -1,
+    "killDelta": 1,
+    "deathDelta": -1,
+    "activeAbilityUnlockThreshold": 2,
+    "passiveActiveThreshold": -2,
+    "negativesSuppressedThreshold": 0,
+    "evidenceClassification": "Configuration verified"
+  },
+  "corruptions": [
+    {
+      "id": "clown",
+      "guiSlotIndex": 1,
+      "guiTitle": "Clown Corruption",
+      "displayName": "Clown",
+      "internalCustomModelData": 401,
+      "iconAsset": "/assets/aistudio/clown_97fc75be.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Clown's Bracelet",
+      "guiCooldown": "1:00",
+      "guiCooldownSeconds": 60,
+      "guiDuration": "0:20",
+      "guiDurationSeconds": 20,
+      "configCooldownSeconds": 90,
+      "configDurationSeconds": 5,
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 4,
+      "negativeCountObserved": 1,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "darkness",
+      "guiSlotIndex": 2,
+      "guiTitle": "Darkness Corruption",
+      "displayName": "Darkness",
+      "internalCustomModelData": 402,
+      "iconAsset": "/assets/aistudio/darkness_440f2a3c.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Shadow Cage",
+      "guiCooldown": "3:00",
+      "guiCooldownSeconds": 180,
+      "guiDuration": "0:30",
+      "guiDurationSeconds": 30,
+      "configCooldownSeconds": 60,
+      "configDurationNote": "10s darkness",
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 5,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "ender",
+      "guiSlotIndex": 3,
+      "guiTitle": "Ender Corruption",
+      "displayName": "Ender",
+      "internalCustomModelData": 403,
+      "iconAsset": "/assets/aistudio/ender_f30a6db0.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Ender Border",
+      "guiCooldown": "3:00",
+      "guiCooldownSeconds": 180,
+      "guiDuration": "0:25",
+      "guiDurationSeconds": 25,
+      "configCooldownSeconds": 90,
+      "configDurationNote": "Configured Parameter: 20 damage",
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 5,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "breeze",
+      "guiSlotIndex": 4,
+      "guiTitle": "Breeze Corruption",
+      "displayName": "Wind",
+      "internalCustomModelData": 404,
+      "iconAsset": "/assets/aistudio/breeze_72b648e8.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Tornado Charges",
+      "guiCooldown": "2:00",
+      "guiCooldownSeconds": 120,
+      "guiDuration": "0:15",
+      "guiDurationSeconds": 15,
+      "configCooldownSeconds": 90,
+      "configDurationSeconds": 10,
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 6,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "fire",
+      "guiSlotIndex": 5,
+      "guiTitle": "Fire Corruption",
+      "displayName": "Fire",
+      "internalCustomModelData": 405,
+      "iconAsset": "/assets/aistudio/fire_079a7230.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Lava Pit",
+      "guiCooldown": "2:00",
+      "guiCooldownSeconds": 120,
+      "guiDuration": "0:10",
+      "guiDurationSeconds": 10,
+      "configCooldownSeconds": 60,
+      "configDurationSeconds": 10,
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 5,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "velocity",
+      "guiSlotIndex": 6,
+      "guiTitle": "Velocity Corruption",
+      "displayName": "Velocity",
+      "internalCustomModelData": 406,
+      "iconAsset": "/assets/aistudio/velocity_0ff12641.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Dash",
+      "guiCooldown": "0:45",
+      "guiCooldownSeconds": 45,
+      "guiDuration": "0:10",
+      "guiDurationSeconds": 10,
+      "configCooldownSeconds": 90,
+      "configDurationSeconds": 5,
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 4,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "invin",
+      "guiSlotIndex": 7,
+      "guiTitle": "Invincibility Corruption",
+      "displayName": "Invincibility",
+      "internalCustomModelData": 408,
+      "iconAsset": "/assets/aistudio/invin_a7b4155a.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Bulletproof",
+      "guiCooldown": "2:30",
+      "guiCooldownSeconds": 150,
+      "guiDuration": "0:20",
+      "guiDurationSeconds": 20,
+      "configCooldownSeconds": 120,
+      "configDurationNote": "5s invulnerability",
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 3,
+      "negativeCountObserved": 1,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "ocean",
+      "guiSlotIndex": 8,
+      "guiTitle": "Ocean Corruption",
+      "displayName": "Ocean",
+      "internalCustomModelData": 409,
+      "iconAsset": "/assets/aistudio/ocean_584f387e.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Ocean Guardian",
+      "guiCooldown": "1:00",
+      "guiCooldownSeconds": 60,
+      "guiDuration": "0:07",
+      "guiDurationSeconds": 7,
+      "configCooldownSeconds": 90,
+      "configDurationSeconds": 15,
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 7,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    },
+    {
+      "id": "health",
+      "guiSlotIndex": 9,
+      "guiTitle": "Health Corruption",
+      "displayName": "Health",
+      "internalCustomModelData": 407,
+      "iconAsset": "/assets/aistudio/health_02bd2959.png",
+      "evidenceClassification": "Runtime observed",
+      "activeAbilityName": "Ancient Healing",
+      "guiCooldown": "1:45",
+      "guiCooldownSeconds": 105,
+      "guiDuration": "0:20",
+      "guiDurationSeconds": 20,
+      "configCooldownSeconds": 60,
+      "configDurationSeconds": 20,
+      "configEvidenceClassification": "Configuration verified",
+      "passiveCountObserved": 3,
+      "negativeCountObserved": 2,
+      "trustProtectionObserved": {
+        "command": "/trust",
+        "rule": "Protected from Corruption effects",
+        "combatRuntimeVerification": "Unavailable",
+        "evidenceClassification": "Configuration verified"
+      }
+    }
+  ]
+}

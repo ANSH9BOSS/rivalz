@@ -1,0 +1,233 @@
+{
+  "schemaVersion": "2.0.0",
+  "activationCommand": "/ability1",
+  "wattRequirement": "+2 Watts or higher (Configuration verified)",
+  "activeAbilities": [
+    {
+      "corruptionId": "clown",
+      "abilityName": "Clown's Bracelet",
+      "guiCooldown": "1:00",
+      "guiDuration": "0:20",
+      "configCooldown": "90s",
+      "configDuration": "5s",
+      "verbatimDescriptionLines": [
+        "10 blocks reach.",
+        "Your next Shift attack makes your enemy open a GUI."
+      ],
+      "mechanics": {
+        "reachBlocks": 10,
+        "triggerAttack": "next Shift (sneak) attack",
+        "targetDisruption": "forces enemy to open a GUI",
+        "exactGuiBehavior": "Unavailable"
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "darkness",
+      "abilityName": "Shadow Cage",
+      "guiCooldown": "3:00",
+      "guiDuration": "0:30",
+      "configCooldown": "60s",
+      "configDuration": "10s darkness",
+      "verbatimDescriptionLines": [
+        "Get Strength I and Speed III",
+        "and weaken your enemies, it also creates a 10x10 sphere to trap them"
+      ],
+      "mechanics": {
+        "casterEffects": ["Strength I", "Speed III"],
+        "targetEffects": ["Weakness (tier unprinted in GUI)"],
+        "arenaGeometry": "10x10 trapping sphere"
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "ender",
+      "abilityName": "Ender Border",
+      "guiCooldown": "3:00",
+      "guiDuration": "0:25",
+      "configCooldown": "90s",
+      "configParam": "20 damage",
+      "verbatimDescriptionLines": [
+        "Create a 20 block Border no player can escape",
+        "Other Players get:",
+        "| Slowness II",
+        "| Darkness",
+        "| Glowing",
+        "| Lose the ability to use Magic Items",
+        "| Every 5 seconds when an end storm happens you get Weakness 255 for 3s",
+        "You get:",
+        "| Strength I",
+        "| Regeneration I",
+        "| 5 Block Reach",
+        "| Darkness",
+        "| Every 5 seconds when an end storm happens you get Strength II for 3s"
+      ],
+      "mechanics": {
+        "borderSizeBlocks": 20,
+        "stormIntervalSeconds": 5,
+        "otherPlayersEffects": [
+          "Cannot escape 20-block border",
+          "Slowness II",
+          "Darkness",
+          "Glowing",
+          "Magic Items disabled",
+          "Weakness 255 for 3s every 5s during end storm"
+        ],
+        "casterEffects": [
+          "Strength I",
+          "Regeneration I",
+          "5 Block Reach",
+          "Darkness",
+          "Strength II for 3s every 5s during end storm"
+        ]
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "breeze",
+      "abilityName": "Tornado Charges",
+      "guiCooldown": "2:00",
+      "guiDuration": "0:15",
+      "configCooldown": "90s",
+      "configDuration": "10s",
+      "verbatimDescriptionLines": [
+        "Shoot 3 Wind Charges that spawn a Tornado for 5s"
+      ],
+      "mechanics": {
+        "projectileCount": 3,
+        "projectileType": "Wind Charge",
+        "spawnedHazard": "Tornado",
+        "tornadoDurationSeconds": 5
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "fire",
+      "abilityName": "Lava Pit",
+      "guiCooldown": "2:00",
+      "guiDuration": "0:10",
+      "configCooldown": "60s",
+      "configDuration": "10s",
+      "verbatimDescriptionLines": [
+        "(Expands up to 10 Block radius)",
+        "All your attacks become Critical like you are in Lava",
+        "Spawn an expanding Lava Pit reaching up to 520°:",
+        "- Every second the temperature increases by 130°",
+        "> 130°+",
+        "| All Water within radius evaporates",
+        "| Your shield will get stunned due to the extreme heat",
+        "> 260°+",
+        "| Your enemies get set on Fire",
+        "> 390°+",
+        "| Your enemies get set on Blue Fire",
+        "> 520°+",
+        "| Your enemies' armor and shield start losing 10 dura every 1s"
+      ],
+      "mechanics": {
+        "maxRadiusBlocks": 10,
+        "casterAttackModifier": "All attacks become Critical",
+        "maxTemperatureDeg": 520,
+        "temperatureGainPerSecond": 130,
+        "thresholds": [
+          { "tempDeg": 130, "effects": ["Evaporates water in radius", "Caster shield stunned by heat"] },
+          { "tempDeg": 260, "effects": ["Enemies set on Fire"] },
+          { "tempDeg": 390, "effects": ["Enemies set on Blue Fire"] },
+          { "tempDeg": 520, "effects": ["Enemies' armor and shield lose 10 durability every 1s"] }
+        ]
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "velocity",
+      "abilityName": "Dash",
+      "guiCooldown": "0:45",
+      "guiDuration": "0:10",
+      "configCooldown": "90s",
+      "configDuration": "5s",
+      "verbatimDescriptionLines": [
+        "After dashing you get:",
+        "Speed VI",
+        "Triple Invincibility Frames"
+      ],
+      "mechanics": {
+        "movement": "Directional dash",
+        "casterEffects": ["Speed VI", "Triple Invincibility Frames"]
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "invin",
+      "abilityName": "Bulletproof",
+      "guiCooldown": "2:30",
+      "guiDuration": "0:20",
+      "configCooldown": "120s",
+      "configDuration": "5s invulnerability",
+      "verbatimDescriptionLines": [
+        "Resistance II.",
+        "Each hit you do Steals Armor Durability.",
+        "Players within 12 Blocks can't use their Shields."
+      ],
+      "mechanics": {
+        "casterEffect": "Resistance II",
+        "onHit": "Steals target armor durability",
+        "auraRadiusBlocks": 12,
+        "auraEffect": "Disables shields for players within 12 blocks"
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "ocean",
+      "abilityName": "Ocean Guardian",
+      "guiCooldown": "1:00",
+      "guiDuration": "0:07",
+      "configCooldown": "90s",
+      "configDuration": "15s",
+      "verbatimDescriptionLines": [
+        "Spawn a wave drowning everyone within 7 blocks.",
+        "Set your enemies within 7 blocks to adventure mode."
+      ],
+      "mechanics": {
+        "radiusBlocks": 7,
+        "waveEffect": "Drowns players within 7 blocks",
+        "gamemodeOverride": "Sets enemies within 7 blocks to Adventure mode"
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    },
+    {
+      "corruptionId": "health",
+      "abilityName": "Ancient Healing",
+      "guiCooldown": "1:45",
+      "guiDuration": "0:20",
+      "configCooldown": "60s",
+      "configDuration": "20s",
+      "verbatimDescriptionLines": [
+        "Health Boost 2",
+        "Fully heal yourself",
+        "EXP is buffed:",
+        "When wearing full set 6 Durability for each",
+        "When wearing 3 pieces 8 Durability for each",
+        "When wearing 2 pieces 12 Durability for each",
+        "When wearing 1 piece 24 Durability for that piece",
+        "Also it gets auto repaired you don't need to pick up the EXP and",
+        "you don't need Mending on your armor",
+        "Each Poppy you eat heals you by 3 Hearts (5s Cooldown)",
+        "And gives you Absorption I"
+      ],
+      "mechanics": {
+        "casterEffects": ["Health Boost II", "Instant full heal"],
+        "autoRepairDurabilityByArmorCount": { "4": 6, "3": 8, "2": 12, "1": 24 },
+        "consumableOverride": "Eating Poppy heals 3 hearts (5s cooldown) and grants Absorption I"
+      },
+      "evidenceClassification": "Runtime observed",
+      "configComparisonClassification": "Configuration verified"
+    }
+  ]
+}

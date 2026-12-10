@@ -33,7 +33,7 @@ const GRAPHICS_OPTIONS: Array<{
 ];
 
 type SpatialMenuItem = {
-  id: 'home' | 'corrupted' | 'ranked' | 'weapons' | 'rules' | 'discord';
+  id: 'home' | 'corrupted' | 'ranked' | 'weapons' | 'recipes' | 'rules' | 'discord';
   path: string | null;
   label: string;
   subtitle: string;
@@ -82,6 +82,14 @@ const SPATIAL_MENU_ENTRIES: SpatialMenuItem[] = [
     secondaryHex: CONCEPT_LOGO_ASSETS.weapons.palette.secondary,
     conceptId: 'weapons',
     minecraftSpriteId: 'minecraft:mace',
+  },
+  {
+    id: 'recipes',
+    path: '/recipes',
+    label: 'Recipes',
+    subtitle: '17 Custom 3D Crafting Schematics',
+    accentHex: '#8429E8',
+    secondaryHex: '#35105E',
   },
   {
     id: 'rules',
@@ -524,6 +532,20 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                           <ConceptMark
                             id={activeEntry.conceptId}
                             sizeClassName="w-32 h-32"
+                          />
+                        )}
+
+                        {activeEntry.id === 'recipes' && (
+                          <img
+                            src="/assets/minecraft/textures/block/crafting_table_top.png"
+                            alt="Custom Recipes"
+                            width={64}
+                            height={64}
+                            className="pixel-art w-20 h-20 select-none border border-[#8429E8]/50"
+                            style={{
+                              filter:
+                                'drop-shadow(0 0 18px rgba(132, 41, 232, 0.45))',
+                            }}
                           />
                         )}
 

@@ -35,10 +35,10 @@ export const CorruptedNavRail: React.FC<CorruptedNavRailProps> = ({
 
   return (
     <>
-      {/* Desktop Minimal Vertical Chapter Navigator (01..04) */}
+      {/* Desktop Minimal Far-Left Chamber Stepper (compact width so Left 24% column has clean room) */}
       <nav
         aria-label="Corrupted SMP chambers"
-        className="hidden lg:flex fixed left-4 xl:left-6 top-1/2 -translate-y-1/2 z-40 flex-col items-start gap-2.5 select-none"
+        className="hidden lg:flex fixed left-3 xl:left-4 top-1/2 -translate-y-1/2 z-40 flex-col items-start gap-2.5 select-none"
       >
         <div
           aria-hidden="true"
@@ -60,7 +60,8 @@ export const CorruptedNavRail: React.FC<CorruptedNavRailProps> = ({
               onKeyDown={(e) => handleKeyDown(e, idx)}
               aria-current={isActive ? 'step' : undefined}
               aria-label={`Jump to chapter ${ch.chapter}: ${ch.label}`}
-              className="group relative flex items-center gap-2 py-1 pr-1.5 text-left transition-all duration-200 rivalz-focus"
+              title={`${ch.chapter} · ${ch.label}`}
+              className="group relative flex items-center gap-2 py-1 pr-1 text-left transition-all duration-200 rivalz-focus"
             >
               <span className="relative z-10 flex h-3.5 w-3.5 items-center justify-center shrink-0">
                 <span
@@ -81,10 +82,10 @@ export const CorruptedNavRail: React.FC<CorruptedNavRailProps> = ({
                 className={`font-mono-tech text-[10px] tracking-[0.12em] uppercase whitespace-nowrap transition-all duration-200 ${
                   isActive
                     ? 'text-[#F5F2F8] font-semibold opacity-100'
-                    : 'text-[#8E8B98] opacity-60 group-hover:opacity-100 group-hover:text-[#F5F2F8]'
+                    : 'text-[#8E8B98] opacity-55 group-hover:opacity-100 group-hover:text-[#F5F2F8]'
                 }`}
               >
-                {ch.chapter} · {ch.label}
+                {ch.chapter}
               </span>
             </button>
           );

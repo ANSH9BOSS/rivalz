@@ -1,0 +1,97 @@
+{
+  "schemaVersion": "2.0.0",
+  "demonstrationCapturePlan": {
+    "requiredPerspectives": [
+      "First-person perspective",
+      "Third-person perspective",
+      "Target perspective",
+      "Side perspective",
+      "Elevated perspective"
+    ],
+    "executionStatus": "Unavailable",
+    "evidenceClassification": "Unavailable",
+    "blocker": "Isolated Paper 1.21.11 test server and licensed CorruptedSMP v1.6+ JAR unavailable in container."
+  },
+  "specificationsByCorruption": [
+    {
+      "corruptionId": "clown",
+      "abilityName": "Clown's Bracelet",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1 at +2 Watts and execute Shift attack at 10 blocks reach", "expected": "Enemy forced to open GUI; verify whether /trust protects allies", "evidenceClassification": "Runtime observed" },
+        { "case": "Sneak-drop item trap pickup & 10s expiry", "expected": "Slowness VI, Blindness I, Withering II, remove Absorption, 3 hearts true damage, 20s CD", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "darkness",
+      "abilityName": "Shadow Cage",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1", "expected": "10x10 sphere cage spawns; caster Strength I + Speed III; enemies weakened", "evidenceClassification": "Runtime observed" },
+        { "case": "Darkness Bar 20-charge proc & sunlight check", "expected": "20 hits / 10 crits trigger 4s full invisibility + Speed III; sunlight without helmet burns + Hunger II", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "ender",
+      "abilityName": "Ender Border",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1 with target inside 20-block radius", "expected": "20-block inescapable border; 5s storm pulses Weakness 255 / Strength II for 3s", "evidenceClassification": "Runtime observed" },
+        { "case": "Eat food near enemies vs isolated + void fall", "expected": "Shoots 2 Shulker Bullets or heals 1 heart; void fall teleports to spawn", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "breeze",
+      "abilityName": "Tornado Charges",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1", "expected": "Shoots 3 Wind Charges spawning a 5s Tornado", "evidenceClassification": "Runtime observed" },
+        { "case": "Incoming projectile deflection & 3rd-hit crit", "expected": "Projectile redirects toward look vector; every 3rd hit auto-crits", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "fire",
+      "abilityName": "Lava Pit",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1 and track 1s..5s temperature ladder (130°->520°)", "expected": "Evaporate water + stun own shield at 130°+; Fire 260°+; Blue Fire 390°+; 10 dura/s drain 520°+", "evidenceClassification": "Runtime observed" },
+        { "case": "15th hit Radioactive Fire vs Blue Fire damage scaling", "expected": "Radioactive Fire deals 1 heart every 0.25s; Blue Fire 1.25x, Fire 1.1x", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "velocity",
+      "abilityName": "Dash",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1", "expected": "Dash impulse + Speed VI + Triple Invincibility Frames", "evidenceClassification": "Runtime observed" },
+        { "case": "Feather right-click velocity reset & 3-hit post-stun combo", "expected": "Resets velocity; 3 hits within 1s after stun locks enemy shield for 15s", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "invin",
+      "abilityName": "Bulletproof",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1 within 12 blocks of shielded enemy", "expected": "Resistance II, durability steal on hit, shield suppression within 12 blocks", "evidenceClassification": "Runtime observed" },
+        { "case": "Iron Ingot right-click armor repair", "expected": "+50 durability to all worn armor (60s cooldown)", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "ocean",
+      "abilityName": "Ocean Guardian",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1 within 7 blocks of targets", "expected": "Drowning wave + Adventure mode within 7 blocks for 7s duration", "evidenceClassification": "Runtime observed" },
+        { "case": "Trident damage/shield bypass & rain/water unbreakable armor", "expected": "1.25x trident damage, bypass+stun shield, zero armor loss in water/rain", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    },
+    {
+      "corruptionId": "health",
+      "abilityName": "Ancient Healing",
+      "verifiedTestCases": [
+        { "case": "Activate /ability1 + Poppy consumption + EXP pickup", "expected": "Health Boost II, full heal, auto-repair durability (6/8/12/24), Poppy +3 hearts + Absorption I", "evidenceClassification": "Runtime observed" }
+      ],
+      "videoRecordingPaths": "Unavailable"
+    }
+  ]
+}

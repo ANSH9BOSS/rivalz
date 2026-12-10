@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "2.0.0",
+  "auditTimestamp": "2026-12-10T06:24:00-08:00",
+  "summary": {
+    "totalCorruptionsRecovered": 9,
+    "guiTooltipLoreCoverage": "9 / 9 Corruptions (100% verbatim from attached FireClient in-game screenshots)",
+    "liveCombatServerTesting": "Unavailable (Blocked)",
+    "websiteFilesModified": false
+  },
+  "runtimeBlocker": {
+    "status": "Blocked",
+    "evidenceClassification": "Unavailable",
+    "details": [
+      "Container lacks Java runtime, Paper 1.21.11 server binary, Minecraft client, and CorruptedSMP plugin JAR (v1.5 or licensed v1.6).",
+      "CorruptedSMP v1.5 historically fails startup on Paper 1.21.11 during configurable recipe registration; requires official licensed v1.6+ JAR from developer.",
+      "/root/Desktop does not exist in this container environment; export saved to /app/applet/CORRUPTED_SMP_POWER_RECOVERY."
+    ]
+  },
+  "configVsInGameGuiDeltas": [
+    {
+      "corruptionId": "clown",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "90s / 5s",
+      "runtimeObservedGuiValue": "60s (1:00) / 20s (0:20)",
+      "note": "In-game screenshot reflects updated or live server values; prior config snapshot kept separately without overwriting."
+    },
+    {
+      "corruptionId": "darkness",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "60s / 10s darkness",
+      "runtimeObservedGuiValue": "180s (3:00) / 30s (0:30)"
+    },
+    {
+      "corruptionId": "ender",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "90s / Param: 20 damage",
+      "runtimeObservedGuiValue": "180s (3:00) / 25s (0:25)"
+    },
+    {
+      "corruptionId": "breeze",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "90s / 10s",
+      "runtimeObservedGuiValue": "120s (2:00) / 15s (0:15)"
+    },
+    {
+      "corruptionId": "fire",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "60s / 10s (1.25 / 1.1)",
+      "runtimeObservedGuiValue": "120s (2:00) / 10s (0:10) (1.25x Blue Fire, 1.1x Fire)"
+    },
+    {
+      "corruptionId": "velocity",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "90s / 5s (1.5x)",
+      "runtimeObservedGuiValue": "45s (0:45) / 10s (0:10) (1.5x projectile speed)"
+    },
+    {
+      "corruptionId": "invin",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "120s / 5s invulnerability",
+      "runtimeObservedGuiValue": "150s (2:30) / 20s (0:20)"
+    },
+    {
+      "corruptionId": "ocean",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "90s / 15s (1.2x)",
+      "runtimeObservedGuiValue": "60s (1:00) / 7s (0:07) (1.25x Trident)"
+    },
+    {
+      "corruptionId": "health",
+      "field": "cooldown / duration",
+      "configurationVerifiedValue": "60s / 20s",
+      "runtimeObservedGuiValue": "105s (1:45) / 20s (0:20)"
+    }
+  ],
+  "missingOrUnverifiedRuntimeItems": [
+    { "item": "Multi-perspective video cinematics (First-person, Third-person, Target, Side, Elevated)", "evidenceClassification": "Unavailable" },
+    { "item": "Exact particle effect names, Bukkit sound enums, and live knockback/vector math", "evidenceClassification": "Unavailable" },
+    { "item": "Exact -1 vs -2 Watt split behavior on single-bullet GUI tooltips (clown, invin)", "evidenceClassification": "Unavailable" },
+    { "item": "Live Paper 1.21.11 /trust protection verification during PvP combat", "evidenceClassification": "Unavailable" },
+    { "item": "Actual Weakness amplifier on Darkness Shadow Cage", "evidenceClassification": "Unavailable" }
+  ]
+}

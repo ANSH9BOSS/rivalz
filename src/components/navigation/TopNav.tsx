@@ -15,6 +15,7 @@ interface TopNavProps {
 
 const DESKTOP_LINKS = [
   { path: '/concepts', label: 'Concepts' },
+  { path: '/recipes', label: 'Recipes' },
   { path: '/rules', label: 'Rules' },
 ];
 
@@ -99,7 +100,9 @@ export const TopNav: React.FC<TopNavProps> = ({
 
   useEffect(() => {
     const isPersistentStage =
-      pathname === '/' || pathname === '/concepts/corrupted';
+      pathname === '/' ||
+      pathname === '/concepts/corrupted' ||
+      pathname === '/recipes';
 
     const onScroll = () => {
       const y = window.scrollY;

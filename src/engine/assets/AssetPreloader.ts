@@ -50,6 +50,9 @@ function getRouteModuleLoader(targetPath: string): (() => Promise<unknown>) | nu
   if (targetPath === '/apply') {
     return () => import('../../pages/ApplyPage');
   }
+  if (targetPath === '/recipes') {
+    return () => import('../../pages/RecipesExperiencePage');
+  }
   if (targetPath !== '/') {
     return () => import('../../pages/PlaceholderRoutePage');
   }
@@ -88,6 +91,19 @@ function getClassifiedRouteAssets(targetPath: string): ClassifiedAssetSpec {
     const mcTextures = [
       '/assets/minecraft/textures/block/obsidian.png',
       '/assets/minecraft/textures/block/crying_obsidian.png',
+      '/assets/minecraft/textures/block/end_stone.png',
+      '/assets/minecraft/textures/block/purpur_block.png',
+      '/assets/minecraft/textures/block/basalt_side.png',
+      '/assets/minecraft/textures/block/magma.png',
+      '/assets/minecraft/textures/block/lava_still.png',
+      '/assets/minecraft/textures/block/prismarine.png',
+      '/assets/minecraft/textures/block/dark_prismarine.png',
+      '/assets/minecraft/textures/block/gold_block.png',
+      '/assets/minecraft/textures/block/quartz_block_side.png',
+      '/assets/minecraft/textures/item/ender_pearl.png',
+      '/assets/minecraft/textures/item/wind_charge.png',
+      '/assets/minecraft/textures/item/trident.png',
+      '/assets/minecraft/textures/gui/sprites/hud/heart/full.png',
       '/assets/minecraft/textures/block/reinforced_deepslate_side.png',
       '/assets/minecraft/textures/block/blackstone.png',
       '/assets/minecraft/textures/block/netherite_block.png',
@@ -151,8 +167,18 @@ function getClassifiedRouteAssets(targetPath: string): ClassifiedAssetSpec {
 
   if (targetPath === '/recipes') {
     return {
-      essentialImages: ['/assets/minecraft/textures/item/netherite_ingot.png'],
-      optionalImages: [],
+      essentialImages: [
+        '/assets/minecraft/textures/block/crafting_table_top.png',
+        '/assets/minecraft/textures/block/crafting_table_front.png',
+        '/assets/minecraft/textures/entity/shulker/shulker_yellow.png',
+        '/assets/minecraft/textures/item/ender_pearl.png',
+      ],
+      optionalImages: [
+        '/assets/minecraft/textures/block/crafting_table_side.png',
+        '/assets/minecraft/textures/block/oak_planks.png',
+        '/assets/minecraft/textures/item/ender_eye.png',
+        '/assets/minecraft/textures/entity/chest/ender.png',
+      ],
       optionalBinaries: [],
     };
   }

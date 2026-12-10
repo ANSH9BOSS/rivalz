@@ -1,0 +1,281 @@
+{
+  "schemaVersion": "2.0.0",
+  "source": "In-game Corruptions GUI tooltips (FireClient screenshots) + Watt rules config",
+  "wattActivationRule": {
+    "enabledAtWattLevelOrAbove": -2,
+    "disabledAtWattLevel": -3,
+    "evidenceClassification": "Configuration verified"
+  },
+  "passivesByCorruption": {
+    "clown": {
+      "guiTitle": "Clown Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "Explosions charge your next attack for 15s",
+          "mechanics": { "trigger": "explosion", "buffDurationSeconds": 15, "targetEffect": "charges next attack" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Anything you shoot pulls enemies towards you",
+          "mechanics": { "trigger": "projectile_hit", "movementEffect": "pull toward shooter" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Use an egg to make a mini explosion (5s cooldown)",
+          "mechanics": { "item": "minecraft:egg", "effect": "mini explosion", "cooldownSeconds": 5 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "While sneaking drop an item to make a trap, If a player picks it up they will get: Slowness VI, Blindness I, Withering II, Removes Absorption, Gives 3 hearts of true damage; And you will go on cooldown for 20s; For 5s, If the trap is not used within 10s you will go on cooldown for 20s and the Item will be visible again",
+          "mechanics": {
+            "activationCondition": "sneak + drop item",
+            "effectsOnVictim": ["Slowness VI (5s)", "Blindness I (5s)", "Withering II (5s)", "Removes Absorption", "3 hearts true damage (6 HP)"],
+            "effectDurationSeconds": 5,
+            "trapTimeoutSeconds": 10,
+            "cooldownSeconds": 20
+          },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "darkness": {
+      "guiTitle": "Darkness Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "Be permanently invisible.",
+          "mechanics": { "statusEffect": "Invisibility (permanent passive)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Stop mobs from targeting you.",
+          "mechanics": { "aiInteraction": "Prevents hostile mob targeting" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Bypass totems.",
+          "mechanics": { "combatInteraction": "Attacks/effects bypass Totem of Undying" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "In night 15% of hits phase through you.",
+          "mechanics": { "condition": "nighttime", "evasionChance": 0.15 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "You have a Darkness Bar: Every hit charges 1 bar; Every crit charges 2 bars; When you reach 20 bars you become fully invisible and get Speed III for 4s",
+          "mechanics": { "maxBars": 20, "chargePerHit": 1, "chargePerCrit": 2, "rewardEffect": ["Full Invisibility (4s)", "Speed III (4s)"] },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "ender": {
+      "guiTitle": "Ender Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "If you fall into the void you get teleported to spawn.",
+          "mechanics": { "trigger": "void_fall", "action": "teleport to spawn" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Eating shoots 2 Shulker Bullets Poisoning & Blinding enemies or healing you by 1 heart If there are no enemies nearby",
+          "mechanics": { "trigger": "eating", "projectiles": "2x Shulker Bullet", "enemyEffects": ["Poison", "Blindness"], "fallbackNoEnemies": "Heal 1 heart (2 HP)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "4 Block reach when standing still",
+          "mechanics": { "condition": "standing still", "reachBlocks": 4 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Strength 1 when under 4 hearts",
+          "mechanics": { "condition": "health < 4 hearts (8 HP)", "potionEffect": "Strength I" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Strength 2 when under 2 hearts",
+          "mechanics": { "condition": "health < 2 hearts (4 HP)", "potionEffect": "Strength II" },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "breeze": {
+      "guiTitle": "Breeze Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "No fall damage",
+          "mechanics": { "immunity": "fall_damage" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Speed 2",
+          "mechanics": { "potionEffect": "Speed II (passive)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "When sneaking all projectiles fly straight",
+          "mechanics": { "condition": "sneaking", "projectileTrajectory": "linear / zero gravity drop" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "When you get shoot by a Projectile, it flies back in the direction you're looking",
+          "mechanics": { "trigger": "hit_by_projectile", "action": "deflect toward player look direction" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Every 3rd hit is always an auto crit",
+          "mechanics": { "hitCounter": 3, "guaranteedEffect": "critical hit" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "When an enemy is under 3 hearts you see Wind Particles around them",
+          "mechanics": { "thresholdHearts": 3, "visualIndicator": "Wind Particles around target" },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "fire": {
+      "guiTitle": "Fire Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "Fire Resistance",
+          "mechanics": { "potionEffect": "Fire Resistance (passive)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Every 15th hit set players on either Radioactive Fire or Blue Fire for 4s.",
+          "mechanics": { "hitCounter": 15, "fireType": "Radioactive Fire or Blue Fire", "durationSeconds": 4 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Deal 1.25x damage to players on Blue Fire.",
+          "mechanics": { "condition": "target on Blue Fire", "damageMultiplier": 1.25 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Deal 1.1x damage to players on Fire.",
+          "mechanics": { "condition": "target on Fire", "damageMultiplier": 1.1 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Players on Radioactive Fire take 1 heart of damage every 0.25s.",
+          "mechanics": { "damagePerTick": "1 heart (2 HP)", "intervalSeconds": 0.25 },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "velocity": {
+      "guiTitle": "Velocity Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "All Projectiles travel at 1.5x speed",
+          "mechanics": { "projectileSpeedMultiplier": 1.5 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "No Knockback when crouching",
+          "mechanics": { "condition": "crouching", "knockbackResistance": 1.0 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Reset your velocity by right clicking on a feather",
+          "mechanics": { "item": "minecraft:feather", "trigger": "right_click", "action": "zero player velocity" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "After stunning an enemy's shield hit them 3 more times within 1s to make the shield stunned for 15s",
+          "mechanics": { "trigger": "shield_stun + 3 hits within 1s", "extendedShieldStunSeconds": 15 },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "invin": {
+      "guiTitle": "Invincibility Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "Resistance.",
+          "mechanics": { "potionEffect": "Resistance I (passive)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Right click on an Iron Ingot to Repair all your Armor by 50 Durability (1m Cooldown).",
+          "mechanics": { "item": "minecraft:iron_ingot", "trigger": "right_click", "armorRepairDurability": 50, "cooldownSeconds": 60 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "When stunning a Shield your Shield gets unstunned.",
+          "mechanics": { "trigger": "stunning_enemy_shield", "action": "clears self shield cooldown" },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "ocean": {
+      "guiTitle": "Ocean Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "15% of Crits phase through you.",
+          "mechanics": { "critEvasionChance": 0.15 },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Dolphins Grace.",
+          "mechanics": { "potionEffect": "Dolphin's Grace (passive)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Water Breathing.",
+          "mechanics": { "potionEffect": "Water Breathing (passive)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Riptide is 2x More efficient.",
+          "mechanics": { "weaponMultiplier": "Riptide 2x efficiency" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Tridents do 1.25x damage.",
+          "mechanics": { "weaponMultiplier": "Trident 1.25x damage" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Tridents bypass and stuns shields.",
+          "mechanics": { "combatInteraction": "Trident hits bypass & disable shields" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Your Armor is Unbreakable in water and rain.",
+          "mechanics": { "condition": "in water or rain", "armorDurabilityLoss": 0 },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    },
+    "health": {
+      "guiTitle": "Health Corruption",
+      "evidenceClassification": "Runtime observed",
+      "traits": [
+        {
+          "text": "All your crits clear absorption.",
+          "mechanics": { "trigger": "critical_hit", "targetEffect": "removes Absorption hearts" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "When eating you get Saturation II for 1s.",
+          "mechanics": { "trigger": "eating", "potionEffect": "Saturation II (1s)" },
+          "evidenceClassification": "Runtime observed"
+        },
+        {
+          "text": "Speed III When you have Regeneration.",
+          "mechanics": { "condition": "has Regeneration", "potionEffect": "Speed III" },
+          "evidenceClassification": "Runtime observed"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "2.0.0",
+  "wattNegativeActivationRule": {
+    "minus3Watts": "Two negative effects active (passive disabled)",
+    "minus2Watts": "Two negative effects active (passive enabled)",
+    "minus1Watt": "One negative effect active (passive enabled)",
+    "zeroAndAbove": "Negative effects suppressed",
+    "evidenceClassification": "Configuration verified"
+  },
+  "negativesByCorruption": {
+    "clown": [
+      {
+        "order": 1,
+        "verbatimText": "You cant get absorption",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "Not displayed in in-game GUI tooltip; exact -2/-3 Watt split unverified without runtime test server.",
+        "evidenceClassification": "Unavailable"
+      }
+    ],
+    "darkness": [
+      {
+        "order": 1,
+        "verbatimText": "Totems don't work.",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "When exposed to sun light: You burn if you dont have a helmet. You get hunger 2.",
+        "evidenceClassification": "Runtime observed"
+      }
+    ],
+    "ender": [
+      {
+        "order": 1,
+        "verbatimText": "You take 1.5x damage to all entities except players (this includes projectiles shot from players).",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "When not in the end you get slowness 1 and can't get speed.",
+        "evidenceClassification": "Runtime observed"
+      }
+    ],
+    "breeze": [
+      {
+        "order": 1,
+        "verbatimText": "Attacks do 2 less damage",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "Longer cooldown on: Shields -> 7.5s | Windcharge -> 3s | Enderpearl -> 3s",
+        "evidenceClassification": "Runtime observed"
+      }
+    ],
+    "fire": [
+      {
+        "order": 1,
+        "verbatimText": "Your shield burns over time.",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "You take 1.3x damage while in water.",
+        "evidenceClassification": "Runtime observed"
+      }
+    ],
+    "velocity": [
+      {
+        "order": 1,
+        "verbatimText": "Hunger 2 when moving",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "Slowness when under 5 hearts",
+        "evidenceClassification": "Runtime observed"
+      }
+    ],
+    "invin": [
+      {
+        "order": 1,
+        "verbatimText": "When your shield gets disabled you get Weakness II and Blindness I for 3s",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "Not displayed in in-game GUI tooltip; exact -2/-3 Watt split unverified without runtime test server.",
+        "evidenceClassification": "Unavailable"
+      }
+    ],
+    "ocean": [
+      {
+        "order": 1,
+        "verbatimText": "Your Armor takes 2x damage (25% chance).",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "Fire does 3x damage.",
+        "evidenceClassification": "Runtime observed"
+      }
+    ],
+    "health": [
+      {
+        "order": 1,
+        "verbatimText": "When under 7 hearts, you get Blindness I.",
+        "evidenceClassification": "Runtime observed"
+      },
+      {
+        "order": 2,
+        "verbatimText": "When under 4 hearts, you get Weakness I.",
+        "evidenceClassification": "Runtime observed"
+      }
+    ]
+  }
+}

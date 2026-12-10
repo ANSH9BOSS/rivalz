@@ -16,8 +16,7 @@ import {
   type CorruptedDirectorState,
 } from '../components/corrupted/corruptedTimelineConfig';
 import { CorruptedNavRail } from '../components/corrupted/shared/CorruptedNavRail';
-import { CorruptionExhibition } from '../components/corrupted/corruptions/CorruptionExhibition';
-import { WattEngineSection } from '../components/corrupted/WattEngineSection';
+import { CorruptionV5Experience } from '../components/corrupted/v5/CorruptionV5Experience';
 import { MythicalWeaponsExhibition } from '../components/corrupted/weapons/MythicalWeaponsExhibition';
 import { CraftingGridSection } from '../components/corrupted/CraftingGridSection';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
@@ -34,7 +33,10 @@ export const CorruptedExperiencePage: React.FC = () => {
     useCinematicDirector();
 
   const initialProgress = preservedStateRef.current.corruptedScrollProgress;
-  const initialChapter = preservedStateRef.current.corruptedChapterIndex;
+  const initialChapter = Math.min(
+    CORRUPTED_CHAMBERS.length - 1,
+    Math.max(0, preservedStateRef.current.corruptedChapterIndex),
+  );
 
   const [discordOpen, setDiscordOpen] = useState(false);
   const [activeChapterIndex, setActiveChapterIndex] = useState(initialChapter);
@@ -55,14 +57,12 @@ export const CorruptedExperiencePage: React.FC = () => {
 
   // Refs passed directly to WebGL Rigs for 60fps chamber morphs without re-renders
   const corruptionsMorphRef = useRef<ChamberMorphSignal>({ enter: 1, exit: 0 });
-  const wattsMorphRef = useRef<ChamberMorphSignal>({ enter: 0, exit: 0 });
   const arsenalMorphRef = useRef<ChamberMorphSignal>({ enter: 0, exit: 0 });
   const rebirthMorphRef = useRef<ChamberMorphSignal>({ enter: 0, exit: 0 });
 
   const chamber1LayerRef = useRef<HTMLDivElement>(null);
   const chamber2LayerRef = useRef<HTMLDivElement>(null);
   const chamber3LayerRef = useRef<HTMLDivElement>(null);
-  const chamber4LayerRef = useRef<HTMLDivElement>(null);
   const conduitBeamRef = useRef<HTMLDivElement>(null);
   const progressFillRef = useRef<HTMLDivElement>(null);
 
@@ -130,9 +130,6 @@ export const CorruptedExperiencePage: React.FC = () => {
       corruptionsMorphRef.current.enter = 1;
       corruptionsMorphRef.current.exit = st.archiveExit;
 
-      wattsMorphRef.current.enter = st.wattEnter;
-      wattsMorphRef.current.exit = st.wattExit;
-
       arsenalMorphRef.current.enter = st.arsenalEnter;
       arsenalMorphRef.current.exit = st.arsenalExit;
 
@@ -146,21 +143,15 @@ export const CorruptedExperiencePage: React.FC = () => {
           st.corruptionsWeight > 0.01 ? 'visible' : 'hidden';
       }
       if (chamber2LayerRef.current) {
-        chamber2LayerRef.current.style.opacity = st.wattsWeight.toFixed(3);
-        chamber2LayerRef.current.style.transform = `scale(${(0.96 + st.wattEnter * 0.04 - st.wattExit * 0.04).toFixed(4)})`;
+        chamber2LayerRef.current.style.opacity = st.arsenalWeight.toFixed(3);
+        chamber2LayerRef.current.style.transform = `scale(${(0.96 + st.arsenalEnter * 0.04 - st.arsenalExit * 0.04).toFixed(4)})`;
         chamber2LayerRef.current.style.visibility =
-          st.wattsWeight > 0.01 ? 'visible' : 'hidden';
-      }
-      if (chamber3LayerRef.current) {
-        chamber3LayerRef.current.style.opacity = st.arsenalWeight.toFixed(3);
-        chamber3LayerRef.current.style.transform = `scale(${(0.96 + st.arsenalEnter * 0.04 - st.arsenalExit * 0.04).toFixed(4)})`;
-        chamber3LayerRef.current.style.visibility =
           st.arsenalWeight > 0.01 ? 'visible' : 'hidden';
       }
-      if (chamber4LayerRef.current) {
-        chamber4LayerRef.current.style.opacity = st.rebirthWeight.toFixed(3);
-        chamber4LayerRef.current.style.transform = `scale(${(0.96 + st.rebirthEnter * 0.04).toFixed(4)})`;
-        chamber4LayerRef.current.style.visibility =
+      if (chamber3LayerRef.current) {
+        chamber3LayerRef.current.style.opacity = st.rebirthWeight.toFixed(3);
+        chamber3LayerRef.current.style.transform = `scale(${(0.96 + st.rebirthEnter * 0.04).toFixed(4)})`;
+        chamber3LayerRef.current.style.visibility =
           st.rebirthWeight > 0.01 ? 'visible' : 'hidden';
       }
 
@@ -185,9 +176,8 @@ export const CorruptedExperiencePage: React.FC = () => {
       // Mount chambers on first visit and keep alive paused when offscreen (frameloop='never')
       const nextVisitedBits =
         (st.corruptionsWeight > 0.015 ? 1 : 0) |
-        (st.wattsWeight > 0.015 ? 2 : 0) |
-        (st.arsenalWeight > 0.015 ? 4 : 0) |
-        (st.rebirthWeight > 0.015 ? 8 : 0);
+        (st.arsenalWeight > 0.015 ? 2 : 0) |
+        (st.rebirthWeight > 0.015 ? 4 : 0);
       if (nextVisitedBits !== 0) {
         setVisitedMask((prev) => {
           const combined = prev | nextVisitedBits;
@@ -199,15 +189,13 @@ export const CorruptedExperiencePage: React.FC = () => {
       setDirector((prev) => {
         const prevFlags =
           (prev.corruptionsWeight > 0.015 ? 1 : 0) |
-          (prev.wattsWeight > 0.015 ? 2 : 0) |
-          (prev.arsenalWeight > 0.015 ? 4 : 0) |
-          (prev.rebirthWeight > 0.015 ? 8 : 0) |
+          (prev.arsenalWeight > 0.015 ? 2 : 0) |
+          (prev.rebirthWeight > 0.015 ? 4 : 0) |
           (prev.activeChapterIndex << 4);
         const nextFlags =
           (st.corruptionsWeight > 0.015 ? 1 : 0) |
-          (st.wattsWeight > 0.015 ? 2 : 0) |
-          (st.arsenalWeight > 0.015 ? 4 : 0) |
-          (st.rebirthWeight > 0.015 ? 8 : 0) |
+          (st.arsenalWeight > 0.015 ? 2 : 0) |
+          (st.rebirthWeight > 0.015 ? 4 : 0) |
           (st.activeChapterIndex << 4);
         return prevFlags === nextFlags ? prev : st;
       });
@@ -300,14 +288,14 @@ export const CorruptedExperiencePage: React.FC = () => {
 
   const trackHeightClass = capabilities.reducedMotion
     ? 'h-[150vh]'
-    : 'h-[280vh] md:h-[320vh]';
+    : 'h-[250vh] md:h-[280vh]';
 
   return (
     <div
       ref={trackRef}
       data-concept="corrupted"
       aria-label="Corrupted SMP unified cinematic experience"
-      className={`relative w-full bg-[#050507] text-[#F0EDF5] ${trackHeightClass}`}
+      className={`relative w-full bg-[#000000] text-[#F0EDF5] ${trackHeightClass}`}
     >
       <DiscordInviteDialog
         open={discordOpen}
@@ -315,8 +303,8 @@ export const CorruptedExperiencePage: React.FC = () => {
       />
 
       {/* SINGLE PERSISTENT VIEWPORT STAGE */}
-      <div className="sticky top-0 h-[100svh] min-h-[620px] w-full overflow-hidden bg-[#050507]">
-        {/* Persistent 01..04 Chamber Navigator */}
+      <div className="sticky top-0 h-[100svh] min-h-[360px] lg:min-h-[620px] w-full overflow-hidden bg-[#000000]">
+        {/* Persistent 01..03 Chamber Navigator */}
         <CorruptedNavRail
           activeChapterIndex={activeChapterIndex}
           onSelectChapter={jumpToChamber}
@@ -348,23 +336,23 @@ export const CorruptedExperiencePage: React.FC = () => {
           />
         </div>
 
-        {/* CHAMBER 01 — CORRUPTION ARCHIVE */}
+        {/* CHAMBER 01 — UNIFIED CORRUPTION & WATT ENGINE V5 */}
         <div
           ref={chamber1LayerRef}
           className={`absolute inset-0 will-change-transform ${
             activeChapterIndex === 0 ? 'z-20 pointer-events-auto' : 'z-10 pointer-events-none'
           }`}
         >
-          <CorruptionExhibition
+          <CorruptionV5Experience
             isActive={director.corruptionsWeight > 0.015 && !menuOpen}
             isInteractive={activeChapterIndex === 0 && !menuOpen}
             morphRef={corruptionsMorphRef}
             onActiveAccentChange={setActiveAccentHex}
-            onJumpToWattChapter={() => jumpToChamber(CORRUPTED_CHAMBERS[1])}
+            onJumpToArsenal={() => jumpToChamber(CORRUPTED_CHAMBERS[1])}
           />
         </div>
 
-        {/* CHAMBER 02 — WATT CONTAINMENT REACTOR */}
+        {/* CHAMBER 02 — MYTHICAL ARSENAL (PRESERVED COMPLETELY) */}
         <div
           ref={chamber2LayerRef}
           className={`absolute inset-0 will-change-transform ${
@@ -373,15 +361,15 @@ export const CorruptedExperiencePage: React.FC = () => {
           style={{ opacity: 0, visibility: 'hidden' }}
         >
           {(visitedMask & 2) !== 0 && (
-            <WattEngineSection
-              isActive={director.wattsWeight > 0.015 && !menuOpen}
+            <MythicalWeaponsExhibition
+              isActive={director.arsenalWeight > 0.015 && !menuOpen}
               isInteractive={activeChapterIndex === 1 && !menuOpen}
-              morphRef={wattsMorphRef}
+              morphRef={arsenalMorphRef}
             />
           )}
         </div>
 
-        {/* CHAMBER 03 — MYTHICAL ARSENAL */}
+        {/* CHAMBER 03 — REBIRTH & CRAFTING ALTAR (PRESERVED COMPLETELY) */}
         <div
           ref={chamber3LayerRef}
           className={`absolute inset-0 will-change-transform ${
@@ -390,26 +378,9 @@ export const CorruptedExperiencePage: React.FC = () => {
           style={{ opacity: 0, visibility: 'hidden' }}
         >
           {(visitedMask & 4) !== 0 && (
-            <MythicalWeaponsExhibition
-              isActive={director.arsenalWeight > 0.015 && !menuOpen}
-              isInteractive={activeChapterIndex === 2 && !menuOpen}
-              morphRef={arsenalMorphRef}
-            />
-          )}
-        </div>
-
-        {/* CHAMBER 04 — REBIRTH & CRAFTING ALTAR */}
-        <div
-          ref={chamber4LayerRef}
-          className={`absolute inset-0 will-change-transform ${
-            activeChapterIndex === 3 ? 'z-20 pointer-events-auto' : 'z-10 pointer-events-none'
-          }`}
-          style={{ opacity: 0, visibility: 'hidden' }}
-        >
-          {(visitedMask & 8) !== 0 && (
             <CraftingGridSection
               isActive={director.rebirthWeight > 0.015 && !menuOpen}
-              isInteractive={activeChapterIndex === 3 && !menuOpen}
+              isInteractive={activeChapterIndex === 2 && !menuOpen}
               morphRef={rebirthMorphRef}
               onOpenDiscord={() => setDiscordOpen(true)}
             />

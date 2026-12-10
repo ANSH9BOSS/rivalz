@@ -45,6 +45,11 @@ const WeaponsExperiencePage = React.lazy(() =>
     default: m.WeaponsExperiencePage,
   })),
 );
+const RecipesExperiencePage = React.lazy(() =>
+  import('./pages/RecipesExperiencePage').then((m) => ({
+    default: m.RecipesExperiencePage,
+  })),
+);
 const PlaceholderRoutePage = React.lazy(() =>
   import('./pages/PlaceholderRoutePage').then((m) => ({
     default: m.PlaceholderRoutePage,
@@ -91,6 +96,8 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
   } else if (location.pathname === '/concepts/weapons') {
     conceptAttr = 'weapons';
     accentHex = CONCEPT_THEMES.weapons.palette.accent;
+  } else if (location.pathname === '/recipes') {
+    accentHex = '#8429E8';
   }
 
   return (
@@ -122,22 +129,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             <Route path="/rules" element={<RulesPage />} />
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/kit-rules" element={<KitRulesPage />} />
-            <Route
-              path="/recipes"
-              element={
-                <PlaceholderRoutePage
-                  title="Crafting & Items"
-                  eyebrow="SMP Reference"
-                  summary="Corrupted SMP Rebirth schematics and verified Ranked SMP artifact restrictions."
-                  facts={[
-                    { label: 'Corrupted Rebirth', value: 'Obsidian Altar · Watt 5 Restore' },
-                    { label: 'Ranked Crafting', value: 'No custom item recipes' },
-                    { label: 'Artifact Drop', value: 'Drop & storage restricted' },
-                  ]}
-                  minecraftAssetId="minecraft:netherite_ingot"
-                />
-              }
-            />
+            <Route path="/recipes" element={<RecipesExperiencePage />} />
             <Route
               path="/community"
               element={

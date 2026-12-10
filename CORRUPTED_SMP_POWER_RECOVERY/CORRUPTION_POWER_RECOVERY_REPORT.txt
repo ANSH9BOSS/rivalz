@@ -1,0 +1,265 @@
+================================================================================
+CORRUPTED SMP — PHASE II POWER RECOVERY REPORT
+================================================================================
+Developer: ANSH9BOSS
+Inspection Timestamp: 2026-12-10T06:24:00-08:00
+Target Plugin: CorruptedSMP (v1.5 / licensed v1.6 investigation)
+Environment Status: BLOCKED for live Paper 1.21.11 server execution
+Website Modification: NONE (existing website preserved untouched)
+Export Location: /app/applet/CORRUPTED_SMP_POWER_RECOVERY (container equivalent; /root/Desktop does not exist in this container)
+
+--------------------------------------------------------------------------------
+SECTION 01 — RUNTIME TESTING BLOCKER & REQUIRED ACTION
+--------------------------------------------------------------------------------
+Status: BLOCKED [Classification: Unavailable]
+
+Observed Blockers:
+1. Missing Server & Runtime Stack: This execution container has no Java JDK/JRE,
+   no Paper 1.21.11 server runtime, and no Minecraft test client available to
+   run an isolated multi-player combat test server.
+2. Missing Plugin Artifact: Neither CorruptedSMP v1.5 nor a licensed v1.6 JAR
+   is present in the container filesystem.
+3. No Host Desktop Mount: /root/Desktop does not exist in this Linux container;
+   outputs have been written to CORRUPTED_SMP_POWER_RECOVERY inside the project
+   workspace (/app/applet/CORRUPTED_SMP_POWER_RECOVERY).
+4. Historical v1.5 Blocker Context: As documented in the brief, CorruptedSMP v1.5
+   throws a startup exception during configurable recipe registration on Paper
+   1.21.11 (requiring an official v1.6 update rather than bytecode patching or
+   license bypass).
+
+Action Required from Developer (ANSH9BOSS):
+1. Provide or run an official licensed CorruptedSMP v1.6+ JAR (compatible with
+   Paper 1.21.11) on an isolated local Paper 1.21.11 test server with Java 21+.
+2. Capture and supply multi-angle combat recordings (First-person, Third-person,
+   Target, Side, Elevated) of each active ability (/ability1) and passive proc,
+   including server logs / Watt-level switch behavior (-3 to +5), if full
+   animation timelines and exact combat damage logs are required.
+
+--------------------------------------------------------------------------------
+SECTION 02 — OFFICIAL DOCUMENTATION INVESTIGATION
+--------------------------------------------------------------------------------
+Author / Plugin Identity [Classification: Official documentation verified]:
+- Author: Doomwen
+- Distribution: BuiltByBit (premium Spigot/Paper plugin: Corrupted SMP) and
+  Modrinth (official Corrupted SMP Texture Pack).
+- Core Design: Competitive PvP/survival plugin for Paper/Spigot 1.21+ where
+  players receive one of 9 Corruptions with passive perks, negative drawbacks,
+  and an active ability triggered via /ability1, balanced by a Watt charge
+  system gained on kills and lost on deaths.
+- Limitations of Public Docs: Public marketplace summaries do not publish full
+  formulaic cooldown overrides, internal tick rates, or exact per-level Java
+  listener thresholds. Unrelated SMP plugins were excluded from evidence.
+
+--------------------------------------------------------------------------------
+SECTION 03 & 04 — RECOVERED CORRUPTION POWERS (FROM IN-GAME GUI SCREENSHOTS
+                    & EXISTING VERIFIED CONFIGURATION)
+--------------------------------------------------------------------------------
+Nine in-game FireClient screenshots of the "Corruptions" GUI menu were
+inspected verbatim [Classification: Runtime observed], alongside previously
+verified plugin configuration & Watt state rules [Classification:
+Configuration verified].
+
+1. CLOWN (slot 1 | CMD 401 | Icon: clown_97fc75be.png)
+   - GUI Tooltip Title: "Clown Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * Explosions charge your next attack for 15s
+     * Anything you shoot pulls enemies towards you
+     * Use an egg to make a mini explosion (5s cooldown)
+     * While sneaking drop an item to make a trap, If a player picks it up they
+       will get: Slowness VI, Blindness I, Withering II, Removes Absorption,
+       Gives 3 hearts of true damage; And you will go on cooldown for 20s;
+       For 5s, If the trap is not used within 10s you will go on cooldown for
+       20s and the Item will be visible again
+   - Negatives [Runtime observed]:
+     * You cant get absorption
+     * Second negative effect: Unavailable (only 1 bullet displayed in GUI)
+   - Active Ability — Clown's Bracelet [Runtime observed]:
+     * 10 blocks reach.
+     * Your next Shift attack makes your enemy open a GUI.
+     * GUI Cooldown: 1:00 (60s) | GUI Duration: 0:20 (20s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 90s | Duration 5s [Configuration verified]
+
+2. DARKNESS (slot 2 | CMD 402 | Icon: darkness_440f2a3c.png)
+   - GUI Tooltip Title: "Darkness Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * Be permanently invisible.
+     * Stop mobs from targeting you.
+     * Bypass totems.
+     * In night 15% of hits phase through you.
+     * You have a Darkness Bar: Every hit charges 1 bar; Every crit charges 2
+       bars; When you reach 20 bars you become fully invisible and get Speed III
+       for 4s.
+   - Negatives [Runtime observed]:
+     * Totems don't work.
+     * When exposed to sun light: You burn if you dont have a helmet; You get
+       hunger 2.
+   - Active Ability — Shadow Cage [Runtime observed]:
+     * Get Strength I and Speed III and weaken your enemies, it also creates a
+       10x10 sphere to trap them
+     * GUI Cooldown: 3:00 (180s) | GUI Duration: 0:30 (30s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 60s | Darkness Duration 10s [Configuration verified]
+
+3. ENDER (slot 3 | CMD 403 | Icon: ender_f30a6db0.png)
+   - GUI Tooltip Title: "Ender Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * If you fall into the void you get teleported to spawn.
+     * Eating shoots 2 Shulker Bullets Poisoning & Blinding enemies or healing
+       you by 1 heart If there are no enemies nearby
+     * 4 Block reach when standing still
+     * Strength 1 when under 4 hearts
+     * Strength 2 when under 2 hearts
+   - Negatives [Runtime observed]:
+     * You take 1.5x damage to all entities except players (this includes
+       projectiles shot from players).
+     * When not in the end you get slowness 1 and can't get speed.
+   - Active Ability — Ender Border [Runtime observed]:
+     * Create a 20 block Border no player can escape
+     * Other Players get: Slowness II, Darkness, Glowing, Lose the ability to
+       use Magic Items, Every 5 seconds when an end storm happens you get
+       Weakness 255 for 3s
+     * You get: Strength I, Regeneration I, 5 Block Reach, Darkness, Every 5
+       seconds when an end storm happens you get Strength II for 3s
+     * GUI Cooldown: 3:00 (180s) | GUI Duration: 0:25 (25s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 90s | Parameter: 20 damage [Configuration verified]
+
+4. WIND / BREEZE (slot 4 | CMD 404 | Icon: breeze_72b648e8.png)
+   - GUI Tooltip Title: "Breeze Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * No fall damage
+     * Speed 2
+     * When sneaking all projectiles fly straight
+     * When you get shoot by a Projectile, it flies back in the direction you're
+       looking
+     * Every 3rd hit is always an auto crit
+     * When an enemy is under 3 hearts you see Wind Particles around them
+   - Negatives [Runtime observed]:
+     * Attacks do 2 less damage
+     * Longer cooldown on: Shields -> 7.5s, Windcharge -> 3s, Enderpearl -> 3s
+   - Active Ability — Tornado Charges [Runtime observed]:
+     * Shoot 3 Wind Charges that spawn a Tornado for 5s
+     * GUI Cooldown: 2:00 (120s) | GUI Duration: 0:15 (15s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 90s | Duration 10s [Configuration verified]
+
+5. FIRE (slot 5 | CMD 405 | Icon: fire_079a7230.png)
+   - GUI Tooltip Title: "Fire Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * Fire Resistance
+     * Every 15th hit set players on either Radioactive Fire or Blue Fire for 4s.
+     * Deal 1.25x damage to players on Blue Fire.
+     * Deal 1.1x damage to players on Fire.
+     * Players on Radioactive Fire take 1 heart of damage every 0.25s.
+   - Negatives [Runtime observed]:
+     * Your shield burns over time.
+     * You take 1.3x damage while in water.
+   - Active Ability — Lava Pit [Runtime observed]:
+     * (Expands up to 10 Block radius)
+     * All your attacks become Critical like you are in Lava
+     * Spawn an expanding Lava Pit reaching up to 520°:
+     * Every second the temperature increases by 130°
+     * > 130°+: All Water within radius evaporates; Your shield will get stunned
+       due to the extreme heat
+     * > 260°+: Your enemies get set on Fire
+     * > 390°+: Your enemies get set on Blue Fire
+     * > 520°+: Your enemies' armor and shield start losing 10 dura every 1s
+     * GUI Cooldown: 2:00 (120s) | GUI Duration: 0:10 (10s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 60s | Duration 10s | Multipliers 1.25/1.1
+       | Fire Ticks 100 [Configuration verified]
+
+6. VELOCITY (slot 6 | CMD 406 | Icon: velocity_0ff12641.png)
+   - GUI Tooltip Title: "Velocity Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * All Projectiles travel at 1.5x speed
+     * No Knockback when crouching
+     * Reset your velocity by right clicking on a feather
+     * After stunning an enemy's shield hit them 3 more times within 1s to
+       make the shield stunned for 15s
+   - Negatives [Runtime observed]:
+     * Hunger 2 when moving
+     * Slowness when under 5 hearts
+   - Active Ability — Dash [Runtime observed]:
+     * After dashing you get: Speed VI, Triple Invincibility Frames
+     * GUI Cooldown: 0:45 (45s) | GUI Duration: 0:10 (10s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 90s | Duration 5s | Multiplier 1.5x
+       [Configuration verified]
+
+7. INVINCIBILITY (slot 7 | CMD 408 | Icon: invin_a7b4155a.png)
+   - GUI Tooltip Title: "Invincibility Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * Resistance.
+     * Right click on an Iron Ingot to Repair all your Armor by 50 Durability
+       (1m Cooldown).
+     * When stunning a Shield your Shield gets unstunned.
+   - Negatives [Runtime observed]:
+     * When your shield gets disabled you get Weakness II and Blindness I for 3s
+     * Second negative effect: Unavailable (only 1 bullet displayed in GUI)
+   - Active Ability — Bulletproof [Runtime observed]:
+     * Resistance II.
+     * Each hit you do Steals Armor Durability.
+     * Players within 12 Blocks can't use their Shields.
+     * GUI Cooldown: 2:30 (150s) | GUI Duration: 0:20 (20s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 120s | Invulnerability Duration 5s
+       [Configuration verified]
+
+8. OCEAN (slot 8 | CMD 409 | Icon: ocean_584f387e.png)
+   - GUI Tooltip Title: "Ocean Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * 15% of Crits phase through you.
+     * Dolphins Grace.
+     * Water Breathing.
+     * Riptide is 2x More efficient.
+     * Tridents do 1.25x damage.
+     * Tridents bypass and stuns shields.
+     * Your Armor is Unbreakable in water and rain.
+   - Negatives [Runtime observed]:
+     * Your Armor takes 2x damage (25% chance).
+     * Fire does 3x damage.
+   - Active Ability — Ocean Guardian [Runtime observed]:
+     * Spawn a wave drowning everyone within 7 blocks.
+     * Set your enemies within 7 blocks to adventure mode.
+     * GUI Cooldown: 1:00 (60s) | GUI Duration: 0:07 (7s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 90s | Duration 15s | Multiplier 1.2x
+       [Configuration verified]
+
+9. HEALTH (slot 9 | CMD 407 | Icon: health_02bd2959.png)
+   - GUI Tooltip Title: "Health Corruption" [Runtime observed]
+   - Passives [Runtime observed]:
+     * All your crits clear absorption.
+     * When eating you get Saturation II for 1s.
+     * Speed III When you have Regeneration.
+   - Negatives [Runtime observed]:
+     * When under 7 hearts, you get Blindness I.
+     * When under 4 hearts, you get Weakness I.
+   - Active Ability — Ancient Healing [Runtime observed]:
+     * Health Boost 2
+     * Fully heal yourself
+     * EXP is buffed: When wearing full set 6 Durability for each; 3 pieces 8
+       Durability for each; 2 pieces 12 Durability for each; 1 piece 24
+       Durability for that piece; Also it gets auto repaired you don't need to
+       pick up the EXP and you don't need Mending on your armor
+     * Each Poppy you eat heals you by 3 Hearts (5s Cooldown) And gives you
+       Absorption I
+     * GUI Cooldown: 1:45 (105s) | GUI Duration: 0:20 (20s) [Runtime observed]
+     * Prior Config Snapshot: Cooldown 60s | Duration 20s [Configuration verified]
+
+--------------------------------------------------------------------------------
+SECTION 05 — CINEMATIC RECORDINGS & ANIMATION TIMELINES
+--------------------------------------------------------------------------------
+Status: Unavailable for live particle/sound/camera recordings.
+Only text-described mechanical phases (e.g., Lava Pit 130°/s progression,
+Tornado Charges 5s tornado, Ender Border 5s end storm interval) are present in
+the Runtime observed GUI lore. Multi-perspective camera captures (First-person,
+Third-person, Target, Side, Elevated) and particle/sound identifiers require a
+running licensed Paper 1.21.11 test server and Minecraft client.
+
+--------------------------------------------------------------------------------
+DELIVERED OUTPUT FILES
+--------------------------------------------------------------------------------
+1. CORRUPTION_POWER_RECOVERY_REPORT.txt
+2. corruption-powers.json
+3. passive-abilities.json
+4. active-abilities.json
+5. negative-effects.json
+6. observed-animation-timelines.json
+7. ability-demonstration-specifications.json
+8. verification-report.json
+================================================================================

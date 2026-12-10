@@ -64,8 +64,9 @@ export const PUBLIC_ROUTES: RouteDefinition[] = [
   {
     path: '/recipes',
     label: 'Recipes',
-    description: 'Custom crafting schematics',
+    description: 'Custom 3D crafting schematics',
     transition: 'recipes',
+    showInTopNav: true,
     showInMenu: true,
   },
   {

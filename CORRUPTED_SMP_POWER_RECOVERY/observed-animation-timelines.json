@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "2.0.0",
+  "recordingStatus": "Unavailable",
+  "blockerReason": "No live Paper 1.21.11 server, Java runtime, CorruptedSMP JAR (v1.6+), or Minecraft client video capture environment exists in this container.",
+  "timelines": [
+    {
+      "corruptionId": "clown",
+      "abilityName": "Clown's Bracelet",
+      "statedWindowSeconds": 20,
+      "statedMechanicSequence": "Activate -> 10 blocks reach for 20s -> next Shift attack opens target GUI",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "darkness",
+      "abilityName": "Shadow Cage",
+      "statedWindowSeconds": 30,
+      "statedMechanicSequence": "Activate -> Caster Strength I + Speed III, weaken enemies, 10x10 sphere cage spawns",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "ender",
+      "abilityName": "Ender Border",
+      "statedWindowSeconds": 25,
+      "statedMechanicSequence": "t=0s 20-block border + buffs/debuffs -> every 5s (t=5s,10s,15s,20s) end storm applies Weakness 255 (others, 3s) & Strength II (caster, 3s)",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "breeze",
+      "abilityName": "Tornado Charges",
+      "statedWindowSeconds": 15,
+      "statedMechanicSequence": "Activate -> shoot 3 Wind Charges that spawn a 5s Tornado",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "fire",
+      "abilityName": "Lava Pit",
+      "statedWindowSeconds": 10,
+      "statedMechanicSequence": "t=0s Expanding pit (up to 10-block radius), crits enabled; +130°/s -> t=1s (130°+ water evaporates, self shield stun) -> t=2s (260°+ enemies Fire) -> t=3s (390°+ enemies Blue Fire) -> t=4s..10s (520°+ enemies armor/shield lose 10 dura/s)",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "velocity",
+      "abilityName": "Dash",
+      "statedWindowSeconds": 10,
+      "statedMechanicSequence": "Activate -> directional dash -> Speed VI + Triple Invincibility Frames",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "invin",
+      "abilityName": "Bulletproof",
+      "statedWindowSeconds": 20,
+      "statedMechanicSequence": "Activate -> Resistance II, hits steal armor durability, players within 12 blocks cannot use shields",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "ocean",
+      "abilityName": "Ocean Guardian",
+      "statedWindowSeconds": 7,
+      "statedMechanicSequence": "Activate -> spawn drowning wave within 7 blocks, set enemies within 7 blocks to Adventure mode",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    },
+    {
+      "corruptionId": "health",
+      "abilityName": "Ancient Healing",
+      "statedWindowSeconds": 20,
+      "statedMechanicSequence": "Activate -> Health Boost II, full heal, passive auto-repair EXP buff, Poppies heal 3 hearts + Absorption I (5s CD)",
+      "sequenceClassification": "Runtime observed",
+      "particleAndSoundKeyframes": "Unavailable",
+      "multiAngleCameraCapture": "Unavailable"
+    }
+  ]
+}
