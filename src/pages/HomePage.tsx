@@ -485,9 +485,8 @@ export const HomePage: React.FC<{
             >
               A Semi-Private Minecraft SMP Built For Rivals.
             </h2>
-            <div className="mt-5 pt-4 border-t border-white/12 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-mono-tech tracking-[0.06em] text-[#A8A3B5]">
+            <div className="mt-5 pt-4 border-t border-white/12 text-xs font-mono-tech tracking-[0.06em] text-[#A8A3B5]">
               <span>{BRAND_CONFIG.serverAddress}</span>
-              <span className="tabular-nums">MAX {BRAND_CONFIG.teamLimit} PLAYERS</span>
             </div>
           </div>
 

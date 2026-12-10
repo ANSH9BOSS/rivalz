@@ -30,18 +30,13 @@ export const FieldManualSection: React.FC = () => {
       className="relative border-t border-white/[0.08] bg-[#050507] py-12 md:py-16"
     >
       <div className="mx-auto max-w-[1440px] px-5 md:px-10 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-white/[0.08]">
-          <div>
-            <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#873CFF]">
-              Player Command Guide
-            </p>
-            <h2 className="mt-1 font-display text-2xl md:text-3xl font-bold tracking-[-0.02em] text-[#F0EDF5]">
-              Commands & Rules
-            </h2>
-          </div>
-          <p className="font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#8E8B98]">
-            Team Limit: 10 Players
+        <div className="pb-4 border-b border-white/[0.08]">
+          <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#873CFF]">
+            Player Command Guide
           </p>
+          <h2 className="mt-1 font-display text-2xl md:text-3xl font-bold tracking-[-0.02em] text-[#F0EDF5]">
+            Commands &amp; Rules
+          </h2>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

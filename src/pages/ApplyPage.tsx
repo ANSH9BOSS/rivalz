@@ -43,17 +43,11 @@ export const ApplyPage: React.FC = () => {
 
       <div className="pt-12 grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
         <div className="lg:col-span-7 space-y-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 border-b border-white/[0.08] pb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 border-b border-white/[0.08] pb-8">
             <div>
               <p className="text-xs font-medium text-[#726E7C]">Format</p>
               <p className="mt-1.5 text-sm text-[#F4F2F7]">
                 Semi-private survival &amp; competition
-              </p>
-            </div>
-            <div>
-              <p className="text-xs font-medium text-[#726E7C]">Team Limit</p>
-              <p className="mt-1.5 text-sm text-[#F4F2F7] tabular-nums">
-                {BRAND_CONFIG.teamLimit} players maximum
               </p>
             </div>
             <div>

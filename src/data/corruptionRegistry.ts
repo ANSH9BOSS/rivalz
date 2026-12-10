@@ -590,8 +590,8 @@ export const CORRUPTED_COMMANDS: CommandEntry[] = [
   {
     command: '/trust',
     scope: 'player',
-    summary: 'Adds or removes trusted allies protected from Corruption effects.',
-    usageNote: 'Coordinate alongside Rivalz SMP team limits (max 10 players).',
+    summary: 'Adds or removes trusted allies.',
+    usageNote: 'Protected from Corruption effects.',
     verified: true,
   },
   {
@@ -606,7 +606,6 @@ export const CORRUPTED_COMMANDS: CommandEntry[] = [
 export const VERIFIED_ORIGIN_RULES = {
   serverAddress: 'play.rivalzsmp.fun',
   serverType: 'Semi-private Minecraft SMP',
-  teamLimit: 10,
   totalCorruptions: 9,
   startingWatts: -1,
   wattKillDelta: '+1 Watt',

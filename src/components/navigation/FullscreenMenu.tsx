@@ -87,7 +87,7 @@ const SPATIAL_MENU_ENTRIES: SpatialMenuItem[] = [
     id: 'rules',
     path: '/rules',
     label: 'Rules',
-    subtitle: 'Semi-private governance · 10-player team limit',
+    subtitle: 'Semi-private governance',
     accentHex: '#A855F7',
     secondaryHex: '#35105E',
     minecraftSpriteId: 'minecraft:enchanted_book',

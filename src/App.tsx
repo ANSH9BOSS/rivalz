@@ -112,10 +112,9 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                 <PlaceholderRoutePage
                   title="Server Rules"
                   eyebrow="Semi-Private Governance"
-                  summary="Official RivalzSmp conduct, 10-player team limits, and competitive fair-play regulations."
+                  summary="Official RivalzSmp conduct and competitive fair-play regulations."
                   facts={[
                     { label: 'Format', value: 'Semi-Private Competitive SMP' },
-                    { label: 'Team Cap', value: '10 Players Maximum' },
                     { label: 'Maces', value: 'Unlimited under approved kit rules' },
                   ]}
                   minecraftAssetId="minecraft:enchanted_book"
@@ -133,7 +132,6 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                   facts={[
                     { label: 'Mace Policy', value: 'Unlimited under approved kit rules' },
                     { label: 'Ranked Exclusive', value: 'Hierarchy Hammer (#1 Only)' },
-                    { label: 'Team Cap', value: '10 Players' },
                   ]}
                   minecraftAssetId="minecraft:mace"
                 />

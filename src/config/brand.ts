@@ -22,7 +22,6 @@ export const BRAND_CONFIG: BrandConfig = {
   tagline: 'BUILT FOR RIVALS.',
   serverType: 'Semi-private Minecraft SMP',
   communityFocus: 'Survival, competition and community.',
-  teamLimit: 10,
   macePolicy: 'Unlimited, subject to existing approved kit rules.',
   developer: 'ANSH9BOSS',
   serverAddress: 'play.rivalzsmp.fun',

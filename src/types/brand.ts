@@ -46,7 +46,6 @@ export interface BrandConfig {
   tagline: string;
   serverType: string;
   communityFocus: string;
-  teamLimit: number;
   macePolicy: string;
   developer: string;
   serverAddress: string;
