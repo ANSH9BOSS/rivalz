@@ -1,9 +1,10 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Search, ArrowUpDown } from 'lucide-react';
+import { ArrowUpDown, ChevronRight, Search, X } from 'lucide-react';
 import type { PlayerItemStatRow, PlayerStatValue } from '../../types/rivalzCore';
 import { minecraftAssetEngine } from '../../engine/minecraft/MinecraftAssetRegistry';
 import {
   formatDistanceCm,
+  formatIsoDateTime,
   formatNullableNumber,
   formatPlaytimeSeconds,
   sanitizeSafeAssetUrl,
@@ -47,6 +48,7 @@ export const VirtualizedWorldStatsTable: React.FC<{
   const [category, setCategory] = useState<string>('all');
   const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [scrollTop, setScrollTop] = useState(0);
+  const [inspectedStatKey, setInspectedStatKey] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const categories = useMemo(() => {
@@ -64,11 +66,22 @@ export const VirtualizedWorldStatsTable: React.FC<{
         return (
           s.displayName.toLowerCase().includes(q) ||
           s.itemId.toLowerCase().includes(q) ||
-          s.statKey.toLowerCase().includes(q)
+          s.statKey.toLowerCase().includes(q) ||
+          (s.namespace?.toLowerCase().includes(q) ?? false)
         );
       })
       .sort((a, b) => (sortDir === 'desc' ? b.value - a.value : a.value - b.value));
   }, [stats, query, category, sortDir]);
+
+  const inspectedStat = useMemo(
+    () =>
+      inspectedStatKey
+        ? filtered.find((s) => s.statKey === inspectedStatKey) ??
+          stats.find((s) => s.statKey === inspectedStatKey) ??
+          null
+        : null,
+    [inspectedStatKey, filtered, stats],
+  );
 
   const totalHeight = filtered.length * ROW_HEIGHT;
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 2);
@@ -77,6 +90,34 @@ export const VirtualizedWorldStatsTable: React.FC<{
 
   return (
     <div className="space-y-4">
+      {/* Category Filter Strip */}
+      {categories.length > 2 && (
+        <div className="flex flex-wrap items-center gap-4 border-b border-white/[0.08] pb-2.5">
+          {categories.map((cat) => {
+            const active = category === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setCategory(cat);
+                  setScrollTop(0);
+                  if (containerRef.current) containerRef.current.scrollTop = 0;
+                }}
+                className={`relative pb-1 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors ${
+                  active ? 'text-white' : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                {cat === 'all' ? `All (${stats.length})` : cat.replace('_', ' ')}
+                {active && (
+                  <span className="absolute right-0 bottom-0 left-0 h-[1.5px] bg-[#8429E8]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-[240px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
@@ -88,38 +129,20 @@ export const VirtualizedWorldStatsTable: React.FC<{
               setScrollTop(0);
               if (containerRef.current) containerRef.current.scrollTop = 0;
             }}
-            placeholder="Search any Minecraft block, mob, or custom statistic..."
+            placeholder="Search any Minecraft block, mob, namespace, or statistic key..."
             aria-label="Search world statistics"
             className="w-full border border-white/15 bg-[#0D0B12] py-2 pr-3 pl-9 text-xs text-white placeholder-zinc-500 outline-none focus:border-purple-500"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter world statistic category"
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              setScrollTop(0);
-            }}
-            className="border border-white/15 bg-[#0D0B12] px-3 py-2 font-mono text-xs uppercase text-zinc-200 outline-none"
-          >
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'all' ? 'All Categories' : cat.replace('_', ' ')}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-            className="flex items-center gap-1.5 border border-white/15 bg-[#0D0B12] px-3 py-2 font-mono text-xs uppercase text-zinc-200 hover:border-purple-400"
-          >
-            <ArrowUpDown className="h-3.5 w-3.5" />
-            {sortDir === 'desc' ? 'Highest' : 'Lowest'}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+          className="flex items-center gap-1.5 border border-white/15 bg-[#0D0B12] px-3 py-2 font-mono text-xs uppercase text-zinc-200 hover:border-purple-400"
+        >
+          <ArrowUpDown className="h-3.5 w-3.5" />
+          {sortDir === 'desc' ? 'Highest' : 'Lowest'}
+        </button>
       </div>
 
       {filtered.length === 0 ? (
@@ -159,10 +182,17 @@ export const VirtualizedWorldStatsTable: React.FC<{
                     ? 'Baseline + Live'
                     : 'Historical Baseline'
                   : 'Live Bridge';
+                const isSelected = inspectedStat?.statKey === stat.statKey;
 
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={stat.statKey}
+                    onClick={() =>
+                      setInspectedStatKey((prev) =>
+                        prev === stat.statKey ? null : stat.statKey,
+                      )
+                    }
                     style={{
                       position: 'absolute',
                       top: `${top}px`,
@@ -170,7 +200,9 @@ export const VirtualizedWorldStatsTable: React.FC<{
                       right: 0,
                       height: `${ROW_HEIGHT}px`,
                     }}
-                    className="grid grid-cols-12 items-center border-b border-white/5 px-4 text-xs hover:bg-white/[0.03]"
+                    className={`grid w-full grid-cols-12 items-center border-b border-white/5 px-4 text-left text-xs transition-colors hover:bg-white/[0.04] ${
+                      isSelected ? 'bg-white/[0.06]' : ''
+                    }`}
                   >
                     <div className="col-span-5 flex min-w-0 items-center gap-3">
                       <img
@@ -195,22 +227,120 @@ export const VirtualizedWorldStatsTable: React.FC<{
                     <div className="col-span-2 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
                       {sourceLabel}
                     </div>
-                    <div className="col-span-3 text-right font-mono tabular-nums">
-                      <div className="font-semibold text-white">
-                        {formatStatValue(stat)}
-                      </div>
-                      {hasSplit && (
-                        <div className="truncate text-[10px] text-zinc-500">
-                          Base {formatRawComponentValue(stat.importedBaselineValue!, stat.unit)} · Live{' '}
-                          {formatRawComponentValue(stat.liveTrackedValue!, stat.unit)}
+                    <div className="col-span-3 flex items-center justify-end gap-2 font-mono tabular-nums">
+                      <div className="text-right">
+                        <div className="font-semibold text-white">
+                          {formatStatValue(stat)}
                         </div>
-                      )}
+                        {hasSplit && (
+                          <div className="truncate text-[10px] text-zinc-500">
+                            Base {formatRawComponentValue(stat.importedBaselineValue!, stat.unit)} · Live{' '}
+                            {formatRawComponentValue(stat.liveTrackedValue!, stat.unit)}
+                          </div>
+                        )}
+                      </div>
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 shrink-0 text-zinc-500 transition-transform ${
+                          isSelected ? 'rotate-90 text-[#A855F7]' : ''
+                        }`}
+                      />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
           </div>
+
+          {inspectedStat && (
+            <div className="border-t border-white/15 bg-[#060509] p-4">
+              <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={resolveItemSpriteUrl(
+                      inspectedStat.itemId,
+                      inspectedStat.iconPath,
+                      inspectedStat.verifiedCustomAssetId,
+                    )}
+                    alt=""
+                    className="h-7 w-7"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                  <div>
+                    <div className="font-tight text-sm font-bold text-white">
+                      {inspectedStat.displayName}
+                    </div>
+                    <div className="font-mono text-[10px] text-zinc-500">
+                      {inspectedStat.statKey}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedStatKey(null)}
+                  aria-label="Close statistic inspection"
+                  className="p-1 text-zinc-500 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-4 text-xs tabular-nums sm:grid-cols-5">
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Namespace
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-zinc-200">
+                    {inspectedStat.namespace || 'minecraft'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Recorded Total
+                  </dt>
+                  <dd className="mt-0.5 font-mono font-bold text-white">
+                    {formatStatValue(inspectedStat)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Imported Baseline
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-zinc-300">
+                    {inspectedStat.importedBaselineValue !== undefined &&
+                    inspectedStat.importedBaselineValue !== null
+                      ? formatRawComponentValue(
+                          inspectedStat.importedBaselineValue,
+                          inspectedStat.unit,
+                        )
+                      : '0'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Live Bridge Delta
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-[#A855F7]">
+                    {inspectedStat.liveTrackedValue !== undefined &&
+                    inspectedStat.liveTrackedValue !== null
+                      ? formatRawComponentValue(
+                          inspectedStat.liveTrackedValue,
+                          inspectedStat.unit,
+                        )
+                      : '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Last Updated
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-zinc-400">
+                    {inspectedStat.updatedAtIso
+                      ? formatIsoDateTime(inspectedStat.updatedAtIso)
+                      : '—'}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -223,6 +353,7 @@ export const VirtualizedItemStatsTable: React.FC<{
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'used' | 'crafted' | 'broken' | 'pickedUp'>('used');
   const [scrollTop, setScrollTop] = useState(0);
+  const [inspectedItemId, setInspectedItemId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => {
@@ -238,6 +369,16 @@ export const VirtualizedItemStatsTable: React.FC<{
       })
       .sort((a, b) => (b[sortBy] ?? -1) - (a[sortBy] ?? -1));
   }, [items, query, sortBy]);
+
+  const inspectedItem = useMemo(
+    () =>
+      inspectedItemId
+        ? filtered.find((it) => it.itemId === inspectedItemId) ??
+          items.find((it) => it.itemId === inspectedItemId) ??
+          null
+        : null,
+    [inspectedItemId, filtered, items],
+  );
 
   const totalHeight = filtered.length * ROW_HEIGHT;
   const startIdx = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 2);
@@ -303,9 +444,16 @@ export const VirtualizedItemStatsTable: React.FC<{
                   item.iconPath,
                   item.verifiedCustomAssetId,
                 );
+                const isSelected = inspectedItem?.itemId === item.itemId;
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={item.itemId}
+                    onClick={() =>
+                      setInspectedItemId((prev) =>
+                        prev === item.itemId ? null : item.itemId,
+                      )
+                    }
                     style={{
                       position: 'absolute',
                       top: `${top}px`,
@@ -313,7 +461,9 @@ export const VirtualizedItemStatsTable: React.FC<{
                       right: 0,
                       height: `${ROW_HEIGHT}px`,
                     }}
-                    className="grid grid-cols-12 items-center border-b border-white/5 px-4 text-xs hover:bg-white/[0.03] tabular-nums"
+                    className={`grid w-full grid-cols-12 items-center border-b border-white/5 px-4 text-left text-xs transition-colors hover:bg-white/[0.04] tabular-nums ${
+                      isSelected ? 'bg-white/[0.06]' : ''
+                    }`}
                   >
                     <div className="col-span-4 flex min-w-0 items-center gap-2.5">
                       <img
@@ -330,7 +480,7 @@ export const VirtualizedItemStatsTable: React.FC<{
                     <div className="col-span-2 text-right font-mono text-zinc-300">
                       {formatNullableNumber(item.crafted)}
                     </div>
-                    <div className="col-span-2 text-right font-mono text-white font-semibold">
+                    <div className="col-span-2 text-right font-mono font-semibold text-white">
                       {formatNullableNumber(item.used)}
                     </div>
                     <div className="col-span-2 text-right font-mono text-zinc-400">
@@ -339,11 +489,88 @@ export const VirtualizedItemStatsTable: React.FC<{
                     <div className="col-span-2 text-right font-mono text-zinc-300">
                       {formatNullableNumber(item.pickedUp)}
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
           </div>
+
+          {inspectedItem && (
+            <div className="border-t border-white/15 bg-[#060509] p-4">
+              <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={resolveItemSpriteUrl(
+                      inspectedItem.itemId,
+                      inspectedItem.iconPath,
+                      inspectedItem.verifiedCustomAssetId,
+                    )}
+                    alt=""
+                    className="h-7 w-7"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                  <div>
+                    <div className="font-tight text-sm font-bold text-white">
+                      {inspectedItem.displayName}
+                    </div>
+                    <div className="font-mono text-[10px] text-zinc-500">
+                      {inspectedItem.itemId} · {inspectedItem.category}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInspectedItemId(null)}
+                  aria-label="Close item inspection"
+                  className="p-1 text-zinc-500 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-4 text-xs tabular-nums sm:grid-cols-5">
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Crafted
+                  </dt>
+                  <dd className="mt-0.5 font-mono font-bold text-white">
+                    {formatNullableNumber(inspectedItem.crafted)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Used
+                  </dt>
+                  <dd className="mt-0.5 font-mono font-bold text-white">
+                    {formatNullableNumber(inspectedItem.used)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Broken
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-zinc-300">
+                    {formatNullableNumber(inspectedItem.broken)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Picked Up
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-zinc-300">
+                    {formatNullableNumber(inspectedItem.pickedUp)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Dropped
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-zinc-400">
+                    {formatNullableNumber(inspectedItem.dropped)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          )}
         </div>
       )}
     </div>

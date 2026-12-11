@@ -16,6 +16,8 @@ export interface PreservedSceneState {
   selectedRecipeId: VerifiedRecipeId;
   leaderboardCategory: string;
   leaderboardScrollIndex: number;
+  leaderboardSelectedKey: string | null;
+  teamRosterViewMode: '3d' | 'roster';
 }
 
 const DEFAULT_PRESERVED_STATE: PreservedSceneState = {
@@ -32,6 +34,8 @@ const DEFAULT_PRESERVED_STATE: PreservedSceneState = {
   selectedRecipeId: 'rebirth',
   leaderboardCategory: 'ranked',
   leaderboardScrollIndex: 0,
+  leaderboardSelectedKey: null,
+  teamRosterViewMode: '3d',
 };
 
 interface CinematicDirectorContextValue {

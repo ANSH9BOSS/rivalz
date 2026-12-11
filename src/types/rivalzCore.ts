@@ -146,6 +146,9 @@ export interface RankedPositionSummary {
   xpMultiplier: number | null;
   potionMultiplier: number | null;
   extraInventorySlots: number | null;
+  prefix?: string | null;
+  suffix?: string | null;
+  perkList?: string[];
   specialItems: Array<{
     id: string;
     name: string;
@@ -371,6 +374,7 @@ export interface ActivitySessionRecord {
 export interface PlayerStatValue {
   statKey: string;
   category: MinecraftStatRegistryEntry['category'];
+  namespace?: string;
   itemId: string;
   displayName: string;
   value: number;
@@ -416,6 +420,17 @@ export interface VerifiedPersonalRecord {
   category: string;
 }
 
+export interface PlayerTeamHistoryRecord {
+  teamId: string;
+  teamName: string;
+  teamTag: string | null;
+  role: string | null;
+  action: 'joined' | 'left' | 'promoted' | 'demoted' | 'kicked' | 'created' | string;
+  joinedAtIso: string | null;
+  leftAtIso: string | null;
+  reason: string | null;
+}
+
 export interface PlayerProfileFull {
   uuid: string;
   uuidKind?: string | null;
@@ -429,6 +444,7 @@ export interface PlayerProfileFull {
   accountInitialized?: boolean;
   corruptionAvailability?: string | null;
   team: (TeamSummaryRef & { role: string | null; joinedAtIso: string | null }) | null;
+  teamHistory: PlayerTeamHistoryRecord[];
   corruptionId: string | null;
   ranked: RankedPositionSummary | null;
   rankHistory: Array<{

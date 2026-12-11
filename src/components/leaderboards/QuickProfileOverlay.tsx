@@ -1,6 +1,8 @@
 import React, { useMemo } from 'react';
 import { ArrowLeft, ArrowUpRight, Users, X } from 'lucide-react';
 import type {
+  LeaderboardCategory,
+  RankedSlotEntry,
   TeamMemberProfileRef,
   TeamProfileFull,
 } from '../../types/rivalzCore';
@@ -10,6 +12,7 @@ import {
   getDominionRankAccent,
 } from './DominionStage3D';
 import { resolveLeaderMember } from '../../engine/minecraft/teamFormationLayout';
+import { getRankSpec, RANKED_PLUGIN_CONFIG } from '../../data/rankedSmpRegistry';
 import { MinecraftBannerView } from '../minecraft/MinecraftBannerView';
 import { MinecraftHeadAvatar } from '../minecraft/MinecraftHeadAvatar';
 import {
@@ -19,6 +22,8 @@ import {
 
 interface QuickProfileOverlayProps {
   selected: DominionEntry;
+  category?: LeaderboardCategory;
+  rankedSlot?: RankedSlotEntry | null;
   teamProfile?: TeamProfileFull | null;
   isDirectoryMode?: boolean;
   focusedMemberUuid?: string | null;
@@ -31,6 +36,8 @@ interface QuickProfileOverlayProps {
 
 export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
   selected,
+  category = 'elo',
+  rankedSlot = null,
   teamProfile = null,
   isDirectoryMode = false,
   focusedMemberUuid = null,
@@ -40,11 +47,22 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
   onClose,
   onInspectFullProfile,
 }) => {
-  const rankAccent = getDominionRankAccent(selected.rank);
+  const rankAccent =
+    category === 'playtime'
+      ? '#60A5FA'
+      : category === 'ranked'
+        ? selected.rank <= 5
+          ? '#F2BC45'
+          : '#DCE4F0'
+        : getDominionRankAccent(selected.rank);
 
   const teamRoster = useMemo<TeamMemberProfileRef[]>(() => {
     if (selected.kind !== 'team') return [];
-    if (teamProfile && teamProfile.id === selected.entry.teamId && teamProfile.roster.length > 0) {
+    if (
+      teamProfile &&
+      teamProfile.id === selected.entry.teamId &&
+      teamProfile.roster.length > 0
+    ) {
       return teamProfile.roster;
     }
     return buildFallbackRosterFromTeamEntry(selected.entry);
@@ -64,14 +82,29 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
         ? Math.max(0, Math.min(100, p.divisionProgressPct))
         : null;
 
+    const rankPos = p.rankedPosition ?? (category === 'ranked' ? selected.rank : null);
+    const rankFallback = rankPos !== null ? getRankSpec(rankPos) : null;
+    const resolvedHearts =
+      rankedSlot?.perks.hearts ??
+      (rankFallback?.perksAvailable ? rankFallback.hearts : null);
+    const resolvedXp =
+      rankedSlot?.perks.xpMultiplier ??
+      (rankFallback?.perksAvailable ? rankFallback.xpMultiplier : null);
+    const resolvedPotion =
+      rankedSlot?.perks.potionMultiplier ??
+      (rankFallback?.perksAvailable ? rankFallback.potionMultiplier : null);
+    const resolvedExtraSlots =
+      rankedSlot?.perks.extraSlots ??
+      (rankFallback?.perksAvailable ? rankFallback.extraInventorySlots : null);
+
     return (
       <aside
         aria-label={`Profile inspection for ${p.username}`}
-        className="w-full max-w-[390px] border-l border-white/[0.12] bg-[#040406]/92 pl-6 pr-2 py-5 text-[#F4F2F7]"
+        className="w-full max-w-[395px] border border-white/[0.12] bg-[#040406]/95 px-5 py-5 text-[#F4F2F7]"
         style={{ borderTop: `1.5px solid ${rankAccent}` }}
       >
-        <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
-          <div className="flex items-start gap-3.5 min-w-0">
+        <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+          <div className="flex min-w-0 items-start gap-3.5">
             <MinecraftHeadAvatar
               skin={p.skin}
               size={36}
@@ -99,9 +132,9 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
                     {p.division.name}
                   </span>
                 )}
-                {p.rankedPosition !== null && p.rankedPosition > 0 && (
+                {rankPos !== null && rankPos > 0 && (
                   <span className="font-mono text-[11px] text-amber-300">
-                    RankedSMPX #{p.rankedPosition}
+                    RankedSMPX #{rankPos}
                   </span>
                 )}
               </div>
@@ -149,45 +182,134 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
 
         {/* Hairline Editorial Telemetry Ledger */}
         <dl className="divide-y divide-white/[0.08] text-xs tabular-nums">
-          <div className="flex items-baseline justify-between py-2.5">
-            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
-              Player ELO
-            </dt>
-            <dd className="font-mono text-base font-bold text-white">
-              {formatNullableNumber(p.playerElo)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between py-2.5">
-            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
-              Ordinary K / D
-            </dt>
-            <dd className="font-mono text-sm font-semibold text-white">
-              {formatNullableNumber(p.kills)} / {formatNullableNumber(p.deaths)}
-              <span className="ml-2 text-xs font-normal text-[#8E8B98]">
-                ({formatNullableNumber(p.kdRatio, 2)})
-              </span>
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between py-2.5">
-            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
-              Active Playtime
-            </dt>
-            <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
-              {formatPlaytimeSeconds(p.activePlaytimeSeconds)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between py-2.5">
-            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
-              Blocks Mined
-            </dt>
-            <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
-              {formatNullableNumber(p.blocksMined)}
-            </dd>
-          </div>
+          {category === 'ranked' && rankPos !== null && rankPos > 0 ? (
+            <>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Hearts / Max HP
+                </dt>
+                <dd className="font-mono text-sm font-bold text-white">
+                  {resolvedHearts !== null
+                    ? `${resolvedHearts} ♥ (${resolvedHearts * 2} HP)`
+                    : '—'}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  XP / Potion Boost
+                </dt>
+                <dd className="font-mono text-sm font-semibold text-white">
+                  {resolvedXp !== null ? `${resolvedXp}x` : '—'} /{' '}
+                  {resolvedPotion !== null ? `${resolvedPotion}x` : '—'}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Extra Vault Slots
+                </dt>
+                <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
+                  {resolvedExtraSlots !== null ? `+${resolvedExtraSlots}` : '—'}
+                </dd>
+              </div>
+              {rankPos <= 5 && (
+                <div className="flex items-baseline justify-between py-2.5">
+                  <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                    Rank Privilege
+                  </dt>
+                  <dd className="font-mono text-xs font-semibold text-[#F2BC45]">
+                    {rankPos === 1
+                      ? 'Hierarchy Hammer + Diamond Spear'
+                      : 'Diamond Spear Eligible'}
+                  </dd>
+                </div>
+              )}
+              {rankPos > RANKED_PLUGIN_CONFIG.verifiedDefaultsUpToRank &&
+                resolvedHearts === null && (
+                  <div className="py-2 font-mono text-[10px] text-[#726E7C]">
+                    Slots #21–#30 perks stay unavailable unless published by RankedSMPX config.
+                  </div>
+                )}
+            </>
+          ) : category === 'playtime' ? (
+            <>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Active Time (Non-AFK)
+                </dt>
+                <dd className="font-mono text-base font-bold text-[#93C5FD]">
+                  {formatPlaytimeSeconds(p.activePlaytimeSeconds)}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  AFK Time
+                </dt>
+                <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                  {formatPlaytimeSeconds(p.afkPlaytimeSeconds ?? null)}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Total Online Time
+                </dt>
+                <dd className="font-mono text-sm font-medium text-white">
+                  {formatPlaytimeSeconds(
+                    p.totalOnlineSeconds ?? p.activePlaytimeSeconds,
+                  )}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Player ELO
+                </dt>
+                <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
+                  {formatNullableNumber(p.playerElo)}
+                </dd>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Player ELO
+                </dt>
+                <dd className="font-mono text-base font-bold text-white">
+                  {formatNullableNumber(p.playerElo)}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Ordinary K / D
+                </dt>
+                <dd className="font-mono text-sm font-semibold text-white">
+                  {formatNullableNumber(p.kills)} / {formatNullableNumber(p.deaths)}
+                  <span className="ml-2 text-xs font-normal text-[#8E8B98]">
+                    ({formatNullableNumber(p.kdRatio, 2)})
+                  </span>
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Active Playtime
+                </dt>
+                <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
+                  {formatPlaytimeSeconds(p.activePlaytimeSeconds)}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between py-2.5">
+                <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+                  Blocks Mined
+                </dt>
+                <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
+                  {formatNullableNumber(p.blocksMined)}
+                </dd>
+              </div>
+            </>
+          )}
         </dl>
 
         {progressPct !== null && (
-          <div className="pt-3 border-t border-white/[0.08]">
+          <div className="border-t border-white/[0.08] pt-3">
             <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
               <span>Division Progress</span>
               <span className="tabular-nums text-white">{progressPct}%</span>
@@ -202,7 +324,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
         )}
 
         {p.recentForm.length > 0 && (
-          <div className="mt-3 flex items-center justify-between pt-3 border-t border-white/[0.08]">
+          <div className="mt-3 flex items-center justify-between border-t border-white/[0.08] pt-3">
             <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
               Recent Form
             </span>
@@ -225,7 +347,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           </div>
         )}
 
-        <div className="mt-5 flex items-center gap-3 pt-4 border-t border-white/[0.08]">
+        <div className="mt-5 flex items-center gap-3 border-t border-white/[0.08] pt-4">
           <button
             type="button"
             onClick={() =>
@@ -233,7 +355,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
             }
             className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
           >
-            <span>View Full Statistics</span>
+            <span>Open Player Profile</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
           <button
@@ -255,14 +377,19 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
 
   const t = selected.entry;
   const activeProfile = teamProfile && teamProfile.id === t.teamId ? teamProfile : null;
-  const resolvedLeader = resolveLeaderMember(teamRoster, activeProfile?.leader.uuid ?? t.leader.uuid);
-  const leaderName = activeProfile?.leader.username || resolvedLeader?.username || t.leader.username;
+  const resolvedLeader = resolveLeaderMember(
+    teamRoster,
+    activeProfile?.leader.uuid ?? t.leader.uuid,
+  );
+  const leaderName =
+    activeProfile?.leader.username || resolvedLeader?.username || t.leader.username;
 
   // FOCUSED INDIVIDUAL TEAM MEMBER PANEL
   if (focusedMember) {
     const isLeader = focusedMember.uuid === resolvedLeader?.uuid;
     const memberKd =
-      focusedMember.contributionKills !== null && focusedMember.contributionDeaths !== null
+      focusedMember.contributionKills !== null &&
+      focusedMember.contributionDeaths !== null
         ? focusedMember.contributionDeaths > 0
           ? focusedMember.contributionKills / focusedMember.contributionDeaths
           : focusedMember.contributionKills
@@ -271,11 +398,10 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
     return (
       <aside
         aria-label={`Member focus for ${focusedMember.username}`}
-        className="w-full max-w-[395px] border-l border-white/[0.12] bg-[#040406]/94 pl-6 pr-2 py-5 text-[#F4F2F7]"
+        className="w-full max-w-[395px] border border-white/[0.12] bg-[#040406]/95 px-5 py-5 text-[#F4F2F7]"
         style={{ borderTop: `1.5px solid ${isLeader ? '#F2BC45' : rankAccent}` }}
       >
-        {/* Return to full team formation bar */}
-        <div className="mb-3 flex items-center justify-between pb-3 border-b border-white/[0.08]">
+        <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-3">
           <button
             type="button"
             onClick={onReturnToFormation}
@@ -294,7 +420,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           </button>
         </div>
 
-        <div className="flex items-start gap-3.5 pb-4 border-b border-white/[0.08]">
+        <div className="flex items-start gap-3.5 border-b border-white/[0.08] pb-4">
           <MinecraftHeadAvatar
             skin={focusedMember.skin}
             size={38}
@@ -303,7 +429,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
               <span className={isLeader ? 'text-[#F2BC45]' : 'text-[#A855F7]'}>
-                {isLeader ? `Leader · ${focusedMember.role}` : focusedMember.role}
+                {isLeader ? `Owner · ${focusedMember.role}` : focusedMember.role}
               </span>
               <span>·</span>
               <span className={focusedMember.online ? 'text-emerald-400' : 'text-[#8E8B98]'}>
@@ -382,7 +508,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           </div>
         </dl>
 
-        <div className="mt-5 flex items-center gap-3 pt-4 border-t border-white/[0.08]">
+        <div className="mt-5 flex items-center gap-3 border-t border-white/[0.08] pt-4">
           <button
             type="button"
             onClick={() =>
@@ -393,7 +519,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
             }
             className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
           >
-            <span>Open Complete Profile</span>
+            <span>Open Player Profile</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
           <button
@@ -420,8 +546,14 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
     teamRoster.filter((m) => m.online).length;
   const teamElo = activeProfile?.teamElo ?? t.teamElo;
   const division = activeProfile?.division ?? t.division;
-  const kills = activeProfile?.combat.lifetimeKills ?? activeProfile?.combat.currentRosterKills ?? t.kills;
-  const deaths = activeProfile?.combat.lifetimeDeaths ?? activeProfile?.combat.currentRosterDeaths ?? t.deaths;
+  const kills =
+    activeProfile?.combat.lifetimeKills ??
+    activeProfile?.combat.currentRosterKills ??
+    t.kills;
+  const deaths =
+    activeProfile?.combat.lifetimeDeaths ??
+    activeProfile?.combat.currentRosterDeaths ??
+    t.deaths;
   const kdRatio = activeProfile?.combat.lifetimeKd ?? t.kdRatio;
   const ratedWins = activeProfile?.combat.ratedVictories ?? t.ratedWins ?? null;
   const ratedLosses = activeProfile?.combat.ratedDefeats ?? t.ratedLosses ?? null;
@@ -431,11 +563,11 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
   return (
     <aside
       aria-label={`Team inspection for ${t.name}`}
-      className="w-full max-w-[395px] border-l border-white/[0.12] bg-[#040406]/94 pl-6 pr-2 py-5 text-[#F4F2F7]"
+      className="w-full max-w-[395px] border border-white/[0.12] bg-[#040406]/95 px-5 py-5 text-[#F4F2F7]"
       style={{ borderTop: `1.5px solid ${rankAccent}` }}
     >
-      <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
-        <div className="flex items-start gap-3.5 min-w-0">
+      <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+        <div className="flex min-w-0 items-start gap-3.5">
           <MinecraftBannerView
             banner={activeProfile?.banner ?? t.banner}
             alt={`${t.name} banner`}
@@ -557,14 +689,14 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
       </dl>
 
       {teamRoster.length > 0 && (
-        <div className="mt-3 pt-3 border-t border-white/[0.08]">
+        <div className="mt-3 border-t border-white/[0.08] pt-3">
           <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
             <span>Formation Roster ({teamRoster.length})</span>
             <span>Click member to focus</span>
           </div>
           <div
             data-scroll-isolated="true"
-            className="max-h-36 overflow-y-auto divide-y divide-white/[0.06] pr-1"
+            className="max-h-36 divide-y divide-white/[0.06] overflow-y-auto pr-1"
           >
             {teamRoster.map((m) => {
               const isLeader = m.uuid === resolvedLeader?.uuid;
@@ -585,7 +717,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
                         isLeader ? 'text-[#F2BC45]' : 'text-[#726E7C]'
                       }`}
                     >
-                      {isLeader ? 'Leader' : m.role}
+                      {isLeader ? 'Owner' : m.role}
                     </span>
                     <span
                       className={`font-mono text-[9px] uppercase ${
@@ -615,7 +747,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2.5 pt-4 border-t border-white/[0.08]">
+      <div className="mt-4 flex flex-wrap items-center gap-2.5 border-t border-white/[0.08] pt-4">
         {onOpenFullRoster && (
           <button
             type="button"

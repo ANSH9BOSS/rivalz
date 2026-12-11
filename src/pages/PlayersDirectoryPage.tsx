@@ -5,6 +5,7 @@ import {
   Clock,
   RefreshCw,
   Search,
+  Shield,
   Users,
   X,
 } from 'lucide-react';
@@ -100,7 +101,14 @@ export const PlayersDirectoryPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="border border-white/10 bg-[#0A090F] px-3.5 py-2 font-mono text-xs text-zinc-300 tabular-nums">
+            <Link
+              to="/teams"
+              className="flex items-center gap-1.5 border border-white/15 bg-[#050408] px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] text-[#A4A0AC] transition-colors hover:border-[#8429E8] hover:text-white"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              Teams
+            </Link>
+            <div className="border border-white/10 bg-[#050408] px-3.5 py-2 font-mono text-xs text-zinc-300 tabular-nums">
               Total Profiles: <strong className="text-white">{total}</strong>
             </div>
             <button
@@ -172,7 +180,7 @@ export const PlayersDirectoryPage: React.FC = () => {
                           {player.username}
                         </span>
                         <span
-                          className={`inline-block h-2 w-2 rounded-full ${
+                          className={`inline-block h-2 w-2 ${
                             player.online ? 'bg-emerald-400' : 'bg-zinc-600'
                           }`}
                           title={player.online ? 'Online' : 'Offline'}

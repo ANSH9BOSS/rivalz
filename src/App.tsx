@@ -74,6 +74,11 @@ const PlayersDirectoryPage = React.lazy(() =>
     default: m.PlayersDirectoryPage,
   })),
 );
+const TeamsDirectoryPage = React.lazy(() =>
+  import('./pages/TeamsDirectoryPage').then((m) => ({
+    default: m.TeamsDirectoryPage,
+  })),
+);
 const PlayerProfilePage = React.lazy(() =>
   import('./pages/PlayerProfilePage').then((m) => ({
     default: m.PlayerProfilePage,
@@ -226,6 +231,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             <Route path="/leaderboards" element={<LeaderboardsPage />} />
             <Route path="/players" element={<PlayersDirectoryPage />} />
             <Route path="/players/:identifier" element={<PlayerProfilePage />} />
+            <Route path="/teams" element={<TeamsDirectoryPage />} />
             <Route path="/teams/:teamId" element={<TeamProfilePage />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/hall-of-fame" element={<HallOfFamePage />} />

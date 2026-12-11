@@ -1,4 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type {
@@ -15,6 +22,7 @@ import {
 import {
   computeTeamFormationLayout,
   type TeamFormationLayout,
+  type TeamFormationTierGroup,
 } from '../../engine/minecraft/teamFormationLayout';
 import { CinematicCameraDirector } from '../../engine/motion/CameraDirector';
 import { StudioEnvironment } from '../../engine/rendering/StudioEnvironment';
@@ -37,6 +45,14 @@ export type DominionEntry =
       entry: LeaderboardTeamEntry;
     };
 
+export type StageCameraPreset = 'hero' | 'closeup' | 'full' | 'back' | 'overview';
+export type StageLightingPreset = 'category' | 'noir' | 'monarch' | 'cryo';
+
+export interface DominionStageHandle {
+  captureScreenshot: (filename: string) => boolean;
+  resetCamera: () => void;
+}
+
 export function getDominionRankAccent(rank: number): string {
   if (rank === 1) return '#F2BC45';
   if (rank === 2) return '#DCE4F0';
@@ -44,10 +60,108 @@ export function getDominionRankAccent(rank: number): string {
   return '#8429E8';
 }
 
+export function getDominionCategoryLighting(
+  category: LeaderboardCategory,
+  rank: number,
+  preset: StageLightingPreset,
+): {
+  rimColor: string;
+  keyColor: string;
+  fillColor: string;
+  hemiSky: string;
+  keyIntensity: number;
+  rimIntensity: number;
+  plinthAccent: string;
+} {
+  if (preset === 'noir') {
+    return {
+      rimColor: '#E2E8F0',
+      keyColor: '#F8FAFC',
+      fillColor: '#64748B',
+      hemiSky: '#CBD5E1',
+      keyIntensity: 1.85,
+      rimIntensity: 2.6,
+      plinthAccent: '#CBD5E1',
+    };
+  }
+  if (preset === 'monarch') {
+    return {
+      rimColor: '#F2BC45',
+      keyColor: '#FFFBEB',
+      fillColor: '#DCE4F0',
+      hemiSky: '#E2E8F0',
+      keyIntensity: 2.15,
+      rimIntensity: 3.3,
+      plinthAccent: '#F2BC45',
+    };
+  }
+  if (preset === 'cryo') {
+    return {
+      rimColor: '#60A5FA',
+      keyColor: '#F0F9FF',
+      fillColor: '#93C5FD',
+      hemiSky: '#BAE6FD',
+      keyIntensity: 2.0,
+      rimIntensity: 3.1,
+      plinthAccent: '#60A5FA',
+    };
+  }
+
+  // Category-driven lighting identity
+  if (category === 'ranked') {
+    const isTopFive = rank >= 1 && rank <= 5;
+    return {
+      rimColor: isTopFive ? '#F2BC45' : '#DCE4F0',
+      keyColor: '#F8FAFC',
+      fillColor: '#CBD5E1',
+      hemiSky: '#E2E8F0',
+      keyIntensity: 2.1,
+      rimIntensity: isTopFive ? 3.3 : 2.8,
+      plinthAccent: isTopFive ? '#F2BC45' : '#DCE4F0',
+    };
+  }
+  if (category === 'playtime') {
+    return {
+      rimColor: '#60A5FA',
+      keyColor: '#F0F9FF',
+      fillColor: '#93C5FD',
+      hemiSky: '#BAE6FD',
+      keyIntensity: 2.0,
+      rimIntensity: 3.0,
+      plinthAccent: '#60A5FA',
+    };
+  }
+  if (category === 'team_elo') {
+    const isCrown = rank === 1;
+    return {
+      rimColor: isCrown ? '#F2BC45' : '#9B4DFF',
+      keyColor: '#F8FAFC',
+      fillColor: '#C4B5FD',
+      hemiSky: '#DDD6FE',
+      keyIntensity: 2.05,
+      rimIntensity: 3.1,
+      plinthAccent: isCrown ? '#F2BC45' : '#8429E8',
+    };
+  }
+
+  // Default: 'elo' (Ascension — purple & crisp white)
+  return {
+    rimColor: rank === 1 ? '#C084FC' : '#8429E8',
+    keyColor: '#FFFFFF',
+    fillColor: '#CBD5E1',
+    hemiSky: '#E9D5FF',
+    keyIntensity: 2.1,
+    rimIntensity: 3.2,
+    plinthAccent: '#A855F7',
+  };
+}
+
 // Pre-allocated scratch objects to guarantee zero per-frame allocations inside useFrame
 const SCRATCH_CAM_POS = new THREE.Vector3();
 const SCRATCH_CAM_LOOK = new THREE.Vector3();
 const SCRATCH_TARGET_COLOR = new THREE.Color();
+const SCRATCH_KEY_COLOR = new THREE.Color();
+const SCRATCH_FILL_COLOR = new THREE.Color();
 const SCRATCH_RAYCASTER = new THREE.Raycaster();
 SCRATCH_RAYCASTER.layers.set(1);
 const SCRATCH_NDC = new THREE.Vector2();
@@ -81,8 +195,8 @@ function createStudioFloorGlowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')!;
   const half = size / 2;
   const grad = ctx.createRadialGradient(half, half, 10, half, half, half);
-  grad.addColorStop(0, 'rgba(26, 22, 36, 0.45)');
-  grad.addColorStop(0.5, 'rgba(12, 10, 18, 0.22)');
+  grad.addColorStop(0, 'rgba(26, 22, 36, 0.42)');
+  grad.addColorStop(0.5, 'rgba(12, 10, 18, 0.18)');
   grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -140,6 +254,7 @@ interface MemberRigNode {
   uuid: string;
   rig: MinecraftSkinRigHandle;
   isLeader: boolean;
+  tierGroup: TeamFormationTierGroup;
   targetX: number;
   targetZ: number;
   targetYaw: number;
@@ -166,6 +281,7 @@ interface ActiveStageBundle {
 export interface HoveredMemberCallout {
   member: TeamMemberProfileRef;
   isLeader: boolean;
+  tierGroup: TeamFormationTierGroup;
   screenX: number;
   screenY: number;
 }
@@ -179,6 +295,7 @@ function disposeBundle(bundle: ActiveStageBundle, parent: THREE.Group | null): v
 }
 
 interface DominionSceneProps {
+  category: LeaderboardCategory;
   activeEntry: DominionEntry;
   teamRosterMembers?: TeamMemberProfileRef[];
   direction: 1 | -1;
@@ -186,11 +303,18 @@ interface DominionSceneProps {
   focusedMemberUuid: string | null;
   reducedMotion: boolean;
   resetYawSignal: number;
+  cameraPreset: StageCameraPreset;
+  lightingPreset: StageLightingPreset;
+  zoomFactor: number;
+  outerLayersVisible: boolean;
+  poseOverride: CharacterPoseMode | null;
+  centeredFraming: boolean;
   pointerRef: React.MutableRefObject<{ x: number; y: number; inside: boolean }>;
   dragYawRef: React.MutableRefObject<number>;
   dragVelocityRef: React.MutableRefObject<number>;
   isDraggingRef: React.MutableRefObject<boolean>;
   clickPickQueueRef: React.MutableRefObject<{ ndcX: number; ndcY: number } | null>;
+  captureCallbackRef: React.MutableRefObject<((filename: string) => boolean) | null>;
   onSelectTeamMember?: (uuid: string) => void;
   onToggleInspect: () => void;
   onRotatedChange: (rotated: boolean) => void;
@@ -200,6 +324,7 @@ interface DominionSceneProps {
 const DEFAULT_HERO_YAW = 0.14;
 
 const DominionScene: React.FC<DominionSceneProps> = ({
+  category,
   activeEntry,
   teamRosterMembers,
   direction,
@@ -207,23 +332,32 @@ const DominionScene: React.FC<DominionSceneProps> = ({
   focusedMemberUuid,
   reducedMotion,
   resetYawSignal,
+  cameraPreset,
+  lightingPreset,
+  zoomFactor,
+  outerLayersVisible,
+  poseOverride,
+  centeredFraming,
   pointerRef,
   dragYawRef,
   dragVelocityRef,
   isDraggingRef,
   clickPickQueueRef,
+  captureCallbackRef,
   onSelectTeamMember,
   onToggleInspect,
   onRotatedChange,
   onHoverMemberChange,
 }) => {
-  const { camera, size } = useThree();
+  const { gl, scene, camera, size } = useThree();
   const showcasePivotRef = useRef<THREE.Group>(null);
   const rigMountRef = useRef<THREE.Group>(null);
   const plinthMeshRef = useRef<THREE.Mesh>(null);
   const plinthEdgeRef = useRef<THREE.Mesh>(null);
   const floorGlowRef = useRef<THREE.Mesh>(null);
   const rimLightRef = useRef<THREE.PointLight>(null);
+  const keyLightRef = useRef<THREE.DirectionalLight>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight>(null);
   const plinthEdgeMatRef = useRef<THREE.MeshBasicMaterial>(null);
 
   const cameraDirectorRef = useRef(new CinematicCameraDirector());
@@ -237,6 +371,37 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     y: 0,
     ts: 0,
   });
+
+  // Register reliable synchronous PNG screenshot exporter compositing studio black backdrop
+  useEffect(() => {
+    captureCallbackRef.current = (filename: string) => {
+      try {
+        gl.render(scene, camera);
+        const src = gl.domElement;
+        const out = document.createElement('canvas');
+        out.width = src.width;
+        out.height = src.height;
+        const ctx = out.getContext('2d');
+        if (!ctx) return false;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.drawImage(src, 0, 0);
+        const dataUrl = out.toDataURL('image/png');
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return () => {
+      captureCallbackRef.current = null;
+    };
+  }, [gl, scene, camera, captureCallbackRef]);
 
   const contactShadowTex = useMemo(() => createContactShadowTexture(), []);
   const floorGlowTex = useMemo(() => createStudioFloorGlowTexture(), []);
@@ -267,9 +432,24 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     }
   }, [resetYawSignal, dragVelocityRef]);
 
-  const targetAccent = useMemo(
-    () => getDominionRankAccent(activeEntry.rank),
-    [activeEntry.rank],
+  // Turn showcase cleanly when cameraPreset switches to 'back' (and restore when leaving 'back')
+  const prevPresetRef = useRef<StageCameraPreset>(cameraPreset);
+  useEffect(() => {
+    if (prevPresetRef.current !== cameraPreset) {
+      if (cameraPreset === 'back') {
+        dragYawRef.current = Math.PI + 0.14;
+        dragVelocityRef.current = 0;
+      } else if (prevPresetRef.current === 'back') {
+        dragYawRef.current = DEFAULT_HERO_YAW;
+        dragVelocityRef.current = 0;
+      }
+      prevPresetRef.current = cameraPreset;
+    }
+  }, [cameraPreset, dragYawRef, dragVelocityRef]);
+
+  const lightingConfig = useMemo(
+    () => getDominionCategoryLighting(category, activeEntry.rank, lightingPreset),
+    [category, activeEntry.rank, lightingPreset],
   );
 
   const isMobile = size.width < 1024;
@@ -300,11 +480,29 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     );
   }, [activeEntry, resolvedTeamRoster, isMobile]);
 
+  const slotTierLookup = useMemo(() => {
+    const map = new Map<string, TeamFormationTierGroup>();
+    if (teamLayout) {
+      for (const s of teamLayout.slots) {
+        map.set(s.member.uuid, s.tierGroup);
+      }
+    }
+    return map;
+  }, [teamLayout]);
+
   const targetPlinthRadius =
     activeEntry.kind === 'team' ? (teamLayout?.plinthRadius ?? 1.55) : 0.92;
 
-  // Key changes ONLY when entry itself changes (NOT when focused member or skin updates)
   const bundleIdentityKey = `${activeEntry.kind}::${activeEntry.key}`;
+
+  // Propagate outer-layer visibility toggle to active rigs
+  useEffect(() => {
+    for (const bundle of bundlesRef.current) {
+      for (const node of bundle.nodes) {
+        node.rig.setOuterLayersVisible(outerLayersVisible);
+      }
+    }
+  }, [outerLayersVisible]);
 
   // Sync / reconcile active stage bundle with current entry + dynamic team roster
   useEffect(() => {
@@ -324,7 +522,6 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     );
 
     if (activeExisting && activeEntry.kind === 'team' && teamLayout) {
-      // Reconcile existing team bundle in-place (updates skins, capes, positions, adds hydrated members)
       const existingByUuid = new Map(activeExisting.nodes.map((n) => [n.uuid, n]));
       const nextNodes: MemberRigNode[] = [];
       const seen = new Set<string>();
@@ -335,9 +532,11 @@ const DominionScene: React.FC<DominionSceneProps> = ({
         const castShadow = idx < 12;
         if (existingNode && existingNode.rig) {
           existingNode.rig.setSkin(slot.member.skin);
+          existingNode.rig.setOuterLayersVisible(outerLayersVisible);
           existingNode.rig.setCastShadow(castShadow);
           existingNode.rig.setHitboxMemberUuid(slot.member.uuid);
           existingNode.isLeader = slot.isLeader;
+          existingNode.tierGroup = slot.tierGroup;
           existingNode.targetX = slot.x;
           existingNode.targetZ = slot.z;
           existingNode.targetYaw = slot.yaw;
@@ -353,6 +552,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
             castShadow,
             memberUuid: slot.member.uuid,
           });
+          rig.setOuterLayersVisible(outerLayersVisible);
           rig.root.position.set(slot.x, 0, slot.z - 0.16);
           rig.root.rotation.y = slot.yaw;
           mount.add(rig.root);
@@ -361,6 +561,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
             uuid: slot.member.uuid,
             rig,
             isLeader: slot.isLeader,
+            tierGroup: slot.tierGroup,
             targetX: slot.x,
             targetZ: slot.z,
             targetYaw: slot.yaw,
@@ -377,7 +578,6 @@ const DominionScene: React.FC<DominionSceneProps> = ({
         }
       });
 
-      // Dispose any nodes no longer in roster
       for (const oldNode of activeExisting.nodes) {
         if (!seen.has(oldNode.uuid)) {
           mount.remove(oldNode.rig.root);
@@ -394,11 +594,11 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       const node = activeExisting.nodes[0];
       if (node) {
         node.rig.setSkin(activeEntry.entry.skin);
+        node.rig.setOuterLayersVisible(outerLayersVisible);
       }
       return;
     }
 
-    // Switching to a brand-new entry: mark existing as exiting, build new bundle
     const nextList: ActiveStageBundle[] = [];
     for (const item of bundlesRef.current) {
       if (item.phase === 'exiting') {
@@ -412,30 +612,32 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     }
 
     const hasOutgoing = nextList.length > 0;
-    const startOffset = hasOutgoing ? 0.42 * direction : 0;
+    const startOffset = hasOutgoing ? 0.56 * direction : 0;
     const newNodes: MemberRigNode[] = [];
 
     if (activeEntry.kind === 'player') {
       const rig = createMinecraftSkinRig({
         skin: activeEntry.entry.skin,
         blockUnit: 0.92,
-        initialPose: 'standing_idle',
+        initialPose: hasOutgoing ? 'walk' : 'standing_idle',
         castShadow: true,
         memberUuid: activeEntry.entry.uuid,
       });
-      rig.root.position.set(startOffset, 0, hasOutgoing ? 0.32 : 0);
+      rig.setOuterLayersVisible(outerLayersVisible);
+      rig.root.position.set(startOffset, 0, hasOutgoing ? 0.34 : 0);
       mount.add(rig.root);
       const shadowPlane = createShadowPlane(startOffset, 0);
       newNodes.push({
         uuid: activeEntry.entry.uuid,
         rig,
         isLeader: true,
+        tierGroup: 'owner',
         targetX: 0,
         targetZ: 0,
         targetYaw: 0,
         targetScale: 0.92,
         currentX: startOffset,
-        currentZ: hasOutgoing ? 0.32 : 0,
+        currentZ: hasOutgoing ? 0.34 : 0,
         currentYaw: 0,
         currentScale: 0.92,
         rowIndex: 0,
@@ -448,12 +650,13 @@ const DominionScene: React.FC<DominionSceneProps> = ({
         const rig = createMinecraftSkinRig({
           skin: slot.member.skin,
           blockUnit: slot.scale,
-          initialPose: 'standing_idle',
+          initialPose: hasOutgoing ? 'walk' : 'standing_idle',
           castShadow: idx < 12,
           memberUuid: slot.member.uuid,
         });
+        rig.setOuterLayersVisible(outerLayersVisible);
         const initX = slot.x + startOffset * (slot.isLeader ? 1 : 0.72);
-        const initZ = slot.z + (hasOutgoing ? 0.34 : 0);
+        const initZ = slot.z + (hasOutgoing ? 0.36 : 0);
         rig.root.position.set(initX, 0, initZ);
         rig.root.rotation.y = slot.yaw;
         mount.add(rig.root);
@@ -462,6 +665,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
           uuid: slot.member.uuid,
           rig,
           isLeader: slot.isLeader,
+          tierGroup: slot.tierGroup,
           targetX: slot.x,
           targetZ: slot.z,
           targetYaw: slot.yaw,
@@ -493,18 +697,17 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     activeEntry,
     teamLayout,
     direction,
+    outerLayersVisible,
     sharedContactShadowGeo,
     sharedContactShadowMat,
   ]);
 
-  // Clear hover callout on entry switch
   useEffect(() => {
     hoveredUuidRef.current = null;
     lastHoverScreenRef.current.uuid = null;
     onHoverMemberChange(null);
   }, [bundleIdentityKey, onHoverMemberChange]);
 
-  // Cleanup all bundles on unmount
   useEffect(() => {
     const mount = rigMountRef.current;
     return () => {
@@ -518,12 +721,34 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     const elapsed = reducedMotion ? 0 : state.clock.elapsedTime;
     const mount = rigMountRef.current;
 
-    // 1. Damped rim accent light, plinth edge tint & adaptive plinth sizing
-    SCRATCH_TARGET_COLOR.set(targetAccent);
+    // 1. Damped category/preset studio lighting & plinth sizing
+    SCRATCH_TARGET_COLOR.set(lightingConfig.rimColor);
+    SCRATCH_KEY_COLOR.set(lightingConfig.keyColor);
+    SCRATCH_FILL_COLOR.set(lightingConfig.fillColor);
+
     if (rimLightRef.current) {
       rimLightRef.current.color.lerp(SCRATCH_TARGET_COLOR, Math.min(1, dt * 6));
+      rimLightRef.current.intensity = THREE.MathUtils.damp(
+        rimLightRef.current.intensity,
+        lightingConfig.rimIntensity,
+        6,
+        dt,
+      );
+    }
+    if (keyLightRef.current) {
+      keyLightRef.current.color.lerp(SCRATCH_KEY_COLOR, Math.min(1, dt * 6));
+      keyLightRef.current.intensity = THREE.MathUtils.damp(
+        keyLightRef.current.intensity,
+        lightingConfig.keyIntensity,
+        6,
+        dt,
+      );
+    }
+    if (fillLightRef.current) {
+      fillLightRef.current.color.lerp(SCRATCH_FILL_COLOR, Math.min(1, dt * 6));
     }
     if (plinthEdgeMatRef.current) {
+      SCRATCH_TARGET_COLOR.set(lightingConfig.plinthAccent);
       plinthEdgeMatRef.current.color.lerp(SCRATCH_TARGET_COLOR, Math.min(1, dt * 6));
     }
 
@@ -633,6 +858,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
               onHoverMemberChange({
                 member,
                 isLeader: hitNode.isLeader,
+                tierGroup: slotTierLookup.get(hitUuid) ?? hitNode.tierGroup,
                 screenX: sx,
                 screenY: sy,
               });
@@ -653,7 +879,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       onHoverMemberChange(null);
     }
 
-    // 5. Coordinated Character Transitions + Staggered Entrance + Articulated Animation
+    // 5. Coordinated Character Transitions + Staggered Walking Entrance + Articulated Animation
     const remaining: ActiveStageBundle[] = [];
     let focusedNode: MemberRigNode | null = null;
 
@@ -661,27 +887,28 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       if (bundle.phase === 'entering') {
         bundle.progress = reducedMotion
           ? 1
-          : Math.min(1, bundle.progress + dt * 3.4);
+          : Math.min(1, bundle.progress + dt * 2.5);
         if (bundle.progress >= 1) {
           bundle.phase = 'active';
         }
       } else if (bundle.phase === 'exiting') {
         bundle.progress = reducedMotion
           ? 1
-          : Math.min(1, bundle.progress + dt * 4.8);
+          : Math.min(1, bundle.progress + dt * 4.5);
         if (bundle.progress >= 1) {
           disposeBundle(bundle, mount);
           continue;
         }
       }
 
-      const easeIn = 1 - Math.pow(1 - bundle.progress, 3);
       const easeOut = Math.pow(bundle.progress, 2);
 
       for (const node of bundle.nodes) {
         if (bundle.phase === 'active' && bundle.kind === 'team' && focusedMemberUuid === node.uuid) {
           focusedNode = node;
         }
+
+        let isWalkingStep = false;
 
         if (bundle.phase === 'entering') {
           const staggerDelay = Math.min(0.28, node.rowIndex * 0.08);
@@ -691,22 +918,22 @@ const DominionScene: React.FC<DominionSceneProps> = ({
             1,
           );
           const localEase = 1 - Math.pow(1 - localP, 3);
-          const xOffset = (1 - localEase) * 0.38 * bundle.direction;
-          const zOffset = (1 - localEase) * 0.3;
+          const xOffset = (1 - localEase) * 0.56 * bundle.direction;
+          const zOffset = (1 - localEase) * 0.34;
           node.currentX = node.targetX + xOffset;
           node.currentZ = node.targetZ + zOffset;
-          node.currentScale = node.targetScale * (0.9 + 0.1 * localEase);
+          node.currentScale = node.targetScale * (0.92 + 0.08 * localEase);
           node.currentYaw = node.targetYaw;
           node.rig.root.position.set(node.currentX, 0, node.currentZ);
+          isWalkingStep = localP < 0.88 && !reducedMotion;
         } else if (bundle.phase === 'exiting') {
-          const xOffset = -easeOut * 0.42 * bundle.direction;
+          const xOffset = -easeOut * 0.45 * bundle.direction;
           const zOffset = -easeOut * 0.45;
           node.currentX = node.targetX + xOffset;
           node.currentZ = node.targetZ + zOffset;
           node.currentScale = node.targetScale * (1 - 0.12 * easeOut);
           node.rig.root.position.set(node.currentX, -easeOut * 0.04, node.currentZ);
         } else {
-          // Active state smoothly damps to formation targets (handles dynamic hydration cleanly)
           if (reducedMotion) {
             node.currentX = node.targetX;
             node.currentZ = node.targetZ;
@@ -742,15 +969,19 @@ const DominionScene: React.FC<DominionSceneProps> = ({
             : 0
           : THREE.MathUtils.damp(node.hoverAmount, isHovered ? 1 : 0, 10, dt);
 
-        const poseMode: CharacterPoseMode = isFocused
-          ? 'selected_inspect'
-          : 'standing_idle';
+        const poseMode: CharacterPoseMode =
+          poseOverride && (bundle.kind === 'player' || node.isLeader || isFocused)
+            ? poseOverride
+            : isWalkingStep
+              ? 'walk'
+              : isFocused
+                ? 'selected_inspect'
+                : 'standing_idle';
 
         const subdued =
           bundle.phase === 'exiting' ||
           (hasFocusedMember && !isFocused && !isHovered);
 
-        // Cursor head tracking strongest for solo/leader/hovered/focused members
         const headWeight =
           bundle.kind === 'player' || isFocused || isHovered
             ? 1.0
@@ -767,20 +998,20 @@ const DominionScene: React.FC<DominionSceneProps> = ({
           subdued,
           highlightBoost: node.hoverAmount + (isFocused && hasFocusedMember ? 0.35 : 0),
           phaseOffset: node.phaseOffset,
+          walkSpeed: 1.15,
         });
       }
 
-      void easeIn;
       remaining.push(bundle);
     }
     bundlesRef.current = remaining;
 
-    // 6. Adaptive Camera Framing: solo player, full dynamic team formation, OR zoomed member focus
+    // 6. Adaptive Camera Framing + Zoom + Presets
     const isDesktop = size.width >= 1024;
     const isTeam = activeEntry.kind === 'team';
+    const invZoom = 1 / THREE.MathUtils.clamp(zoomFactor, 0.55, 1.65);
 
     if (isTeam && focusedNode && showcasePivotRef.current) {
-      // Transform focused member local coordinates by current showcase rotation
       SCRATCH_WORLD_VEC.set(focusedNode.currentX, 0, focusedNode.currentZ);
       const pivotYaw = showcasePivotRef.current.rotation.y;
       const cosY = Math.cos(pivotYaw);
@@ -788,12 +1019,12 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       const wx = SCRATCH_WORLD_VEC.x * cosY + SCRATCH_WORLD_VEC.z * sinY;
       const wz = -SCRATCH_WORLD_VEC.x * sinY + SCRATCH_WORLD_VEC.z * cosY;
 
-      if (isDesktop) {
-        SCRATCH_CAM_POS.set(wx + 0.42, 1.18, wz + 3.15);
-        SCRATCH_CAM_LOOK.set(wx + 0.44, 0.96, wz);
+      if (isDesktop && !centeredFraming) {
+        SCRATCH_CAM_POS.set(wx + 0.36, 1.24, wz + 2.95 * invZoom);
+        SCRATCH_CAM_LOOK.set(wx + 0.34, 1.04, wz);
       } else {
-        SCRATCH_CAM_POS.set(wx + 0.16, 1.15, wz + 3.55);
-        SCRATCH_CAM_LOOK.set(wx, 0.68, wz);
+        SCRATCH_CAM_POS.set(wx + 0.14, 1.2, wz + 3.35 * invZoom);
+        SCRATCH_CAM_LOOK.set(wx, 0.82, wz);
       }
     } else if (isTeam && teamLayout) {
       const aspect = Math.max(0.55, size.width / Math.max(1, size.height));
@@ -801,42 +1032,65 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       const tanHalfV = Math.tan(vFovRad / 2);
       const tanHalfH = tanHalfV * aspect;
 
-      // Span cleanly across all members in formation
       const requiredHalfW = Math.max(1.25, teamLayout.bounds.halfWidth + 0.72);
-      const fitHorizontalDist = requiredHalfW / Math.max(0.28, tanHalfH * (isDesktop ? 0.56 : 0.88));
-      const baseDist = Math.max(4.75, fitHorizontalDist + Math.abs(teamLayout.bounds.minZ) * 0.42);
+      const fitHorizontalDist =
+        requiredHalfW / Math.max(0.28, tanHalfH * (isDesktop ? 0.56 : 0.86));
+      const baseDist =
+        Math.max(4.7, fitHorizontalDist + Math.abs(teamLayout.bounds.minZ) * 0.44) * invZoom;
       const centerZ = (teamLayout.bounds.maxZ + teamLayout.bounds.minZ) * 0.38;
-      const camHeight = THREE.MathUtils.clamp(1.22 + (baseDist - 4.75) * 0.16, 1.22, 2.75);
+      const camHeight = THREE.MathUtils.clamp(
+        1.22 + (baseDist - 4.7) * 0.16,
+        1.2,
+        3.15,
+      );
 
-      if (inspecting) {
-        if (isDesktop) {
-          SCRATCH_CAM_POS.set(0.58, camHeight, baseDist - 0.35);
-          SCRATCH_CAM_LOOK.set(0.54, 0.95, centerZ);
+      if (cameraPreset === 'overview') {
+        SCRATCH_CAM_POS.set(0.15, camHeight + 1.35, baseDist * 1.18);
+        SCRATCH_CAM_LOOK.set(0, 0.78, centerZ);
+      } else if (cameraPreset === 'closeup') {
+        SCRATCH_CAM_POS.set(centeredFraming ? 0.16 : 0.38, 1.48, 2.75 * invZoom);
+        SCRATCH_CAM_LOOK.set(0, 1.24, 0);
+      } else if (inspecting) {
+        if (isDesktop && !centeredFraming) {
+          SCRATCH_CAM_POS.set(0.52, camHeight, baseDist - 0.35);
+          SCRATCH_CAM_LOOK.set(0.46, 0.94, centerZ);
         } else {
-          SCRATCH_CAM_POS.set(0.24, camHeight, baseDist + 0.25);
-          SCRATCH_CAM_LOOK.set(0, 0.65, centerZ);
+          SCRATCH_CAM_POS.set(0.18, camHeight, baseDist + 0.15);
+          SCRATCH_CAM_LOOK.set(0, 0.76, centerZ);
         }
-      } else if (isDesktop) {
-        SCRATCH_CAM_POS.set(0.32, camHeight, baseDist);
-        SCRATCH_CAM_LOOK.set(0, 0.92, centerZ);
+      } else if (isDesktop && !centeredFraming) {
+        SCRATCH_CAM_POS.set(0.3, camHeight, baseDist);
+        SCRATCH_CAM_LOOK.set(0, 0.9, centerZ);
       } else {
-        SCRATCH_CAM_POS.set(0.22, camHeight + 0.1, baseDist + 0.45);
-        SCRATCH_CAM_LOOK.set(0, 0.72, centerZ);
+        SCRATCH_CAM_POS.set(0.18, camHeight + 0.08, baseDist + 0.35);
+        SCRATCH_CAM_LOOK.set(0, 0.76, centerZ);
       }
-    } else if (inspecting) {
-      if (isDesktop) {
-        SCRATCH_CAM_POS.set(0.55, 1.15, 3.25);
-        SCRATCH_CAM_LOOK.set(0.58, 0.96, 0);
-      } else {
-        SCRATCH_CAM_POS.set(0.28, 1.14, 3.75);
-        SCRATCH_CAM_LOOK.set(0, 0.62, 0);
-      }
-    } else if (isDesktop) {
-      SCRATCH_CAM_POS.set(0.36, 1.2, 4.25);
-      SCRATCH_CAM_LOOK.set(0, 0.92, 0);
     } else {
-      SCRATCH_CAM_POS.set(0.26, 1.15, 4.55);
-      SCRATCH_CAM_LOOK.set(0, 0.7, 0);
+      // Single Player Framing + Presets
+      if (cameraPreset === 'closeup') {
+        SCRATCH_CAM_POS.set(centeredFraming ? 0.14 : 0.22, 1.56, 2.05 * invZoom);
+        SCRATCH_CAM_LOOK.set(0, 1.44, 0);
+      } else if (cameraPreset === 'full') {
+        SCRATCH_CAM_POS.set(centeredFraming ? 0.18 : 0.28, 1.05, 4.45 * invZoom);
+        SCRATCH_CAM_LOOK.set(0, 0.9, 0);
+      } else if (cameraPreset === 'overview') {
+        SCRATCH_CAM_POS.set(0.3, 2.25, 4.8 * invZoom);
+        SCRATCH_CAM_LOOK.set(0, 0.85, 0);
+      } else if (inspecting) {
+        if (isDesktop && !centeredFraming) {
+          SCRATCH_CAM_POS.set(0.48, 1.18, 3.18 * invZoom);
+          SCRATCH_CAM_LOOK.set(0.42, 0.96, 0);
+        } else {
+          SCRATCH_CAM_POS.set(0.24, 1.14, 3.65 * invZoom);
+          SCRATCH_CAM_LOOK.set(0, 0.74, 0);
+        }
+      } else if (isDesktop && !centeredFraming) {
+        SCRATCH_CAM_POS.set(0.32, 1.2, 4.18 * invZoom);
+        SCRATCH_CAM_LOOK.set(0, 0.92, 0);
+      } else {
+        SCRATCH_CAM_POS.set(0.22, 1.15, 4.45 * invZoom);
+        SCRATCH_CAM_LOOK.set(0, 0.76, 0);
+      }
     }
 
     cameraDirectorRef.current.stepCameraRig(
@@ -845,11 +1099,17 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       {
         position: SCRATCH_CAM_POS,
         lookAt: SCRATCH_CAM_LOOK,
-        parallaxX: reducedMotion || inspecting || Boolean(focusedMemberUuid) ? 0 : pointerRef.current.x * 0.08,
-        parallaxY: reducedMotion || inspecting || Boolean(focusedMemberUuid) ? 0 : pointerRef.current.y * 0.045,
-        positionLambda: 6.2,
-        orientationLambda: 7.0,
-        fov: focusedNode ? 31 : inspecting ? 32 : 35,
+        parallaxX:
+          reducedMotion || inspecting || Boolean(focusedMemberUuid) || cameraPreset === 'closeup'
+            ? 0
+            : pointerRef.current.x * 0.08,
+        parallaxY:
+          reducedMotion || inspecting || Boolean(focusedMemberUuid) || cameraPreset === 'closeup'
+            ? 0
+            : pointerRef.current.y * 0.045,
+        positionLambda: 6.4,
+        orientationLambda: 7.2,
+        fov: focusedNode ? 31 : cameraPreset === 'closeup' ? 29 : inspecting ? 32 : 35,
         fovLambda: 6.0,
       },
       reducedMotion,
@@ -858,15 +1118,15 @@ const DominionScene: React.FC<DominionSceneProps> = ({
 
   return (
     <>
-      <color attach="background" args={['#000000']} />
       <StudioEnvironment />
 
-      {/* Controlled studio 3-point lighting: crisp neutral key + soft fill + restrained rank rim */}
-      <hemisphereLight args={['#D8DCE8', '#040407', 0.44]} />
+      {/* Controlled studio 3-point lighting tuned per category/preset */}
+      <hemisphereLight args={[lightingConfig.hemiSky, '#040407', 0.44]} />
       <directionalLight
+        ref={keyLightRef}
         position={[2.8, 4.8, 4.2]}
-        intensity={2.05}
-        color="#F8FAFC"
+        intensity={lightingConfig.keyIntensity}
+        color={lightingConfig.keyColor}
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-near={0.5}
@@ -877,19 +1137,23 @@ const DominionScene: React.FC<DominionSceneProps> = ({
         shadow-camera-bottom={-4.5}
         shadow-bias={-0.0004}
       />
-      <directionalLight position={[-3.0, 2.0, 2.4]} intensity={0.54} color="#CBD5E1" />
+      <directionalLight
+        ref={fillLightRef}
+        position={[-3.0, 2.0, 2.4]}
+        intensity={0.54}
+        color={lightingConfig.fillColor}
+      />
       <pointLight
         ref={rimLightRef}
         position={[-2.4, 2.5, -2.6]}
-        intensity={3.0}
+        intensity={lightingConfig.rimIntensity}
         distance={14}
         decay={2}
-        color={targetAccent}
+        color={lightingConfig.rimColor}
       />
 
       {/* Interactive Showcase Root centered at (0,0,0) */}
       <group ref={showcasePivotRef} rotation={[0, DEFAULT_HERO_YAW, 0]}>
-        {/* Matte dark studio floor vignette fading into pure black */}
         <mesh
           ref={floorGlowRef}
           position={[0, -0.089, 0]}
@@ -901,7 +1165,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
           <meshBasicMaterial map={floorGlowTex} transparent depthWrite={false} />
         </mesh>
 
-        {/* Minimal grounded matte octagonal plinth scaled smoothly via transform (top at y = 0.000) */}
+        {/* Grounded octagonal plinth */}
         <mesh
           ref={plinthMeshRef}
           position={[0, -0.045, 0]}
@@ -912,12 +1176,11 @@ const DominionScene: React.FC<DominionSceneProps> = ({
           <meshStandardMaterial
             color="#0B0A0F"
             roughness={0.78}
-            metalness={0.22}
+            metalness={0.24}
             envMapIntensity={0.45}
           />
         </mesh>
 
-        {/* Restrained chamfer hairline on plinth edge (subtle, never neon) */}
         <mesh
           ref={plinthEdgeRef}
           position={[0, 0.001, 0]}
@@ -927,9 +1190,9 @@ const DominionScene: React.FC<DominionSceneProps> = ({
           <ringGeometry args={[0.978, 0.996, 8]} />
           <meshBasicMaterial
             ref={plinthEdgeMatRef}
-            color={targetAccent}
+            color={lightingConfig.plinthAccent}
             transparent
-            opacity={0.26}
+            opacity={0.28}
           />
         </mesh>
 
@@ -948,195 +1211,289 @@ interface DominionStage3DProps {
   inspecting: boolean;
   focusedMemberUuid?: string | null;
   resetYawSignal: number;
+  cameraPreset?: StageCameraPreset;
+  lightingPreset?: StageLightingPreset;
+  zoomFactor?: number;
+  outerLayersVisible?: boolean;
+  poseOverride?: CharacterPoseMode | null;
+  centeredFraming?: boolean;
+  allowWheelZoom?: boolean;
+  onZoomChange?: (nextZoom: number) => void;
   onSelectTeamMember?: (uuid: string) => void;
   onToggleInspect: () => void;
   onRotatedChange: (rotated: boolean) => void;
   fallback: React.ReactNode;
 }
 
-export const DominionStage3D: React.FC<DominionStage3DProps> = ({
-  category,
-  activeEntry,
-  teamRosterMembers,
-  direction,
-  inspecting,
-  focusedMemberUuid = null,
-  resetYawSignal,
-  onSelectTeamMember,
-  onToggleInspect,
-  onRotatedChange,
-  fallback,
-}) => {
-  const { capabilities, isPageVisible } = usePerformance();
-  const [contextLost, setContextLost] = useState(false);
-  const [hoveredCallout, setHoveredCallout] = useState<HoveredMemberCallout | null>(null);
+export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DProps>(
+  function DominionStage3D(
+    {
+      category,
+      activeEntry,
+      teamRosterMembers,
+      direction,
+      inspecting,
+      focusedMemberUuid = null,
+      resetYawSignal,
+      cameraPreset = 'hero',
+      lightingPreset = 'category',
+      zoomFactor = 1,
+      outerLayersVisible = true,
+      poseOverride = null,
+      centeredFraming = false,
+      allowWheelZoom = false,
+      onZoomChange,
+      onSelectTeamMember,
+      onToggleInspect,
+      onRotatedChange,
+      fallback,
+    },
+    ref,
+  ) {
+    const { capabilities, isPageVisible } = usePerformance();
+    const [contextLost, setContextLost] = useState(false);
+    const [hoveredCallout, setHoveredCallout] = useState<HoveredMemberCallout | null>(null);
 
-  const pointerRef = useRef({ x: 0, y: 0, inside: false });
-  const dragYawRef = useRef(DEFAULT_HERO_YAW);
-  const dragVelocityRef = useRef(0);
-  const isDraggingRef = useRef(false);
-  const dragStartRef = useRef({ x: 0, lastX: 0, movedPx: 0 });
-  const clickPickQueueRef = useRef<{ ndcX: number; ndcY: number } | null>(null);
+    const pointerRef = useRef({ x: 0, y: 0, inside: false });
+    const dragYawRef = useRef(DEFAULT_HERO_YAW);
+    const dragVelocityRef = useRef(0);
+    const isDraggingRef = useRef(false);
+    const dragStartRef = useRef({ x: 0, lastX: 0, movedPx: 0 });
+    const clickPickQueueRef = useRef<{ ndcX: number; ndcY: number } | null>(null);
+    const captureCallbackRef = useRef<((filename: string) => boolean) | null>(null);
+    const pinchDistRef = useRef<number | null>(null);
 
-  // Reset rotation smoothly whenever category switches
-  useEffect(() => {
-    dragYawRef.current = DEFAULT_HERO_YAW;
-    dragVelocityRef.current = 0;
-  }, [category]);
+    useImperativeHandle(
+      ref,
+      () => ({
+        captureScreenshot: (filename: string) => {
+          return captureCallbackRef.current ? captureCallbackRef.current(filename) : false;
+        },
+        resetCamera: () => {
+          dragYawRef.current = DEFAULT_HERO_YAW;
+          dragVelocityRef.current = 0;
+          onZoomChange?.(1);
+        },
+      }),
+      [onZoomChange],
+    );
 
-  if (!capabilities.webglSupported || contextLost) {
-    return <>{fallback}</>;
-  }
+    useEffect(() => {
+      dragYawRef.current = DEFAULT_HERO_YAW;
+      dragVelocityRef.current = 0;
+    }, [category]);
 
-  return (
-    <div
-      className={`relative h-full w-full touch-pan-y select-none ${
-        hoveredCallout ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
-      }`}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        isDraggingRef.current = true;
-        dragVelocityRef.current = 0;
-        dragStartRef.current = { x: e.clientX, lastX: e.clientX, movedPx: 0 };
-      }}
-      onPointerMove={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          pointerRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          pointerRef.current.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-          pointerRef.current.inside = true;
-        }
-        if (isDraggingRef.current) {
-          const dx = e.clientX - dragStartRef.current.lastX;
-          dragStartRef.current.lastX = e.clientX;
-          dragStartRef.current.movedPx += Math.abs(dx);
-          const radDelta = dx * 0.0085;
-          dragYawRef.current += radDelta;
-          dragVelocityRef.current = radDelta * 0.65;
-        }
-      }}
-      onPointerUp={(e) => {
-        const wasClick = dragStartRef.current.movedPx < 6;
-        isDraggingRef.current = false;
-        if (wasClick) {
+    if (!capabilities.webglSupported || contextLost) {
+      return <>{fallback}</>;
+    }
+
+    return (
+      <div
+        className={`relative h-full w-full touch-pan-y select-none ${
+          hoveredCallout ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
+        }`}
+        onWheel={(e) => {
+          if (!onZoomChange || (!inspecting && !allowWheelZoom && !e.ctrlKey)) return;
+          e.preventDefault();
+          const delta = -e.deltaY * 0.0012;
+          const next = THREE.MathUtils.clamp(Number((zoomFactor + delta).toFixed(2)), 0.6, 1.55);
+          onZoomChange(next);
+        }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            pinchDistRef.current = Math.hypot(dx, dy);
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 2 && pinchDistRef.current !== null && onZoomChange) {
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const nextDist = Math.hypot(dx, dy);
+            const ratio = nextDist / Math.max(20, pinchDistRef.current);
+            pinchDistRef.current = nextDist;
+            const nextZoom = THREE.MathUtils.clamp(
+              Number((zoomFactor * ratio).toFixed(2)),
+              0.6,
+              1.55,
+            );
+            onZoomChange(nextZoom);
+          }
+        }}
+        onTouchEnd={() => {
+          pinchDistRef.current = null;
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          isDraggingRef.current = true;
+          dragVelocityRef.current = 0;
+          dragStartRef.current = { x: e.clientX, lastX: e.clientX, movedPx: 0 };
+        }}
+        onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) {
-            const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-            const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-            clickPickQueueRef.current = { ndcX, ndcY };
-          } else {
-            onToggleInspect();
+            pointerRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointerRef.current.y = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+            pointerRef.current.inside = true;
           }
-        }
-      }}
-      onPointerCancel={() => {
-        isDraggingRef.current = false;
-      }}
-      onPointerLeave={() => {
-        isDraggingRef.current = false;
-        pointerRef.current.x = 0;
-        pointerRef.current.y = 0;
-        pointerRef.current.inside = false;
-        setHoveredCallout(null);
-      }}
-      aria-label={`Interactive 3D showcase for ${
-        activeEntry.kind === 'player'
-          ? activeEntry.entry.username
-          : activeEntry.entry.name
-      }`}
-    >
-      <WebGLErrorBoundary fallback={<>{fallback}</>}>
-        <Canvas
-          shadows
-          dpr={
-            capabilities.isSoftwareGl
-              ? 1
-              : capabilities.isMobileViewport
-                ? [1, 1.35]
-                : [1, 1.75]
+          if (isDraggingRef.current) {
+            const dx = e.clientX - dragStartRef.current.lastX;
+            dragStartRef.current.lastX = e.clientX;
+            dragStartRef.current.movedPx += Math.abs(dx);
+            const radDelta = dx * 0.0085;
+            dragYawRef.current += radDelta;
+            dragVelocityRef.current = radDelta * 0.65;
           }
-          frameloop={isPageVisible ? 'always' : 'never'}
-          camera={{ fov: 35, near: 0.1, far: 45, position: [0.36, 1.2, 4.25] }}
-          gl={{
-            antialias: !capabilities.isSoftwareGl,
-            alpha: false,
-            powerPreference: 'high-performance',
-            toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.05,
-          }}
-          onCreated={({ gl }) => {
-            attachWebGLContextSafety(
-              gl.domElement,
-              () => setContextLost(true),
-              () => setContextLost(false),
-            );
-          }}
-        >
-          <DominionScene
-            activeEntry={activeEntry}
-            teamRosterMembers={teamRosterMembers}
-            direction={direction}
-            inspecting={inspecting}
-            focusedMemberUuid={focusedMemberUuid}
-            reducedMotion={capabilities.reducedMotion}
-            resetYawSignal={resetYawSignal}
-            pointerRef={pointerRef}
-            dragYawRef={dragYawRef}
-            dragVelocityRef={dragVelocityRef}
-            isDraggingRef={isDraggingRef}
-            clickPickQueueRef={clickPickQueueRef}
-            onSelectTeamMember={onSelectTeamMember}
-            onToggleInspect={onToggleInspect}
-            onRotatedChange={onRotatedChange}
-            onHoverMemberChange={setHoveredCallout}
-          />
-        </Canvas>
-      </WebGLErrorBoundary>
+        }}
+        onPointerUp={(e) => {
+          const wasClick = dragStartRef.current.movedPx < 6;
+          isDraggingRef.current = false;
+          if (wasClick) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0) {
+              const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+              const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
+              clickPickQueueRef.current = { ndcX, ndcY };
+            } else {
+              onToggleInspect();
+            }
+          }
+        }}
+        onPointerCancel={() => {
+          isDraggingRef.current = false;
+        }}
+        onPointerLeave={() => {
+          isDraggingRef.current = false;
+          pointerRef.current.x = 0;
+          pointerRef.current.y = 0;
+          pointerRef.current.inside = false;
+          setHoveredCallout(null);
+        }}
+        aria-label={`Interactive 3D showcase for ${
+          activeEntry.kind === 'player'
+            ? activeEntry.entry.username
+            : activeEntry.entry.name
+        }`}
+      >
+        <WebGLErrorBoundary fallback={<>{fallback}</>}>
+          <Canvas
+            shadows
+            dpr={
+              capabilities.isSoftwareGl
+                ? 1
+                : capabilities.isMobileViewport
+                  ? [1, 1.35]
+                  : [1, 1.75]
+            }
+            frameloop={isPageVisible ? 'always' : 'never'}
+            camera={{ fov: 35, near: 0.1, far: 45, position: [0.32, 1.2, 4.18] }}
+            gl={{
+              antialias: !capabilities.isSoftwareGl,
+              alpha: true,
+              powerPreference: 'high-performance',
+              toneMapping: THREE.ACESFilmicToneMapping,
+              toneMappingExposure: 1.05,
+            }}
+            onCreated={({ gl }) => {
+              gl.setClearColor(0x000000, 0);
+              attachWebGLContextSafety(
+                gl.domElement,
+                () => setContextLost(true),
+                () => setContextLost(false),
+              );
+            }}
+          >
+            <DominionScene
+              category={category}
+              activeEntry={activeEntry}
+              teamRosterMembers={teamRosterMembers}
+              direction={direction}
+              inspecting={inspecting}
+              focusedMemberUuid={focusedMemberUuid}
+              reducedMotion={capabilities.reducedMotion}
+              resetYawSignal={resetYawSignal}
+              cameraPreset={cameraPreset}
+              lightingPreset={lightingPreset}
+              zoomFactor={zoomFactor}
+              outerLayersVisible={outerLayersVisible}
+              poseOverride={poseOverride}
+              centeredFraming={centeredFraming}
+              pointerRef={pointerRef}
+              dragYawRef={dragYawRef}
+              dragVelocityRef={dragVelocityRef}
+              isDraggingRef={isDraggingRef}
+              clickPickQueueRef={clickPickQueueRef}
+              captureCallbackRef={captureCallbackRef}
+              onSelectTeamMember={onSelectTeamMember}
+              onToggleInspect={onToggleInspect}
+              onRotatedChange={onRotatedChange}
+              onHoverMemberChange={setHoveredCallout}
+            />
+          </Canvas>
+        </WebGLErrorBoundary>
 
-      {/* Projected Minimal Member Hover Callout (zero pills, zero glass blur) */}
-      {activeEntry.kind === 'team' && hoveredCallout && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full border border-white/20 bg-[#050409]/94 px-3 py-2 text-left text-[#F4F2F7] tabular-nums"
-          style={{
-            left: `${Math.round(hoveredCallout.screenX)}px`,
-            top: `${Math.max(78, Math.round(hoveredCallout.screenY - 12))}px`,
-            borderTop: `1.5px solid ${hoveredCallout.isLeader ? '#F2BC45' : '#8429E8'}`,
-          }}
-        >
-          <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.18em] text-[#8E8B98]">
-            <span className={hoveredCallout.isLeader ? 'text-[#F2BC45]' : 'text-[#A855F7]'}>
-              {hoveredCallout.isLeader
-                ? `Leader · ${hoveredCallout.member.role}`
-                : hoveredCallout.member.role}
-            </span>
-            <span>·</span>
-            <span className={hoveredCallout.member.online ? 'text-emerald-400' : 'text-[#8E8B98]'}>
-              {hoveredCallout.member.online ? 'Online' : 'Offline'}
-            </span>
-          </div>
-          <div className="mt-0.5 font-display text-sm font-bold tracking-tight text-white">
-            {hoveredCallout.member.username}
-          </div>
-          {(hoveredCallout.member.playerElo !== null ||
-            (hoveredCallout.member.rankedPosition !== null &&
-              hoveredCallout.member.rankedPosition !== undefined &&
-              hoveredCallout.member.rankedPosition > 0)) && (
-            <div className="mt-1 flex items-center gap-2.5 font-mono text-[10px] text-[#C8C4D0]">
-              {hoveredCallout.member.playerElo !== null && (
-                <span>{formatNullableNumber(hoveredCallout.member.playerElo)} ELO</span>
-              )}
-              {hoveredCallout.member.rankedPosition !== null &&
-                hoveredCallout.member.rankedPosition !== undefined &&
-                hoveredCallout.member.rankedPosition > 0 && (
-                  <span className="text-amber-300">
-                    RankedSMPX #{hoveredCallout.member.rankedPosition}
-                  </span>
-                )}
+        {/* Projected Minimal Member Hover Callout (zero pills, zero glass blur) */}
+        {activeEntry.kind === 'team' && hoveredCallout && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full border border-white/20 bg-[#050409]/95 px-3 py-2 text-left text-[#F4F2F7] tabular-nums"
+            style={{
+              left: `${Math.round(hoveredCallout.screenX)}px`,
+              top: `${Math.max(78, Math.round(hoveredCallout.screenY - 12))}px`,
+              borderTop: `1.5px solid ${
+                hoveredCallout.tierGroup === 'owner'
+                  ? '#F2BC45'
+                  : hoveredCallout.tierGroup === 'admin'
+                    ? '#A855F7'
+                    : '#94A3B8'
+              }`,
+            }}
+          >
+            <div className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.18em] text-[#8E8B98]">
+              <span
+                className={
+                  hoveredCallout.tierGroup === 'owner'
+                    ? 'text-[#F2BC45]'
+                    : hoveredCallout.tierGroup === 'admin'
+                      ? 'text-[#A855F7]'
+                      : 'text-[#CBD5E1]'
+                }
+              >
+                {hoveredCallout.tierGroup === 'owner'
+                  ? `Owner · ${hoveredCallout.member.role}`
+                  : hoveredCallout.tierGroup === 'admin'
+                    ? `Command · ${hoveredCallout.member.role}`
+                    : hoveredCallout.member.role}
+              </span>
+              <span>·</span>
+              <span className={hoveredCallout.member.online ? 'text-emerald-400' : 'text-[#8E8B98]'}>
+                {hoveredCallout.member.online ? 'Online' : 'Offline'}
+              </span>
             </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-};
+            <div className="mt-0.5 font-display text-sm font-bold tracking-tight text-white">
+              {hoveredCallout.member.username}
+            </div>
+            {(hoveredCallout.member.playerElo !== null ||
+              (hoveredCallout.member.rankedPosition !== null &&
+                hoveredCallout.member.rankedPosition !== undefined &&
+                hoveredCallout.member.rankedPosition > 0)) && (
+              <div className="mt-1 flex items-center gap-2.5 font-mono text-[10px] text-[#C8C4D0]">
+                {hoveredCallout.member.playerElo !== null && (
+                  <span>{formatNullableNumber(hoveredCallout.member.playerElo)} ELO</span>
+                )}
+                {hoveredCallout.member.rankedPosition !== null &&
+                  hoveredCallout.member.rankedPosition !== undefined &&
+                  hoveredCallout.member.rankedPosition > 0 && (
+                    <span className="text-amber-300">
+                      RankedSMPX #{hoveredCallout.member.rankedPosition}
+                    </span>
+                  )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  },
+);

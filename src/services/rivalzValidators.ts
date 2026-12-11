@@ -19,6 +19,7 @@ import type {
   PlayerProfileFull,
   PlayerSkinContract,
   PlayerStatValue,
+  PlayerTeamHistoryRecord,
   RankedLeaderboardBundle,
   RankedSlotEntry,
   RawSkinModel,
@@ -38,6 +39,7 @@ import {
   stripMinecraftFormatting,
 } from '../utils/security';
 import { RIVALZ_CORE_CONFIG } from './rivalzContractConfig';
+import { getRankSpec } from '../data/rankedSmpRegistry';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -1153,6 +1155,33 @@ export function assemblePlayerProfileFromEndpoints(parts: {
     reason: asStrOrNull(rh.reason, 96),
   }));
 
+  const teamHistoryRaw = Array.isArray(parts.teamHistory)
+    ? parts.teamHistory
+    : isRecord(parts.teamHistory) && Array.isArray(parts.teamHistory.history)
+      ? parts.teamHistory.history
+      : isRecord(parts.teamHistory) && Array.isArray(parts.teamHistory.entries)
+        ? parts.teamHistory.entries
+        : isRecord(parts.teamHistory) && Array.isArray(parts.teamHistory.items)
+          ? parts.teamHistory.items
+          : [];
+  const teamHistory: PlayerTeamHistoryRecord[] = teamHistoryRaw
+    .filter(isRecord)
+    .map((th) => {
+      const tid = sanitizeIdentifier(th.teamId ?? th.id);
+      const tname = sanitizeDisplayText(th.teamName ?? th.name, tid || 'Team', 40);
+      return {
+        teamId: tid,
+        teamName: tname,
+        teamTag: asStrOrNull(th.teamTag ?? th.tag, 10),
+        role: asStrOrNull(th.role, 24),
+        action: sanitizeDisplayText(th.action ?? th.eventType, 'joined', 24).toLowerCase(),
+        joinedAtIso: asStrOrNull(th.joinedAt ?? th.joinedAtIso ?? th.occurredAt, 64),
+        leftAtIso: asStrOrNull(th.leftAt ?? th.leftAtIso, 64),
+        reason: asStrOrNull(th.reason, 96),
+      };
+    })
+    .filter((th) => th.teamId.length > 0 || th.teamName.length > 0);
+
   const compDivRaw = isRecord(compRaw.division) ? compRaw.division : null;
   const division = compDivRaw
     ? validateDivision({
@@ -1176,6 +1205,41 @@ export function assemblePlayerProfileFromEndpoints(parts: {
 
   const accountInitialized = asBool(eloSummary.accountInitialized, false);
   const currentRank = rankedRaw ? asNumOrNull(rankedRaw.currentRank) : null;
+  const backendPerks =
+    rankedRaw && isRecord(rankedRaw.perks) ? rankedRaw.perks : null;
+  const verifiedRankDefault =
+    currentRank !== null ? getRankSpec(currentRank) : null;
+  const perkHearts =
+    asNumOrNull(backendPerks?.hearts) ??
+    (verifiedRankDefault?.perksAvailable ? verifiedRankDefault.hearts : null);
+  const perkXp =
+    asNumOrNull(backendPerks?.xpMultiplier) ??
+    (verifiedRankDefault?.perksAvailable ? verifiedRankDefault.xpMultiplier : null);
+  const perkPotion =
+    asNumOrNull(backendPerks?.potionMultiplier) ??
+    (verifiedRankDefault?.perksAvailable
+      ? verifiedRankDefault.potionMultiplier
+      : null);
+  const perkSlots =
+    asNumOrNull(backendPerks?.extraSlots ?? backendPerks?.extraInventorySlots) ??
+    (verifiedRankDefault?.perksAvailable
+      ? verifiedRankDefault.extraInventorySlots
+      : null);
+  const perkList = Array.isArray(backendPerks?.list)
+    ? backendPerks.list.map((p) => sanitizeDisplayText(p, '', 64)).filter(Boolean)
+    : [];
+  const perksAvailable =
+    perkHearts !== null ||
+    perkXp !== null ||
+    perkPotion !== null ||
+    perkSlots !== null ||
+    perkList.length > 0;
+  const specialItems =
+    currentRank === 1
+      ? [{ id: 'hierarchy_hammer', name: 'Hierarchy Hammer', verified: true }]
+      : currentRank !== null && currentRank >= 1 && currentRank <= 5
+        ? [{ id: 'diamond_spear', name: 'Diamond Spear Eligible', verified: true }]
+        : [];
 
   return {
     uuid,
@@ -1211,6 +1275,7 @@ export function assemblePlayerProfileFromEndpoints(parts: {
           joinedAtIso: asStrOrNull(teamRaw.joinedAt, 64),
         }
       : null,
+    teamHistory,
     corruptionId: null,
     ranked:
       currentRank !== null
@@ -1219,12 +1284,19 @@ export function assemblePlayerProfileFromEndpoints(parts: {
             previousPosition: asNumOrNull(rankedRaw?.previousRank),
             highestPosition: asNumOrNull(rankedRaw?.highestRecordedRank),
             assignedAtIso: asStrOrNull(rankedRaw?.assignedAt, 64),
-            perksAvailable: false,
-            hearts: null,
-            xpMultiplier: null,
-            potionMultiplier: null,
-            extraInventorySlots: null,
-            specialItems: [],
+            perksAvailable,
+            hearts: perkHearts,
+            xpMultiplier: perkXp,
+            potionMultiplier: perkPotion,
+            extraInventorySlots: perkSlots,
+            prefix: backendPerks
+              ? stripMinecraftFormatting(backendPerks.prefix, 32) || null
+              : verifiedRankDefault?.prefix ?? null,
+            suffix: backendPerks
+              ? stripMinecraftFormatting(backendPerks.suffix, 32) || null
+              : null,
+            perkList,
+            specialItems,
           }
         : null,
     rankHistory,
@@ -1382,6 +1454,18 @@ function validatePlayerProfileCanonical(
           joinedAtIso: asStrOrNull(teamRaw.joinedAtIso, 64),
         }
       : null,
+    teamHistory: Array.isArray(raw.teamHistory)
+      ? raw.teamHistory.filter(isRecord).map((th) => ({
+          teamId: sanitizeIdentifier(th.teamId),
+          teamName: sanitizeDisplayText(th.teamName, 'Team', 40),
+          teamTag: asStrOrNull(th.teamTag, 10),
+          role: asStrOrNull(th.role, 24),
+          action: sanitizeDisplayText(th.action, 'joined', 24),
+          joinedAtIso: asStrOrNull(th.joinedAtIso, 64),
+          leftAtIso: asStrOrNull(th.leftAtIso, 64),
+          reason: asStrOrNull(th.reason, 96),
+        }))
+      : [],
     corruptionId: asStrOrNull(raw.corruptionId, 32),
     ranked: rankedRaw
       ? {
@@ -1724,10 +1808,39 @@ export function assembleTeamProfileFromEndpoints(parts: {
             rosterLifetime.activePlaytimeMs ??
             accumStats.activePlaytimeMs,
         ) ?? asNumOrNull(actRaw.combinedActiveSeconds),
-      dailySeconds: [],
+      dailySeconds: (Array.isArray(actRaw.dailySeconds)
+        ? actRaw.dailySeconds
+        : Array.isArray(analyticsRaw.dailyActivity)
+          ? analyticsRaw.dailyActivity
+          : Array.isArray(statsRaw.dailySeconds)
+            ? statsRaw.dailySeconds
+            : []
+      )
+        .filter(isRecord)
+        .map((d) => ({
+          dateIso: sanitizeDisplayText(d.dateIso ?? d.date ?? d.bucketStart, '', 32).slice(0, 10),
+          activeSeconds:
+            asNumOrNull(d.activeSeconds) ?? msToSeconds(d.activeMs) ?? 0,
+        }))
+        .filter((d) => d.dateIso.length > 0),
     },
     rivalries: parseRivalriesArray(parts.rivalries ?? raw.rivalries, 'team'),
-    records: [],
+    records: (Array.isArray(raw.records)
+      ? raw.records
+      : Array.isArray(analyticsRaw.records)
+        ? analyticsRaw.records
+        : Array.isArray(statsRaw.records)
+          ? statsRaw.records
+          : []
+    )
+      .filter(isRecord)
+      .map((rec, idx) => ({
+        id: sanitizeIdentifier(rec.id) || `team-rec-${idx}`,
+        label: sanitizeDisplayText(rec.label ?? rec.title, 'Team Record', 64),
+        valueFormatted: sanitizeDisplayText(rec.valueFormatted ?? rec.value, '—', 40),
+        achievedAtIso: asStrOrNull(rec.achievedAtIso ?? rec.achievedAt, 64),
+        category: sanitizeDisplayText(rec.category, 'competitive', 32),
+      })),
   };
 }
 

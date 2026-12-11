@@ -1,5 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { RotateCcw } from 'lucide-react';
 import * as THREE from 'three';
@@ -15,6 +22,15 @@ import { StudioEnvironment } from '../../engine/rendering/StudioEnvironment';
 import { WebGLErrorBoundary } from '../../engine/rendering/WebGLCanvasHost';
 import { attachWebGLContextSafety } from '../../engine/rendering/webglContextSafety';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
+import type {
+  StageCameraPreset,
+  StageLightingPreset,
+} from '../leaderboards/DominionStage3D';
+
+export interface PlayerCharacter3DHandle {
+  captureScreenshot: (filename: string) => boolean;
+  resetCamera: () => void;
+}
 
 function createProfileContactShadowTexture(): THREE.CanvasTexture {
   const size = 128;
@@ -35,14 +51,33 @@ function createProfileContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function resolveProfileLighting(accentHex: string, preset: StageLightingPreset) {
+  if (preset === 'noir') {
+    return { key: '#F8FAFC', fill: '#64748B', rim: '#E2E8F0', rimIntensity: 2.2 };
+  }
+  if (preset === 'monarch') {
+    return { key: '#FFFBEB', fill: '#DCE4F0', rim: '#F2BC45', rimIntensity: 2.9 };
+  }
+  if (preset === 'cryo') {
+    return { key: '#F0F9FF', fill: '#93C5FD', rim: '#60A5FA', rimIntensity: 2.8 };
+  }
+  return { key: '#F8FAFC', fill: '#CBD5E1', rim: accentHex, rimIntensity: 2.5 };
+}
+
 interface PlayerCharacterSceneProps {
   skin: PlayerSkinContract;
   pose: CharacterPoseMode;
   accentHex: string;
   interactiveOrbit: boolean;
+  enableZoom: boolean;
+  outerLayersVisible: boolean;
+  cameraPreset: StageCameraPreset;
+  lightingPreset: StageLightingPreset;
+  zoomFactor: number;
   reducedMotion: boolean;
   resetSignal: number;
   pointerRef: React.MutableRefObject<{ x: number; y: number }>;
+  captureCallbackRef: React.MutableRefObject<((filename: string) => boolean) | null>;
   onMovedChange: (moved: boolean) => void;
 }
 
@@ -51,11 +86,18 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
   pose,
   accentHex,
   interactiveOrbit,
+  enableZoom,
+  outerLayersVisible,
+  cameraPreset,
+  lightingPreset,
+  zoomFactor,
   reducedMotion,
   resetSignal,
   pointerRef,
+  captureCallbackRef,
   onMovedChange,
 }) => {
+  const { gl, scene, camera } = useThree();
   const mountRef = useRef<THREE.Group>(null);
   const rigRef = useRef<MinecraftSkinRigHandle | null>(null);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
@@ -65,6 +107,35 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
   useEffect(() => () => contactShadowTex.dispose(), [contactShadowTex]);
 
   useEffect(() => {
+    captureCallbackRef.current = (filename: string) => {
+      try {
+        gl.render(scene, camera);
+        const src = gl.domElement;
+        const out = document.createElement('canvas');
+        out.width = src.width;
+        out.height = src.height;
+        const ctx = out.getContext('2d');
+        if (!ctx) return false;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, out.width, out.height);
+        ctx.drawImage(src, 0, 0);
+        const link = document.createElement('a');
+        link.href = out.toDataURL('image/png');
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return () => {
+      captureCallbackRef.current = null;
+    };
+  }, [gl, scene, camera, captureCallbackRef]);
+
+  useEffect(() => {
     if (resetSignal > 0 && controlsRef.current) {
       controlsRef.current.reset();
       movedReportedRef.current = false;
@@ -72,12 +143,42 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
     }
   }, [resetSignal, onMovedChange]);
 
+  // Apply preset camera viewpoints cleanly onto OrbitControls & camera
+  useEffect(() => {
+    const invZoom = 1 / THREE.MathUtils.clamp(zoomFactor, 0.55, 1.7);
+    let pos: [number, number, number] = [0.35, 0.24, 3.35 * invZoom];
+    let target: [number, number, number] = [0, 0, 0];
+
+    if (cameraPreset === 'closeup') {
+      pos = [0.16, 0.56, 1.85 * invZoom];
+      target = [0, 0.48, 0];
+    } else if (cameraPreset === 'full') {
+      pos = [0.24, 0.14, 3.95 * invZoom];
+      target = [0, -0.05, 0];
+    } else if (cameraPreset === 'back') {
+      pos = [-0.24, 0.26, -3.35 * invZoom];
+      target = [0, 0, 0];
+    } else if (cameraPreset === 'overview') {
+      pos = [1.4, 1.25, 3.65 * invZoom];
+      target = [0, 0, 0];
+    }
+
+    camera.position.set(pos[0], pos[1], pos[2]);
+    if (controlsRef.current) {
+      controlsRef.current.target.set(target[0], target[1], target[2]);
+      controlsRef.current.update();
+    } else {
+      camera.lookAt(target[0], target[1], target[2]);
+    }
+  }, [cameraPreset, zoomFactor, camera]);
+
   useEffect(() => {
     const rig = createMinecraftSkinRig({
       skin,
       blockUnit: 0.9,
       initialPose: pose,
     });
+    rig.setOuterLayersVisible(outerLayersVisible);
     rigRef.current = rig;
     const mount = mountRef.current;
     mount?.add(rig.root);
@@ -95,6 +196,10 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
     rigRef.current?.setSkin(skin);
   }, [skin]);
 
+  useEffect(() => {
+    rigRef.current?.setOuterLayersVisible(outerLayersVisible);
+  }, [outerLayersVisible]);
+
   useFrame((state, delta) => {
     const rig = rigRef.current;
     if (!rig) return;
@@ -107,26 +212,30 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
     });
   });
 
+  const light = useMemo(
+    () => resolveProfileLighting(accentHex, lightingPreset),
+    [accentHex, lightingPreset],
+  );
+
   return (
     <>
-      <color attach="background" args={['#000000']} />
       <StudioEnvironment />
       <hemisphereLight args={['#D8DCE8', '#040407', 0.45]} />
       <directionalLight
         position={[2.2, 3.8, 3.4]}
-        intensity={2.0}
-        color="#F8FAFC"
+        intensity={2.05}
+        color={light.key}
         castShadow
         shadow-mapSize={[512, 512]}
         shadow-bias={-0.0004}
       />
-      <directionalLight position={[-2.2, 1.6, 1.8]} intensity={0.48} color="#CBD5E1" />
+      <directionalLight position={[-2.2, 1.6, 1.8]} intensity={0.5} color={light.fill} />
       <pointLight
         position={[-1.9, 1.8, -1.7]}
-        intensity={2.4}
+        intensity={light.rimIntensity}
         distance={8}
         decay={2}
-        color={accentHex}
+        color={light.rim}
       />
 
       {/* Character soles sit flush on plinth top at y = -0.92 */}
@@ -150,18 +259,20 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
       </mesh>
       <mesh position={[0, -0.919, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[0.79, 0.815, 8]} />
-        <meshBasicMaterial color={accentHex} transparent opacity={0.24} />
+        <meshBasicMaterial color={light.rim} transparent opacity={0.24} />
       </mesh>
 
       {interactiveOrbit && (
         <OrbitControls
           ref={controlsRef}
           enablePan={false}
-          enableZoom={false}
+          enableZoom={enableZoom}
+          minDistance={1.55}
+          maxDistance={6.2}
           enableDamping
           dampingFactor={0.08}
-          minPolarAngle={Math.PI * 0.28}
-          maxPolarAngle={Math.PI * 0.62}
+          minPolarAngle={Math.PI * 0.22}
+          maxPolarAngle={Math.PI * 0.65}
           onChange={() => {
             if (!movedReportedRef.current) {
               movedReportedRef.current = true;
@@ -179,23 +290,50 @@ interface PlayerCharacter3DCanvasProps {
   pose?: CharacterPoseMode;
   accentHex?: string;
   interactiveOrbit?: boolean;
+  enableZoom?: boolean;
+  outerLayersVisible?: boolean;
+  cameraPreset?: StageCameraPreset;
+  lightingPreset?: StageLightingPreset;
+  zoomFactor?: number;
   className?: string;
   heightClassName?: string;
 }
 
-export const PlayerCharacter3DCanvas: React.FC<PlayerCharacter3DCanvasProps> = ({
-  skin,
-  pose = 'standing_idle',
-  accentHex = '#8429E8',
-  interactiveOrbit = true,
-  className = '',
-  heightClassName = 'h-[340px] sm:h-[380px]',
-}) => {
+export const PlayerCharacter3DCanvas = forwardRef<
+  PlayerCharacter3DHandle,
+  PlayerCharacter3DCanvasProps
+>(function PlayerCharacter3DCanvas(
+  {
+    skin,
+    pose = 'standing_idle',
+    accentHex = '#8429E8',
+    interactiveOrbit = true,
+    enableZoom = true,
+    outerLayersVisible = true,
+    cameraPreset = 'hero',
+    lightingPreset = 'category',
+    zoomFactor = 1,
+    className = '',
+    heightClassName = 'h-[340px] sm:h-[380px]',
+  },
+  ref,
+) {
   const { capabilities, isPageVisible } = usePerformance();
   const [contextLost, setContextLost] = useState(false);
   const [moved, setMoved] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const pointerRef = useRef({ x: 0, y: 0 });
+  const captureCallbackRef = useRef<((filename: string) => boolean) | null>(null);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      captureScreenshot: (filename: string) =>
+        captureCallbackRef.current ? captureCallbackRef.current(filename) : false,
+      resetCamera: () => setResetSignal((n) => n + 1),
+    }),
+    [],
+  );
 
   const fallbackBadge = useMemo(
     () => (
@@ -217,7 +355,7 @@ export const PlayerCharacter3DCanvas: React.FC<PlayerCharacter3DCanvasProps> = (
 
   return (
     <div
-      className={`relative w-full overflow-hidden bg-[#000000] ${heightClassName} ${className}`}
+      className={`relative w-full overflow-hidden bg-transparent ${heightClassName} ${className}`}
       onDoubleClick={() => setResetSignal((n) => n + 1)}
       onPointerMove={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
@@ -244,13 +382,14 @@ export const PlayerCharacter3DCanvas: React.FC<PlayerCharacter3DCanvasProps> = (
           frameloop={isPageVisible ? 'always' : 'never'}
           camera={{ fov: 34, near: 0.1, far: 30, position: [0.35, 0.24, 3.35] }}
           gl={{
-            alpha: false,
+            alpha: true,
             antialias: !capabilities.isSoftwareGl,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
             toneMappingExposure: 1.05,
           }}
           onCreated={({ gl }) => {
+            gl.setClearColor(0x000000, 0);
             attachWebGLContextSafety(
               gl.domElement,
               () => setContextLost(true),
@@ -263,9 +402,15 @@ export const PlayerCharacter3DCanvas: React.FC<PlayerCharacter3DCanvasProps> = (
             pose={pose}
             accentHex={accentHex}
             interactiveOrbit={interactiveOrbit}
+            enableZoom={enableZoom}
+            outerLayersVisible={outerLayersVisible}
+            cameraPreset={cameraPreset}
+            lightingPreset={lightingPreset}
+            zoomFactor={zoomFactor}
             reducedMotion={capabilities.reducedMotion}
             resetSignal={resetSignal}
             pointerRef={pointerRef}
+            captureCallbackRef={captureCallbackRef}
             onMovedChange={setMoved}
           />
         </Canvas>
@@ -289,4 +434,4 @@ export const PlayerCharacter3DCanvas: React.FC<PlayerCharacter3DCanvasProps> = (
       )}
     </div>
   );
-};
+});

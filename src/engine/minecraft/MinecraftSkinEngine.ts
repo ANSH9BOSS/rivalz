@@ -6,7 +6,8 @@ import { RIVALZ_API_PATHS, RIVALZ_CORE_CONFIG } from '../../services/rivalzContr
 export type CharacterPoseMode =
   | 'standing_idle'
   | 'selected_inspect'
-  | 'combat_pose';
+  | 'combat_pose'
+  | 'walk';
 
 export interface MinecraftSkinRigHandle {
   root: THREE.Group;
@@ -27,8 +28,10 @@ export interface MinecraftSkinRigHandle {
     subdued?: boolean;
     highlightBoost?: number;
     phaseOffset?: number;
+    walkSpeed?: number;
   }) => void;
   setSkin: (skin: PlayerSkinContract) => void;
+  setOuterLayersVisible: (visible: boolean) => void;
   setCastShadow: (castShadow: boolean) => void;
   setHitboxMemberUuid: (uuid: string) => void;
   dispose: () => void;
@@ -692,12 +695,19 @@ export function createMinecraftSkinRig(opts: {
   let alive = true;
   let skinSignature = '';
   let capeSignature = '';
+  let userOuterLayersVisible = true;
+  let contractSupportsOuter = opts.skin.outerLayersSupported !== false;
+
+  const syncOuterLayerVisibility = () => {
+    const visible = contractSupportsOuter && userOuterLayersVisible;
+    for (const om of overlayMeshes) {
+      om.visible = visible;
+    }
+  };
 
   const applySkinTexture = (skinContract: PlayerSkinContract) => {
-    const showOuter = skinContract.outerLayersSupported !== false;
-    for (const om of overlayMeshes) {
-      om.visible = showOuter;
-    }
+    contractSupportsOuter = skinContract.outerLayersSupported !== false;
+    syncOuterLayerVisibility();
 
     const nextSig = `${skinContract.uuid}|${skinContract.skinUrl ?? ''}|${String(skinContract.cachedTextureAvailable)}`;
     if (nextSig !== skinSignature) {
@@ -754,6 +764,7 @@ export function createMinecraftSkinRig(opts: {
     subdued = false,
     highlightBoost = 0,
     phaseOffset = 0,
+    walkSpeed = 1,
   }) => {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
     const t = elapsedSec + phaseOffset;
@@ -767,8 +778,19 @@ export function createMinecraftSkinRig(opts: {
     let tLeftArmZ = -0.045 - Math.abs(breath) * 0.02;
     let tTorsoRotY = 0.04 + sway * 0.035;
     let tCapeX = 0.12 + Math.abs(sway) * 0.05;
+    let tWalkBobY = 0;
 
-    if (pose === 'selected_inspect') {
+    if (pose === 'walk') {
+      const stride = Math.sin(t * 6.8 * Math.max(0.4, walkSpeed));
+      tLegX = stride * 0.48;
+      tRightArmX = -stride * 0.44;
+      tLeftArmX = stride * 0.44;
+      tRightArmZ = 0.06;
+      tLeftArmZ = -0.06;
+      tTorsoRotY = stride * 0.06;
+      tCapeX = 0.34 + Math.abs(stride) * 0.14;
+      tWalkBobY = Math.abs(stride) * (0.4 * px);
+    } else if (pose === 'selected_inspect') {
       tLegX = 0.06;
       tRightArmX = -0.22 + breath * 0.035;
       tLeftArmX = 0.1 - breath * 0.025;
@@ -788,7 +810,7 @@ export function createMinecraftSkinRig(opts: {
 
     // Keep soles grounded on y=0 regardless of stride angle
     const strideDrop = 12 * px * (1 - Math.cos(Math.abs(tLegX)));
-    const tBodyY = -strideDrop;
+    const tBodyY = -strideDrop + tWalkBobY;
 
     const tHeadY =
       THREE.MathUtils.clamp(pointerX * 0.36, -0.45, 0.45) + sway * 0.04;
@@ -842,6 +864,10 @@ export function createMinecraftSkinRig(opts: {
     hitboxMesh,
     updateAnimation,
     setSkin: applySkinTexture,
+    setOuterLayersVisible: (visible: boolean) => {
+      userOuterLayersVisible = visible;
+      syncOuterLayerVisibility();
+    },
     setCastShadow: applyShadowSetting,
     setHitboxMemberUuid: (uuid: string) => {
       hitboxMesh.userData.memberUuid = uuid;

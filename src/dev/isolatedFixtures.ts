@@ -532,6 +532,30 @@ export function getFixturePlayerProfile(
           joinedAtIso: '2026-10-04T14:20:00Z',
         }
       : null,
+    teamHistory: team
+      ? [
+          {
+            teamId: team.teamId,
+            teamName: team.name,
+            teamTag: team.tag,
+            role: team.leader.uuid === seed.uuid ? 'Leader' : 'Member',
+            action: team.leader.uuid === seed.uuid ? 'created' : 'joined',
+            joinedAtIso: '2026-10-04T14:20:00Z',
+            leftAtIso: null,
+            reason: null,
+          },
+          {
+            teamId: 'fixture-team-legacy',
+            teamName: 'Fixture Obsidian Outriders',
+            teamTag: 'OUT',
+            role: 'Member',
+            action: 'left',
+            joinedAtIso: '2026-09-12T10:00:00Z',
+            leftAtIso: '2026-10-03T18:30:00Z',
+            reason: 'Transferred to primary roster',
+          },
+        ]
+      : [],
     corruptionId: seed.corruptionId,
     ranked: {
       position: seed.rankedPosition,

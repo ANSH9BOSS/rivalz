@@ -99,6 +99,13 @@ export const PUBLIC_ROUTES: RouteDefinition[] = [
     showInMenu: true,
   },
   {
+    path: '/teams',
+    label: 'Teams',
+    description: 'Registered Rivalz SMP competitive rosters and formations',
+    transition: 'competitive',
+    showInMenu: true,
+  },
+  {
     path: '/hall-of-fame',
     label: 'Hall of Fame',
     description: 'Verified Rivalz record holders and historical champions',

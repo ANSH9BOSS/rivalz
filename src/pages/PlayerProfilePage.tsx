@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Share2,
@@ -7,13 +7,20 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Award,
+  Camera,
   Swords,
   TrendingUp,
   Crown,
   Shield,
   Calendar,
   Globe,
+  Layers,
+  Maximize2,
+  Minimize2,
+  Minus,
   Package,
+  Plus,
+  RotateCcw,
   Sparkles,
   Trophy,
   Users,
@@ -21,12 +28,23 @@ import {
 import type {
   ApiMeta,
   CombatEncounterSummary,
+  MinecraftStatRegistryEntry,
+  PlayerItemStatRow,
   PlayerProfileFull,
+  PlayerStatValue,
 } from '../types/rivalzCore';
 import { CORRUPTION_ENTRIES } from '../data/corruptionRegistry';
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import { rivalzWsClient } from '../services/rivalzWsClient';
-import { PlayerCharacter3DCanvas } from '../components/minecraft/PlayerCharacter3DCanvas';
+import type { CharacterPoseMode } from '../engine/minecraft/MinecraftSkinEngine';
+import type {
+  StageCameraPreset,
+  StageLightingPreset,
+} from '../components/leaderboards/DominionStage3D';
+import {
+  PlayerCharacter3DCanvas,
+  type PlayerCharacter3DHandle,
+} from '../components/minecraft/PlayerCharacter3DCanvas';
 import { MinecraftBannerView } from '../components/minecraft/MinecraftBannerView';
 import { BackendStateNotice } from '../components/common/BackendStateNotice';
 import {
@@ -90,27 +108,37 @@ export const PlayerProfilePage: React.FC = () => {
   );
 
   const [profile, setProfile] = useState<PlayerProfileFull | null>(null);
+  const [statsRegistry, setStatsRegistry] = useState<MinecraftStatRegistryEntry[]>([]);
   const [meta, setMeta] = useState<ApiMeta | null>(null);
   const [status, setStatus] = useState<
     'loading' | 'ready' | 'stale' | 'not_found' | 'unavailable'
   >('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [pose, setPose] = useState<'standing_idle' | 'combat_pose'>('standing_idle');
+  const [pose, setPose] = useState<CharacterPoseMode>('standing_idle');
+  const [cameraPreset, setCameraPreset] = useState<StageCameraPreset>('hero');
+  const [lightingPreset, setLightingPreset] = useState<StageLightingPreset>('category');
+  const [zoomFactor, setZoomFactor] = useState(1);
+  const [outerLayersVisible, setOuterLayersVisible] = useState(true);
+  const [fullscreenStage, setFullscreenStage] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [selectedEncounter, setSelectedEncounter] =
     useState<CombatEncounterSummary | null>(null);
   const [advQuery, setAdvQuery] = useState('');
+  const charRef = useRef<PlayerCharacter3DHandle>(null);
 
   const loadProfile = useCallback(
     async (bypassCache = false, signal?: AbortSignal) => {
       if (!identifier) return;
       setStatus((prev) => (prev === 'ready' ? 'ready' : 'loading'));
-      const res = await rivalzApiClient.getPlayerProfile(
-        identifier,
-        signal,
-        bypassCache,
-      );
+      const [res, regRes] = await Promise.all([
+        rivalzApiClient.getPlayerProfile(identifier, signal, bypassCache),
+        rivalzApiClient.getStatisticsRegistry(signal),
+      ]);
       if (signal?.aborted) return;
+      if (regRes.ok && regRes.data) {
+        setStatsRegistry(regRes.data);
+      }
       setMeta(res.meta);
       if (res.ok && res.data) {
         setProfile(res.data);
@@ -140,6 +168,15 @@ export const PlayerProfilePage: React.FC = () => {
   }, [loadProfile]);
 
   useEffect(() => {
+    if (!fullscreenStage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenStage(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullscreenStage]);
+
+  useEffect(() => {
     if (!profile) return;
     setRouteSeo({
       title: `${profile.username} — Rivalz SMP Competitive Profile`,
@@ -160,7 +197,8 @@ export const PlayerProfilePage: React.FC = () => {
         ev.type === 'encounter_recorded' ||
         ev.type === 'revision_gap'
       ) {
-        rivalzApiClient.invalidateCache(`player:${identifier.toLowerCase()}`);
+        rivalzApiClient.invalidateCache('player-full:');
+        rivalzApiClient.invalidateCache('lb:');
         void loadProfile(true);
       }
     });
@@ -230,6 +268,49 @@ export const PlayerProfilePage: React.FC = () => {
     return { completed, inProgress };
   }, [profile]);
 
+  const enrichedWorldStats = useMemo<PlayerStatValue[]>(() => {
+    if (!profile) return [];
+    if (statsRegistry.length === 0) return profile.worldStats;
+    const byKey = new Map(statsRegistry.map((r) => [r.key, r]));
+    const byItem = new Map(statsRegistry.map((r) => [r.itemId, r]));
+    return profile.worldStats.map((s) => {
+      const reg = byKey.get(s.statKey) ?? byItem.get(s.itemId);
+      if (!reg) return s;
+      return {
+        ...s,
+        namespace: s.namespace || reg.namespace,
+        iconPath: s.iconPath || reg.iconPath,
+        verifiedCustomAssetId:
+          s.verifiedCustomAssetId || reg.verifiedCustomAssetId,
+      };
+    });
+  }, [profile, statsRegistry]);
+
+  const enrichedItemStats = useMemo<PlayerItemStatRow[]>(() => {
+    if (!profile) return [];
+    if (statsRegistry.length === 0) return profile.itemStats;
+    const byItem = new Map(statsRegistry.map((r) => [r.itemId, r]));
+    return profile.itemStats.map((it) => {
+      const reg = byItem.get(it.itemId);
+      if (!reg) return it;
+      return {
+        ...it,
+        iconPath: it.iconPath || reg.iconPath,
+        verifiedCustomAssetId:
+          it.verifiedCustomAssetId || reg.verifiedCustomAssetId,
+      };
+    });
+  }, [profile, statsRegistry]);
+
+  const handleCapturePng = () => {
+    if (!profile || !charRef.current) return;
+    const slug = profile.username.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+    if (charRef.current.captureScreenshot(`rivalz-player-${slug}.png`)) {
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 2000);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-8">
@@ -296,41 +377,127 @@ export const PlayerProfilePage: React.FC = () => {
               className="grid grid-cols-1 gap-8 border-t border-b border-white/[0.1] bg-[#000000] py-7 lg:grid-cols-12"
               style={{ borderTop: `1.5px solid ${accentTheme.hex}` }}
             >
-              <div className="lg:col-span-4 space-y-3">
-                <PlayerCharacter3DCanvas
-                  skin={profile.skin}
-                  pose={pose}
-                  accentHex={accentTheme.hex}
-                />
-                <div className="flex items-center justify-center gap-6 border-t border-white/[0.08] pt-3">
-                  <button
-                    type="button"
-                    onClick={() => setPose('standing_idle')}
-                    className={`relative pb-1.5 font-mono text-[11px] uppercase tracking-[0.16em] transition ${
-                      pose === 'standing_idle'
-                        ? 'text-white'
-                        : 'text-zinc-500 hover:text-white'
-                    }`}
-                  >
-                    Standing Pose
-                    {pose === 'standing_idle' && (
-                      <span className="absolute right-0 bottom-0 left-0 h-[1.5px] bg-[#8429E8]" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPose('combat_pose')}
-                    className={`relative pb-1.5 font-mono text-[11px] uppercase tracking-[0.16em] transition ${
-                      pose === 'combat_pose'
-                        ? 'text-white'
-                        : 'text-zinc-500 hover:text-white'
-                    }`}
-                  >
-                    Combat Stance
-                    {pose === 'combat_pose' && (
-                      <span className="absolute right-0 bottom-0 left-0 h-[1.5px] bg-[#8429E8]" />
-                    )}
-                  </button>
+              <div className="space-y-3 lg:col-span-4">
+                <div className="relative bg-[#040308] border border-white/[0.08]">
+                  <PlayerCharacter3DCanvas
+                    ref={charRef}
+                    skin={profile.skin}
+                    pose={pose}
+                    accentHex={accentTheme.hex}
+                    cameraPreset={cameraPreset}
+                    lightingPreset={lightingPreset}
+                    zoomFactor={zoomFactor}
+                    outerLayersVisible={outerLayersVisible}
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#06050A] px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-[#8E8B98]">
+                    <div className="flex items-center gap-2">
+                      {(
+                        [
+                          { id: 'standing_idle', label: 'Idle' },
+                          { id: 'walk', label: 'Walk' },
+                          { id: 'combat_pose', label: 'Combat' },
+                        ] as const
+                      ).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setPose(p.id)}
+                          className={`px-1.5 py-0.5 transition-colors ${
+                            pose === p.id
+                              ? 'bg-white/[0.12] text-white'
+                              : 'hover:text-white'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setOuterLayersVisible((v) => !v)}
+                        title="Toggle outer skin layer"
+                        className={`p-1 ${
+                          outerLayersVisible
+                            ? 'text-white'
+                            : 'text-zinc-600 line-through'
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCapturePng}
+                        title="Save PNG screenshot"
+                        className="inline-flex items-center gap-1 p-1 hover:text-white"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        {savedNotice && <span className="text-emerald-400">Saved</span>}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFullscreenStage(true)}
+                        title="Fullscreen character inspect"
+                        className="p-1 hover:text-white"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Studio Camera & Lighting Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] bg-[#040308] px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-[#726E7C]">
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          ['hero', 'Hero'],
+                          ['closeup', 'Close'],
+                          ['full', 'Full'],
+                          ['back', 'Back'],
+                          ['overview', 'Wide'],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setCameraPreset(id)}
+                          className={`px-1.5 py-0.5 ${
+                            cameraPreset === id
+                              ? 'text-white underline underline-offset-4'
+                              : 'hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles className="h-2.5 w-2.5 text-[#8E8B98]" />
+                      {(
+                        [
+                          ['category', 'Auto'],
+                          ['noir', 'Noir'],
+                          ['monarch', 'Gold'],
+                          ['cryo', 'Cryo'],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setLightingPreset(id)}
+                          className={`px-1 py-0.5 ${
+                            lightingPreset === id
+                              ? 'text-white'
+                              : 'hover:text-white'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1044,49 +1211,111 @@ export const PlayerProfilePage: React.FC = () => {
             )}
 
             {activeTab === 'team' && (
-              <div className="border border-white/10 bg-[#0B0910] p-6">
-                {!profile.team ? (
-                  <p className="text-sm text-zinc-400">
-                    {profile.username} is not currently affiliated with an active team.
-                  </p>
-                ) : (
-                  <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
-                    <div className="flex items-center gap-4">
-                      <MinecraftBannerView
-                        banner={profile.team.banner}
-                        alt={`${profile.team.name} banner`}
-                        widthPx={40}
-                        heightPx={80}
-                      />
-                      <div>
-                        <div className="font-mono text-xs uppercase tracking-wider text-purple-400">
-                          {profile.team.role || 'Team Member'}
-                        </div>
-                        <h2 className="mt-1 font-tight text-2xl font-bold text-white">
-                          {profile.team.tag ? `[${profile.team.tag}] ` : ''}
-                          {profile.team.name}
-                        </h2>
-                        <p className="mt-1 font-mono text-xs text-zinc-400">
-                          Team ELO: {formatNullableNumber(profile.team.elo)} · Joined:{' '}
-                          {formatIsoDateShort(profile.team.joinedAtIso)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigateWithTransition(
-                          `/teams/${encodeURIComponent(profile.team!.id)}`,
-                        )
-                      }
-                      className="flex items-center gap-2 border border-purple-500/50 bg-purple-950/35 px-5 py-3 font-mono text-xs uppercase tracking-[0.16em] text-white hover:bg-purple-800/40"
-                    >
-                      Open Full Team Profile
-                      <ArrowUpRight className="h-4 w-4" />
-                    </button>
+              <div className="space-y-6">
+                <div className="border border-white/10 bg-[#0B0910] p-6">
+                  <div className="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+                    Active Team Affiliation
                   </div>
-                )}
+                  {!profile.team ? (
+                    <p className="text-sm text-zinc-400">
+                      {profile.username} is not currently affiliated with an active team.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+                      <div className="flex items-center gap-4">
+                        <MinecraftBannerView
+                          banner={profile.team.banner}
+                          alt={`${profile.team.name} banner`}
+                          widthPx={40}
+                          heightPx={80}
+                        />
+                        <div>
+                          <div className="font-mono text-xs uppercase tracking-wider text-purple-400">
+                            {profile.team.role || 'Team Member'}
+                          </div>
+                          <h2 className="mt-1 font-tight text-2xl font-bold text-white">
+                            {profile.team.tag ? `[${profile.team.tag}] ` : ''}
+                            {profile.team.name}
+                          </h2>
+                          <p className="mt-1 font-mono text-xs text-zinc-400">
+                            Team ELO: {formatNullableNumber(profile.team.elo)} · Joined:{' '}
+                            {formatIsoDateShort(profile.team.joinedAtIso)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateWithTransition(
+                            `/teams/${encodeURIComponent(profile.team!.id)}`,
+                          )
+                        }
+                        className="flex items-center gap-2 border border-purple-500/50 bg-purple-950/35 px-5 py-3 font-mono text-xs uppercase tracking-[0.16em] text-white hover:bg-purple-800/40"
+                      >
+                        Open Full Team Profile
+                        <ArrowUpRight className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Team Membership History Timeline */}
+                <div className="border border-white/10 bg-[#0B0910] p-6">
+                  <h3 className="border-b border-white/10 pb-3 font-tight text-base font-bold uppercase tracking-wider text-white">
+                    Team Membership History ({profile.teamHistory.length})
+                  </h3>
+                  {profile.teamHistory.length === 0 ? (
+                    <p className="py-6 text-xs text-zinc-500">
+                      No historical team membership transfers recorded.
+                    </p>
+                  ) : (
+                    <ul className="mt-3 divide-y divide-white/[0.06] text-xs tabular-nums">
+                      {profile.teamHistory.map((ev, idx) => {
+                        const timestampIso = ev.leftAtIso || ev.joinedAtIso;
+                        return (
+                        <li
+                          key={`${ev.teamId}-${timestampIso || idx}-${idx}`}
+                          className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  navigateWithTransition(
+                                    `/teams/${encodeURIComponent(ev.teamId)}`,
+                                  )
+                                }
+                                className="font-semibold text-white hover:text-[#A855F7]"
+                              >
+                                {ev.teamTag ? `[${ev.teamTag}] ` : ''}
+                                {ev.teamName}
+                              </button>
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-purple-300">
+                                {ev.action}
+                              </span>
+                              {ev.role && (
+                                <span className="font-mono text-[10px] uppercase text-zinc-400">
+                                  · {ev.role}
+                                </span>
+                              )}
+                            </div>
+                            {ev.reason && (
+                              <p className="mt-0.5 text-[11px] text-zinc-400">
+                                {ev.reason}
+                              </p>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] text-zinc-500">
+                            {formatIsoDateTime(timestampIso)}
+                          </span>
+                        </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1217,12 +1446,12 @@ export const PlayerProfilePage: React.FC = () => {
                   </dl>
                 )}
 
-                <VirtualizedWorldStatsTable stats={profile.worldStats} />
+                <VirtualizedWorldStatsTable stats={enrichedWorldStats} />
               </div>
             )}
 
             {activeTab === 'items' && (
-              <VirtualizedItemStatsTable items={profile.itemStats} />
+              <VirtualizedItemStatsTable items={enrichedItemStats} />
             )}
 
             {activeTab === 'advancements' && (
@@ -1375,6 +1604,85 @@ export const PlayerProfilePage: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Fullscreen Character Inspection Overlay */}
+      {fullscreenStage && profile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${profile.username} fullscreen 3D inspection`}
+          className="fixed inset-0 z-50 flex flex-col bg-[#000000]"
+        >
+          <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+            <div>
+              <span
+                className="font-mono text-[10px] uppercase tracking-[0.2em]"
+                style={{ color: accentTheme.hex }}
+              >
+                {accentTheme.sourceLabel}
+              </span>
+              <h2 className="font-display text-2xl font-bold text-white">
+                {profile.username}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC]">
+              <button
+                type="button"
+                onClick={() => setZoomFactor((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))}
+                aria-label="Zoom out"
+                className="border border-white/15 p-2 hover:text-white"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <span className="w-10 text-center tabular-nums">
+                {Math.round(zoomFactor * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomFactor((z) => Math.min(1.5, Number((z + 0.15).toFixed(2))))}
+                aria-label="Zoom in"
+                className="border border-white/15 p-2 hover:text-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomFactor(1);
+                  setCameraPreset('hero');
+                  charRef.current?.resetCamera();
+                }}
+                className="inline-flex items-center gap-1.5 border border-white/15 px-3 py-2 hover:text-white"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setFullscreenStage(false)}
+                className="inline-flex items-center gap-1.5 border border-white/25 bg-white/[0.06] px-3 py-2 text-white hover:border-[#8429E8]"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                Close
+              </button>
+            </div>
+          </div>
+
+          <div className="flex-1">
+            <PlayerCharacter3DCanvas
+              skin={profile.skin}
+              pose={pose}
+              accentHex={accentTheme.hex}
+              cameraPreset={cameraPreset}
+              lightingPreset={lightingPreset}
+              zoomFactor={zoomFactor}
+              outerLayersVisible={outerLayersVisible}
+              heightClassName="h-full"
+            />
+          </div>
+        </div>
+      )}
 
       <EncounterDetailModal
         encounter={selectedEncounter}
