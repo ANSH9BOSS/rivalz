@@ -120,16 +120,26 @@ export const FIXTURE_COMPETITIVE_CONFIG: CompetitiveConfigSnapshot = {
   eloTrackingStartIso: '2026-10-01T00:00:00Z',
   activityTrackingStartIso: '2026-10-01T00:00:00Z',
   contractVersion: 'fixture-dev-1.0',
+  policy: null,
 };
 
 export const FIXTURE_SERVER_STATUS: LiveServerTelemetry = {
   online: true,
+  serverStatus: 'ONLINE',
+  serverId: 'rivalz-fixture',
+  freshness: 'FRESH',
+  ageSeconds: 2,
   address: 'play.rivalzsmp.fun',
   playersOnline: 42,
   playersMax: 120,
-  version: 'Paper 1.21.4',
+  version: '1.21.11',
+  uptimeMs: 3600_000,
   tps: 19.94,
+  tps1m: 19.94,
+  tps5m: 19.96,
+  tps15m: 19.98,
   mspt: 14.2,
+  lastHeartbeatAt: new Date().toISOString(),
   lastSyncIso: new Date().toISOString(),
   motd: 'RivalzSmp — Isolated Dev Fixture Mode',
 };
@@ -277,10 +287,13 @@ const FIXTURE_TEAM_BANNERS: TeamBannerSpec[] = [
 ];
 
 function makeSkin(index: number, username: string): PlayerSkinContract {
+  const model = index % 3 === 0 ? 'alex' : 'steve';
   return {
     uuid: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     username,
-    model: index % 3 === 0 ? 'alex' : 'steve',
+    model,
+    rawModel: model === 'alex' ? 'SLIM' : 'CLASSIC',
+    hasSyncedSkin: false,
     skinUrl: null, // Procedural nearest-neighbor Steve/Alex fixture skin rendered cleanly
     capeUrl: null,
     updatedAt: '2026-12-01T12:00:00Z',
@@ -905,6 +918,7 @@ export function getFixturePlayerProfile(
         title: 'Free the End',
         description: 'Defeat the Ender Dragon in the End dimension.',
         category: 'end',
+        completed: true,
         completedAtIso: '2026-10-08T22:14:00Z',
         criteriaCompleted: 1,
         criteriaTotal: 1,
@@ -914,6 +928,7 @@ export function getFixturePlayerProfile(
         title: 'Over-Overkill',
         description: 'Deal 50 hearts of damage in a single hit using the Mace.',
         category: 'adventure',
+        completed: true,
         completedAtIso: '2026-11-12T20:05:00Z',
         criteriaCompleted: 1,
         criteriaTotal: 1,
@@ -923,6 +938,7 @@ export function getFixturePlayerProfile(
         title: 'Cover Me in Debris',
         description: 'Acquire a full suit of Netherite armor.',
         category: 'nether',
+        completed: true,
         completedAtIso: '2026-10-14T16:40:00Z',
         criteriaCompleted: 4,
         criteriaTotal: 4,
@@ -1334,6 +1350,7 @@ export function searchFixtureEntities(query: string): GlobalSearchResults {
         skin: makeSkin(p.idx, p.username),
         rankedPosition: p.rankedPosition,
         playerElo: p.elo,
+        activePlaytimeSeconds: p.activeSeconds,
         teamName: team?.name ?? null,
       };
     });

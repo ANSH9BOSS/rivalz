@@ -69,6 +69,11 @@ const LeaderboardsPage = React.lazy(() =>
     default: m.LeaderboardsPage,
   })),
 );
+const PlayersDirectoryPage = React.lazy(() =>
+  import('./pages/PlayersDirectoryPage').then((m) => ({
+    default: m.PlayersDirectoryPage,
+  })),
+);
 const PlayerProfilePage = React.lazy(() =>
   import('./pages/PlayerProfilePage').then((m) => ({
     default: m.PlayerProfilePage,
@@ -219,6 +224,7 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             />
             {/* Live Rivalz Core Competitive Routes */}
             <Route path="/leaderboards" element={<LeaderboardsPage />} />
+            <Route path="/players" element={<PlayersDirectoryPage />} />
             <Route path="/players/:identifier" element={<PlayerProfilePage />} />
             <Route path="/teams/:teamId" element={<TeamProfilePage />} />
             <Route path="/compare" element={<ComparePage />} />

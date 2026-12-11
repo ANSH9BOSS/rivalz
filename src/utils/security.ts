@@ -61,6 +61,9 @@ export function sanitizeSafeAssetUrl(
       }
     }
     if (ALLOWED_TEXTURE_HOSTS.has(parsed.hostname)) {
+      if (parsed.hostname === 'textures.minecraft.net' && parsed.protocol === 'http:') {
+        parsed.protocol = 'https:';
+      }
       return parsed.toString();
     }
     // In local dev or explicit API host, allow same-origin
@@ -71,6 +74,28 @@ export function sanitizeSafeAssetUrl(
   } catch {
     return null;
   }
+}
+
+export function stripMinecraftFormatting(raw: unknown, maxLen = 48): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[&§][0-9a-fk-orA-FK-OR]/g, '')
+    .replace(/[\uE000-\uF8FF]/g, '')
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function formatDisplayStatKey(rawKey: string): string {
+  const parts = rawKey.split(/[/:]/).filter(Boolean);
+  const tail = parts[parts.length - 1] || rawKey;
+  return tail
+    .replace(/^minecraft:/, '')
+    .split('_')
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
 }
 
 export function formatNullableNumber(
@@ -92,10 +117,27 @@ export function formatPlaytimeSeconds(seconds: number | null | undefined): strin
   const safe = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(safe / 3600);
   const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
   if (hours >= 1) {
     return `${hours.toLocaleString('en-US')}h ${mins}m`;
   }
-  return `${mins}m`;
+  if (mins >= 1) {
+    return `${mins}m ${secs}s`;
+  }
+  return `${secs}s`;
+}
+
+export function formatUptimeMs(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
+    return '—';
+  }
+  const totalMinutes = Math.floor(ms / 60000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
 }
 
 export function formatDistanceCm(cm: number | null | undefined): string {

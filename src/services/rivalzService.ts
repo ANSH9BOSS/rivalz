@@ -12,6 +12,7 @@ import type {
   StaffApplicationSummary,
   SupportTicketSummary,
 } from '../types/services';
+import { rivalzApiClient } from './rivalzApiClient';
 
 function notConnectedResponse<T>(message: string): ServiceResponse<T> {
   return {
@@ -22,33 +23,85 @@ function notConnectedResponse<T>(message: string): ServiceResponse<T> {
   };
 }
 
-class UnconnectedRivalzService implements RivalzDataService {
+class LiveBackedRivalzService implements RivalzDataService {
   async getServerStatus(): Promise<ServiceResponse<MinecraftServerStatus>> {
-    return notConnectedResponse(
-      `Live status telemetry for ${BRAND_CONFIG.serverAddress} is not connected to a backend query endpoint yet.`,
-    );
+    const res = await rivalzApiClient.getServerStatus();
+    if (!res.ok || !res.data) {
+      return notConnectedResponse(
+        res.errorMessage ??
+          `Live status telemetry for ${BRAND_CONFIG.serverAddress} is currently unavailable.`,
+      );
+    }
+    return {
+      status: res.data.online ? 'ready' : 'offline',
+      data: {
+        online: res.data.online,
+        address: res.data.address,
+        playersOnline: res.data.playersOnline,
+        playersMax: res.data.playersMax,
+        version: res.data.version,
+        motd: res.data.motd,
+        latencyMs: res.data.mspt,
+      },
+      message: res.data.online ? 'Connected to Rivalz Core.' : 'Server offline.',
+      checkedAt: res.meta.syncedAtIso,
+    };
   }
 
   async getDiscordInfo(): Promise<ServiceResponse<DiscordCommunityInfo>> {
-    return notConnectedResponse(
-      'Discord guild service is not connected yet.',
-    );
+    return notConnectedResponse('Discord guild service is not connected yet.');
   }
 
   async getPlayerStats(
-    _username: string,
+    username: string,
   ): Promise<ServiceResponse<PlayerStatistic>> {
-    return notConnectedResponse(
-      'Player statistics endpoint is awaiting RivalzSmp backend integration.',
-    );
+    const res = await rivalzApiClient.getPlayerProfile(username);
+    if (!res.ok || !res.data) {
+      return notConnectedResponse(
+        res.errorMessage ?? 'Player profile not found.',
+      );
+    }
+    return {
+      status: 'ready',
+      data: {
+        uuid: res.data.uuid,
+        username: res.data.username,
+        kills: res.data.combat.ordinaryKills ?? 0,
+        deaths: res.data.combat.ordinaryDeaths ?? 0,
+        elo: res.data.elo.current,
+        playtimeHours: Math.round(
+          (res.data.activity.activePlaytimeSeconds ?? 0) / 3600,
+        ),
+        lastSeenIso: res.data.lastRecordedActivityIso,
+      },
+      message: 'Loaded live player profile.',
+      checkedAt: res.meta.syncedAtIso,
+    };
   }
 
   async getLeaderboard(
-    _category: string,
+    category: string,
   ): Promise<ServiceResponse<LeaderboardEntry[]>> {
-    return notConnectedResponse(
-      'Competitive leaderboard feed is not connected yet.',
-    );
+    const cat =
+      category === 'elo' || category === 'playtime' ? category : 'ranked';
+    const res = await rivalzApiClient.getPlayerLeaderboard(cat);
+    if (!res.ok || !res.data) {
+      return notConnectedResponse(
+        res.errorMessage ?? 'Competitive leaderboard feed is currently unavailable.',
+      );
+    }
+    return {
+      status: 'ready',
+      data: res.data.map((e) => ({
+        rank: e.position,
+        uuid: e.uuid,
+        username: e.username,
+        metricLabel: cat,
+        value: e.playerElo ?? e.activePlaytimeSeconds ?? e.position,
+      })),
+      message: 'Loaded live leaderboard.',
+      checkedAt: res.meta.syncedAtIso,
+    };
   }
 
   async getAnnouncements(): Promise<ServiceResponse<ServerAnnouncement[]>> {
@@ -75,7 +128,7 @@ class UnconnectedRivalzService implements RivalzDataService {
     ServiceResponse<SecurityIncidentRecord[]>
   > {
     return notConnectedResponse(
-      'Security incident stream is disabled in non-operational preview mode.',
+      'Security incident stream is disabled in public client.',
     );
   }
 
@@ -86,4 +139,4 @@ class UnconnectedRivalzService implements RivalzDataService {
   }
 }
 
-export const rivalzService: RivalzDataService = new UnconnectedRivalzService();
+export const rivalzService: RivalzDataService = new LiveBackedRivalzService();

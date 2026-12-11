@@ -2,15 +2,22 @@ import type {
   ApiResult,
   CombatEncounterDetail,
   CompetitiveConfigSnapshot,
+  CompetitivePolicySnapshot,
   GlobalSearchResults,
+  HallOfFameBundle,
   HallOfFameEntry,
+  IntegrationCapabilitiesSnapshot,
   LeaderboardCategory,
+  LeaderboardMetaEnvelope,
   LeaderboardPlayerEntry,
   LeaderboardTeamEntry,
   LiveServerTelemetry,
   MinecraftStatRegistryEntry,
   PlayerComparisonBundle,
   PlayerProfileFull,
+  RankedLeaderboardBundle,
+  RegisteredPlayersPage,
+  RegisteredTeamsPage,
   TeamComparisonBundle,
   TeamProfileFull,
 } from '../types/rivalzCore';
@@ -20,22 +27,43 @@ import {
   isDevFixturesAllowed,
 } from './rivalzContractConfig';
 import {
+  assemblePlayerProfileFromEndpoints,
+  assembleTeamProfileFromEndpoints,
   validateCompetitiveConfig,
-  validateEncounterDetail,
-  validateHallOfFame,
-  validateLeaderboardPlayers,
-  validateLeaderboardTeams,
-  validatePlayerProfile,
-  validateSearchResults,
+  validateCompetitivePolicy,
+  validateHallOfFameBundle,
+  validateIntegrationCapabilities,
+  validateLeaderboardPlayersEnvelope,
+  validateLeaderboardTeamsEnvelope,
+  validateRankedLeaderboardBundle,
+  validateRegisteredPlayersPage,
+  validateRegisteredTeamsPage,
+  validateSearchResultsFromPages,
   validateServerTelemetry,
   validateStatisticsRegistry,
-  validateTeamProfile,
 } from './rivalzValidators';
 
 interface CacheEntry<T> {
   value: T;
   fetchedAtMs: number;
   revision: number;
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseRetryAfterMs(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const numeric = Number(headerValue);
+  if (Number.isFinite(numeric) && numeric >= 0) {
+    return Math.min(4000, Math.max(250, numeric * 1000));
+  }
+  const dateMs = Date.parse(headerValue);
+  if (!Number.isNaN(dateMs)) {
+    const delta = dateMs - Date.now();
+    if (delta > 0) return Math.min(4000, delta);
+  }
+  return null;
 }
 
 class RivalzApiClient {
@@ -64,6 +92,108 @@ class RivalzApiClient {
     return import('../dev/isolatedFixtures');
   }
 
+  private makeMeta(
+    revision: number,
+    syncedAtIso: string,
+    stale: boolean,
+    source: 'live-api' | 'isolated-dev-fixture' | 'unavailable',
+  ) {
+    return {
+      revision,
+      syncedAtIso,
+      stale,
+      source,
+      contractPendingVerification: !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
+    };
+  }
+
+  private async fetchRawJson(
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    ok: boolean;
+    status: number;
+    data: unknown;
+    errorMessage: string | null;
+  }> {
+    const url = `${RIVALZ_CORE_CONFIG.apiBaseUrl}${path}`;
+    let lastError = 'Rivalz Core API is currently unavailable.';
+    let lastStatus = 0;
+
+    for (let attempt = 0; attempt <= RIVALZ_CORE_CONFIG.maxRetries; attempt++) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const timeoutCtrl = new AbortController();
+      const timer = window.setTimeout(
+        () => timeoutCtrl.abort(),
+        RIVALZ_CORE_CONFIG.requestTimeoutMs,
+      );
+      const onExternalAbort = () => timeoutCtrl.abort();
+      signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+      let retryDelayMs: number | null = null;
+
+      try {
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: timeoutCtrl.signal,
+        });
+        window.clearTimeout(timer);
+        signal?.removeEventListener('abort', onExternalAbort);
+        lastStatus = response.status;
+
+        if (response.status === 404) {
+          return {
+            ok: false,
+            status: 404,
+            data: null,
+            errorMessage: 'Requested record was not found.',
+          };
+        }
+
+        if (response.status === 429) {
+          lastError = 'Rate limited by Rivalz Core API. Retrying shortly.';
+          retryDelayMs =
+            parseRetryAfterMs(response.headers.get('Retry-After')) ??
+            700 * Math.pow(2, attempt);
+        } else if (!response.ok) {
+          lastError = `Backend responded with HTTP ${response.status}.`;
+          if (response.status >= 400 && response.status < 500) {
+            return {
+              ok: false,
+              status: response.status,
+              data: null,
+              errorMessage: lastError,
+            };
+          }
+        } else {
+          const json: unknown = await response.json();
+          return { ok: true, status: response.status, data: json, errorMessage: null };
+        }
+      } catch (err) {
+        window.clearTimeout(timer);
+        signal?.removeEventListener('abort', onExternalAbort);
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          if (signal?.aborted) throw err;
+          lastError = 'Request timed out contacting Rivalz Core API.';
+        } else {
+          lastError =
+            'Live Rivalz Core backend is unreachable from this origin or network.';
+        }
+      }
+
+      if (attempt < RIVALZ_CORE_CONFIG.maxRetries) {
+        const delay = retryDelayMs ?? 300 * Math.pow(2, attempt);
+        await new Promise<void>((r) => window.setTimeout(r, delay));
+      }
+    }
+
+    return { ok: false, status: lastStatus, data: null, errorMessage: lastError };
+  }
+
   private async fetchWithRetry<T>(
     cacheKey: string,
     path: string,
@@ -71,11 +201,15 @@ class RivalzApiClient {
     options?: {
       signal?: AbortSignal;
       bypassCache?: boolean;
+      ttlMs?: number;
       devFixtureResolver?: () => Promise<T | null>;
     },
   ): Promise<ApiResult<T>> {
-    // Explicit isolated development fixture mode (completely stripped from production bundles)
-    if (import.meta.env.DEV && isDevFixturesAllowed() && options?.devFixtureResolver) {
+    if (
+      import.meta.env.DEV &&
+      isDevFixturesAllowed() &&
+      options?.devFixtureResolver
+    ) {
       const fixture = await options.devFixtureResolver();
       if (fixture !== null) {
         this.lastKnownRevision = Math.max(this.lastKnownRevision, 100);
@@ -84,13 +218,12 @@ class RivalzApiClient {
           status: 'ready',
           data: fixture,
           errorMessage: null,
-          meta: {
-            revision: this.lastKnownRevision,
-            syncedAtIso: new Date().toISOString(),
-            stale: false,
-            source: 'isolated-dev-fixture',
-            contractPendingVerification: !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-          },
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'isolated-dev-fixture',
+          ),
         };
       }
       return {
@@ -98,39 +231,33 @@ class RivalzApiClient {
         status: 'not_found',
         data: null,
         errorMessage: 'Record not found in isolated development fixtures.',
-        meta: {
-          revision: this.lastKnownRevision,
-          syncedAtIso: new Date().toISOString(),
-          stale: false,
-          source: 'isolated-dev-fixture',
-          contractPendingVerification: !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-        },
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'isolated-dev-fixture',
+        ),
       };
     }
 
+    const ttl = options?.ttlMs ?? RIVALZ_CORE_CONFIG.cacheTtlMs;
     const now = Date.now();
     const cached = this.cache.get(cacheKey) as CacheEntry<T> | undefined;
-    if (
-      !options?.bypassCache &&
-      cached &&
-      now - cached.fetchedAtMs < RIVALZ_CORE_CONFIG.cacheTtlMs
-    ) {
+    if (!options?.bypassCache && cached && now - cached.fetchedAtMs < ttl) {
       return {
         ok: true,
         status: 'ready',
         data: cached.value,
         errorMessage: null,
-        meta: {
-          revision: cached.revision,
-          syncedAtIso: new Date(cached.fetchedAtMs).toISOString(),
-          stale: false,
-          source: 'live-api',
-          contractPendingVerification: !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-        },
+        meta: this.makeMeta(
+          cached.revision,
+          new Date(cached.fetchedAtMs).toISOString(),
+          false,
+          'live-api',
+        ),
       };
     }
 
-    // Deduplicate concurrent identical requests when no custom abort signal isolates them
     if (!options?.signal) {
       const existing = this.inFlight.get(cacheKey) as
         | Promise<ApiResult<T>>
@@ -139,136 +266,62 @@ class RivalzApiClient {
     }
 
     const runRequest = async (): Promise<ApiResult<T>> => {
-      const url = `${RIVALZ_CORE_CONFIG.apiBaseUrl}${path}`;
-      let lastError = 'Rivalz Core API is currently unavailable.';
+      const res = await this.fetchRawJson(path, options?.signal);
 
-      for (let attempt = 0; attempt <= RIVALZ_CORE_CONFIG.maxRetries; attempt++) {
-        if (options?.signal?.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-
-        const timeoutCtrl = new AbortController();
-        const timer = window.setTimeout(
-          () => timeoutCtrl.abort(),
-          RIVALZ_CORE_CONFIG.requestTimeoutMs,
-        );
-
-        const onExternalAbort = () => timeoutCtrl.abort();
-        options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-        try {
-          const response = await fetch(url, {
-            method: 'GET',
-            headers: {
-              Accept: 'application/json',
-            },
-            signal: timeoutCtrl.signal,
-          });
-          window.clearTimeout(timer);
-          options?.signal?.removeEventListener('abort', onExternalAbort);
-
-          if (response.status === 404) {
-            return {
-              ok: false,
-              status: 'not_found',
-              data: null,
-              errorMessage: 'Requested record was not found.',
-              meta: {
-                revision: this.lastKnownRevision,
-                syncedAtIso: new Date().toISOString(),
-                stale: false,
-                source: 'unavailable',
-                contractPendingVerification:
-                  !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-              },
-            };
-          }
-
-          if (!response.ok) {
-            lastError = `Backend responded with HTTP ${response.status}.`;
-            if (response.status >= 400 && response.status < 500) {
-              break;
-            }
-          } else {
-            const json: unknown = await response.json();
-            const envelope =
-              json &&
-              typeof json === 'object' &&
-              'data' in json &&
-              'revision' in json
-                ? (json as { data: unknown; revision?: number; syncedAtIso?: string })
-                : { data: json };
-
-            const validated = validator(envelope.data);
-            if (validated === null) {
-              lastError = 'Backend payload failed runtime schema validation.';
-              break;
-            }
-
-            const rev =
-              typeof envelope.revision === 'number' &&
-              Number.isFinite(envelope.revision)
-                ? envelope.revision
-                : this.lastKnownRevision + 1;
-            this.lastKnownRevision = Math.max(this.lastKnownRevision, rev);
-            const fetchedAtMs = Date.now();
-            this.cache.set(cacheKey, {
-              value: validated,
-              fetchedAtMs,
-              revision: rev,
-            });
-
-            return {
-              ok: true,
-              status: 'ready',
-              data: validated,
-              errorMessage: null,
-              meta: {
-                revision: rev,
-                syncedAtIso:
-                  typeof envelope.syncedAtIso === 'string'
-                    ? envelope.syncedAtIso
-                    : new Date(fetchedAtMs).toISOString(),
-                stale: false,
-                source: 'live-api',
-                contractPendingVerification:
-                  !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-              },
-            };
-          }
-        } catch (err) {
-          window.clearTimeout(timer);
-          options?.signal?.removeEventListener('abort', onExternalAbort);
-          if (err instanceof DOMException && err.name === 'AbortError') {
-            if (options?.signal?.aborted) throw err;
-            lastError = 'Request timed out contacting Rivalz Core API.';
-          } else {
-            lastError =
-              'Live Rivalz Core backend is unreachable or awaiting deployment.';
-          }
-        }
-
-        if (attempt < RIVALZ_CORE_CONFIG.maxRetries) {
-          const delayMs = 280 * Math.pow(2, attempt);
-          await new Promise<void>((r) => window.setTimeout(r, delayMs));
-        }
+      if (res.status === 404) {
+        return {
+          ok: false,
+          status: 'not_found',
+          data: null,
+          errorMessage: res.errorMessage,
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'unavailable',
+          ),
+        };
       }
 
-      // Return stale cached response if available within safety bounds
+      if (res.ok) {
+        const validated = validator(res.data);
+        if (validated !== null) {
+          const rev = this.lastKnownRevision + 1;
+          this.lastKnownRevision = rev;
+          const fetchedAtMs = Date.now();
+          this.cache.set(cacheKey, {
+            value: validated,
+            fetchedAtMs,
+            revision: rev,
+          });
+          return {
+            ok: true,
+            status: 'ready',
+            data: validated,
+            errorMessage: null,
+            meta: this.makeMeta(
+              rev,
+              new Date(fetchedAtMs).toISOString(),
+              false,
+              'live-api',
+            ),
+          };
+        }
+        res.errorMessage = 'Backend payload failed runtime schema validation.';
+      }
+
       if (cached) {
         return {
           ok: true,
           status: 'stale',
           data: cached.value,
-          errorMessage: lastError,
-          meta: {
-            revision: cached.revision,
-            syncedAtIso: new Date(cached.fetchedAtMs).toISOString(),
-            stale: true,
-            source: 'live-api',
-            contractPendingVerification:
-              !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-          },
+          errorMessage: res.errorMessage,
+          meta: this.makeMeta(
+            cached.revision,
+            new Date(cached.fetchedAtMs).toISOString(),
+            true,
+            'live-api',
+          ),
         };
       }
 
@@ -276,15 +329,14 @@ class RivalzApiClient {
         ok: false,
         status: 'unavailable',
         data: null,
-        errorMessage: lastError,
-        meta: {
-          revision: this.lastKnownRevision,
-          syncedAtIso: new Date().toISOString(),
-          stale: false,
-          source: 'unavailable',
-          contractPendingVerification:
-            !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-        },
+        errorMessage:
+          res.errorMessage ?? 'Live Rivalz Core backend is unreachable.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
       };
     };
 
@@ -307,7 +359,7 @@ class RivalzApiClient {
   ): Promise<ApiResult<LiveServerTelemetry>> {
     return this.fetchWithRetry(
       'status',
-      RIVALZ_API_PATHS.healthAndStatus,
+      RIVALZ_API_PATHS.serverStatus,
       validateServerTelemetry,
       {
         signal,
@@ -320,21 +372,120 @@ class RivalzApiClient {
     );
   }
 
+  public async getIntegrationCapabilities(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<IntegrationCapabilitiesSnapshot>> {
+    const res = await this.fetchWithRetry(
+      'integrations:capabilities',
+      RIVALZ_API_PATHS.integrationCapabilities,
+      validateIntegrationCapabilities,
+      {
+        signal,
+        bypassCache,
+        ttlMs: 30_000,
+      },
+    );
+    if (res.ok) return res;
+    return this.fetchWithRetry(
+      'integrations:fallback',
+      RIVALZ_API_PATHS.integrations,
+      validateIntegrationCapabilities,
+      {
+        signal,
+        bypassCache,
+        ttlMs: 30_000,
+      },
+    );
+  }
+
+  public async getCompetitivePolicy(
+    signal?: AbortSignal,
+  ): Promise<ApiResult<CompetitivePolicySnapshot>> {
+    return this.fetchWithRetry(
+      'competitive:policy',
+      RIVALZ_API_PATHS.competitivePolicy,
+      validateCompetitivePolicy,
+      { signal, ttlMs: 60_000 },
+    );
+  }
+
   public async getCompetitiveConfig(
     signal?: AbortSignal,
   ): Promise<ApiResult<CompetitiveConfigSnapshot>> {
-    return this.fetchWithRetry(
-      'competitive-config',
-      RIVALZ_API_PATHS.competitiveConfig,
-      validateCompetitiveConfig,
-      {
-        signal,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.FIXTURE_COMPETITIVE_CONFIG : null;
-        },
-      },
-    );
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        return {
+          ok: true,
+          status: 'ready',
+          data: m.FIXTURE_COMPETITIVE_CONFIG,
+          errorMessage: null,
+          meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+        };
+      }
+    }
+
+    const cached = this.cache.get('competitive:config') as
+      | CacheEntry<CompetitiveConfigSnapshot>
+      | undefined;
+    if (cached && Date.now() - cached.fetchedAtMs < 60_000) {
+      return {
+        ok: true,
+        status: 'ready',
+        data: cached.value,
+        errorMessage: null,
+        meta: this.makeMeta(
+          cached.revision,
+          new Date(cached.fetchedAtMs).toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    const [divRes, polRes] = await Promise.allSettled([
+      this.fetchRawJson(RIVALZ_API_PATHS.competitiveDivisions, signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.competitivePolicy, signal),
+    ]);
+
+    const divRaw =
+      divRes.status === 'fulfilled' && divRes.value.ok ? divRes.value.data : null;
+    const polRaw =
+      polRes.status === 'fulfilled' && polRes.value.ok ? polRes.value.data : null;
+
+    if (divRaw) {
+      const snapshot = validateCompetitiveConfig(divRaw, polRaw);
+      if (snapshot) {
+        const rev = ++this.lastKnownRevision;
+        const now = Date.now();
+        this.cache.set('competitive:config', {
+          value: snapshot,
+          fetchedAtMs: now,
+          revision: rev,
+        });
+        return {
+          ok: true,
+          status: 'ready',
+          data: snapshot,
+          errorMessage: null,
+          meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      status: 'unavailable',
+      data: null,
+      errorMessage: 'Unable to load competitive division configuration.',
+      meta: this.makeMeta(
+        this.lastKnownRevision,
+        new Date().toISOString(),
+        false,
+        'unavailable',
+      ),
+    };
   }
 
   public async getStatisticsRegistry(
@@ -342,10 +493,11 @@ class RivalzApiClient {
   ): Promise<ApiResult<MinecraftStatRegistryEntry[]>> {
     return this.fetchWithRetry(
       'stats-registry',
-      RIVALZ_API_PATHS.statisticsRegistry,
+      RIVALZ_API_PATHS.statisticsRegistry(100, 0),
       validateStatisticsRegistry,
       {
         signal,
+        ttlMs: 60_000,
         devFixtureResolver: async () => {
           const m = await this.getDevFixturesModule();
           return m ? m.FIXTURE_STATS_REGISTRY : null;
@@ -354,43 +506,162 @@ class RivalzApiClient {
     );
   }
 
+  public async getRankedBoardSnapshot(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<RankedLeaderboardBundle>> {
+    return this.fetchWithRetry(
+      'lb:ranked:bundle',
+      RIVALZ_API_PATHS.leaderboards.ranked,
+      validateRankedLeaderboardBundle,
+      { signal, bypassCache },
+    );
+  }
+
+  public async getEloLeaderboardBundle(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<LeaderboardMetaEnvelope<LeaderboardPlayerEntry>>> {
+    return this.fetchWithRetry(
+      'lb:elo:bundle',
+      RIVALZ_API_PATHS.leaderboards.elo,
+      (raw) => validateLeaderboardPlayersEnvelope(raw, 'elo'),
+      { signal, bypassCache },
+    );
+  }
+
+  public async getPlaytimeLeaderboardBundle(
+    signal?: AbortSignal,
+    bypassCache = false,
+    period = 'all',
+  ): Promise<ApiResult<LeaderboardMetaEnvelope<LeaderboardPlayerEntry>>> {
+    return this.fetchWithRetry(
+      `lb:playtime:bundle:${period}`,
+      RIVALZ_API_PATHS.leaderboards.playtime(period),
+      (raw) => validateLeaderboardPlayersEnvelope(raw, 'playtime'),
+      { signal, bypassCache },
+    );
+  }
+
+  public async getTeamLeaderboardBundle(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<LeaderboardMetaEnvelope<LeaderboardTeamEntry>>> {
+    return this.fetchWithRetry(
+      'lb:team_elo:bundle',
+      RIVALZ_API_PATHS.leaderboards.teams,
+      validateLeaderboardTeamsEnvelope,
+      { signal, bypassCache },
+    );
+  }
+
   public async getPlayerLeaderboard(
     category: Exclude<LeaderboardCategory, 'team_elo'>,
     signal?: AbortSignal,
     bypassCache = false,
   ): Promise<ApiResult<LeaderboardPlayerEntry[]>> {
-    return this.fetchWithRetry(
-      `lb:${category}`,
-      RIVALZ_API_PATHS.leaderboards(category),
-      validateLeaderboardPlayers,
-      {
-        signal,
-        bypassCache,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.getFixturePlayerLeaderboard(category) : null;
-        },
-      },
-    );
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        return {
+          ok: true,
+          status: 'ready',
+          data: m.getFixturePlayerLeaderboard(category),
+          errorMessage: null,
+          meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+        };
+      }
+    }
+
+    if (category === 'ranked') {
+      const res = await this.getRankedBoardSnapshot(signal, bypassCache);
+      return {
+        ...res,
+        data: res.data ? res.data.entries : null,
+      };
+    }
+    if (category === 'elo') {
+      const res = await this.getEloLeaderboardBundle(signal, bypassCache);
+      return {
+        ...res,
+        data: res.data ? res.data.entries : null,
+      };
+    }
+    const res = await this.getPlaytimeLeaderboardBundle(signal, bypassCache, 'all');
+    return {
+      ...res,
+      data: res.data ? res.data.entries : null,
+    };
   }
 
   public async getTeamLeaderboard(
     signal?: AbortSignal,
     bypassCache = false,
   ): Promise<ApiResult<LeaderboardTeamEntry[]>> {
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        return {
+          ok: true,
+          status: 'ready',
+          data: m.FIXTURE_TEAM_LEADERBOARD,
+          errorMessage: null,
+          meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+        };
+      }
+    }
+    const res = await this.getTeamLeaderboardBundle(signal, bypassCache);
+    return {
+      ...res,
+      data: res.data ? res.data.entries : null,
+    };
+  }
+
+  public async getPlayersList(
+    search = '',
+    limit = 50,
+    offset = 0,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<RegisteredPlayersPage>> {
     return this.fetchWithRetry(
-      'lb:team_elo',
-      RIVALZ_API_PATHS.leaderboards('team_elo'),
-      validateLeaderboardTeams,
-      {
-        signal,
-        bypassCache,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.FIXTURE_TEAM_LEADERBOARD : null;
-        },
-      },
+      `players:${search.toLowerCase()}:${limit}:${offset}`,
+      RIVALZ_API_PATHS.players(search, limit, offset),
+      validateRegisteredPlayersPage,
+      { signal, bypassCache },
     );
+  }
+
+  public async getTeamsList(
+    search = '',
+    includeArchived = true,
+    limit = 50,
+    offset = 0,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<RegisteredTeamsPage>> {
+    return this.fetchWithRetry(
+      `teams:${search.toLowerCase()}:${includeArchived}:${limit}:${offset}`,
+      RIVALZ_API_PATHS.teams(search, includeArchived, limit, offset),
+      validateRegisteredTeamsPage,
+      { signal, bypassCache },
+    );
+  }
+
+  public async resolvePlayerUuid(
+    identifier: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const clean = identifier.trim();
+    if (!clean) return null;
+    if (UUID_REGEX.test(clean)) return clean;
+
+    const listRes = await this.getPlayersList(clean, 10, 0, signal);
+    const items = listRes.data?.items ?? [];
+    const exact = items.find(
+      (p) => p.username.toLowerCase() === clean.toLowerCase(),
+    );
+    return exact?.uuid ?? items[0]?.uuid ?? null;
   }
 
   public async getPlayerProfile(
@@ -398,37 +669,239 @@ class RivalzApiClient {
     signal?: AbortSignal,
     bypassCache = false,
   ): Promise<ApiResult<PlayerProfileFull>> {
-    return this.fetchWithRetry(
-      `player:${identifier.toLowerCase()}`,
-      RIVALZ_API_PATHS.playerProfile(identifier),
-      validatePlayerProfile,
-      {
-        signal,
-        bypassCache,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.getFixturePlayerProfile(identifier) : null;
-        },
-      },
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        const fixture = m.getFixturePlayerProfile(identifier);
+        if (fixture) {
+          return {
+            ok: true,
+            status: 'ready',
+            data: fixture,
+            errorMessage: null,
+            meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+          };
+        }
+        return {
+          ok: false,
+          status: 'not_found',
+          data: null,
+          errorMessage: 'Record not found in isolated development fixtures.',
+          meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+        };
+      }
+    }
+
+    const cacheKey = `player-full:${identifier.toLowerCase()}`;
+    const cached = this.cache.get(cacheKey) as
+      | CacheEntry<PlayerProfileFull>
+      | undefined;
+    if (
+      !bypassCache &&
+      cached &&
+      Date.now() - cached.fetchedAtMs < RIVALZ_CORE_CONFIG.cacheTtlMs
+    ) {
+      return {
+        ok: true,
+        status: 'ready',
+        data: cached.value,
+        errorMessage: null,
+        meta: this.makeMeta(
+          cached.revision,
+          new Date(cached.fetchedAtMs).toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    const uuid = await this.resolvePlayerUuid(identifier, signal);
+    if (!uuid) {
+      return {
+        ok: false,
+        status: 'not_found',
+        data: null,
+        errorMessage: `Player "${identifier}" was not found on Rivalz Core.`,
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    const coreRes = await this.fetchRawJson(
+      RIVALZ_API_PATHS.playerProfile(uuid),
+      signal,
     );
+    if (coreRes.status === 404) {
+      return {
+        ok: false,
+        status: 'not_found',
+        data: null,
+        errorMessage: 'Player profile was not found.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+    if (!coreRes.ok) {
+      if (cached) {
+        return {
+          ok: true,
+          status: 'stale',
+          data: cached.value,
+          errorMessage: coreRes.errorMessage,
+          meta: this.makeMeta(
+            cached.revision,
+            new Date(cached.fetchedAtMs).toISOString(),
+            true,
+            'live-api',
+          ),
+        };
+      }
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage:
+          coreRes.errorMessage ?? 'Unable to load player profile from Rivalz Core.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    const [
+      statsRes,
+      combatRes,
+      playtimeRes,
+      advRes,
+      rankHistRes,
+      eloHistRes,
+      teamHistRes,
+      recordsRes,
+      analyticsRes,
+      compRes,
+      rivalriesRes,
+      policyRes,
+    ] = await Promise.allSettled([
+      this.fetchRawJson(RIVALZ_API_PATHS.playerStatistics(uuid, 500, 0), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerCombat(uuid, 25, 0), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerPlaytime(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerAdvancements(uuid, 200, 0), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerRankHistory(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerEloHistory(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerTeamHistory(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerRecords(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerAnalytics(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerCompetitive(uuid), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerRivalries(uuid), signal),
+      this.getCompetitivePolicy(signal),
+    ]);
+
+    const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
+      r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
+
+    const competitiveEngineEnabled =
+      policyRes.status === 'fulfilled' && policyRes.value.ok
+        ? policyRes.value.data?.competitiveEngineEnabled
+        : false;
+
+    const assembled = assemblePlayerProfileFromEndpoints({
+      core: coreRes.data,
+      statistics: unwrap(statsRes),
+      combat: unwrap(combatRes),
+      playtime: unwrap(playtimeRes),
+      advancements: unwrap(advRes),
+      rankHistory: unwrap(rankHistRes),
+      eloHistory: unwrap(eloHistRes),
+      teamHistory: unwrap(teamHistRes),
+      records: unwrap(recordsRes),
+      analytics: unwrap(analyticsRes),
+      competitive: unwrap(compRes),
+      rivalries: unwrap(rivalriesRes),
+      competitiveEngineEnabled,
+    });
+
+    if (!assembled) {
+      return {
+        ok: false,
+        status: 'error',
+        data: null,
+        errorMessage: 'Player payload could not be parsed cleanly.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    const rev = ++this.lastKnownRevision;
+    const now = Date.now();
+    this.cache.set(cacheKey, {
+      value: assembled,
+      fetchedAtMs: now,
+      revision: rev,
+    });
+    this.cache.set(`player-full:${uuid.toLowerCase()}`, {
+      value: assembled,
+      fetchedAtMs: now,
+      revision: rev,
+    });
+
+    return {
+      ok: true,
+      status: 'ready',
+      data: assembled,
+      errorMessage: null,
+      meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
+    };
   }
 
   public async getEncounterDetail(
     encounterId: string,
     signal?: AbortSignal,
   ): Promise<ApiResult<CombatEncounterDetail>> {
-    return this.fetchWithRetry(
-      `encounter:${encounterId}`,
-      RIVALZ_API_PATHS.encounterDetail(encounterId),
-      validateEncounterDetail,
-      {
-        signal,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.getFixtureEncounterDetail(encounterId) : null;
-        },
-      },
-    );
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        const fixture = m.getFixtureEncounterDetail(encounterId);
+        if (fixture) {
+          return {
+            ok: true,
+            status: 'ready',
+            data: fixture,
+            errorMessage: null,
+            meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+          };
+        }
+      }
+    }
+
+    void signal;
+    return {
+      ok: false,
+      status: 'not_found',
+      data: null,
+      errorMessage:
+        'Individual encounter inspection requires an encounter recorded inside player or team combat history.',
+      meta: this.makeMeta(
+        this.lastKnownRevision,
+        new Date().toISOString(),
+        false,
+        'live-api',
+      ),
+    };
   }
 
   public async getTeamProfile(
@@ -436,19 +909,147 @@ class RivalzApiClient {
     signal?: AbortSignal,
     bypassCache = false,
   ): Promise<ApiResult<TeamProfileFull>> {
-    return this.fetchWithRetry(
-      `team:${teamId.toLowerCase()}`,
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        const fixture = m.getFixtureTeamProfile(teamId);
+        if (fixture) {
+          return {
+            ok: true,
+            status: 'ready',
+            data: fixture,
+            errorMessage: null,
+            meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+          };
+        }
+        return {
+          ok: false,
+          status: 'not_found',
+          data: null,
+          errorMessage: 'Team not found in isolated development fixtures.',
+          meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+        };
+      }
+    }
+
+    const cacheKey = `team-full:${teamId.toLowerCase()}`;
+    const cached = this.cache.get(cacheKey) as
+      | CacheEntry<TeamProfileFull>
+      | undefined;
+    if (
+      !bypassCache &&
+      cached &&
+      Date.now() - cached.fetchedAtMs < RIVALZ_CORE_CONFIG.cacheTtlMs
+    ) {
+      return {
+        ok: true,
+        status: 'ready',
+        data: cached.value,
+        errorMessage: null,
+        meta: this.makeMeta(
+          cached.revision,
+          new Date(cached.fetchedAtMs).toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    const coreRes = await this.fetchRawJson(
       RIVALZ_API_PATHS.teamProfile(teamId),
-      validateTeamProfile,
-      {
-        signal,
-        bypassCache,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.getFixtureTeamProfile(teamId) : null;
-        },
-      },
+      signal,
     );
+    if (coreRes.status === 404) {
+      return {
+        ok: false,
+        status: 'not_found',
+        data: null,
+        errorMessage: `Team "${teamId}" was not found.`,
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+    if (!coreRes.ok) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: coreRes.errorMessage ?? 'Unable to load team profile.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    const [
+      membersRes,
+      combatRes,
+      eloHistRes,
+      mhRes,
+      rivalriesRes,
+      analyticsRes,
+      compRes,
+    ] = await Promise.allSettled([
+      this.fetchRawJson(RIVALZ_API_PATHS.teamMembers(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamCombat(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamEloHistory(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamMembershipHistory(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamRivalries(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamAnalytics(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamCompetitive(teamId), signal),
+    ]);
+
+    const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
+      r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
+
+    const assembled = assembleTeamProfileFromEndpoints({
+      core: coreRes.data,
+      members: unwrap(membersRes),
+      combat: unwrap(combatRes),
+      eloHistory: unwrap(eloHistRes),
+      membershipHistory: unwrap(mhRes),
+      rivalries: unwrap(rivalriesRes),
+      analytics: unwrap(analyticsRes),
+      competitive: unwrap(compRes),
+    });
+
+    if (!assembled) {
+      return {
+        ok: false,
+        status: 'error',
+        data: null,
+        errorMessage: 'Team payload failed validation.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    const rev = ++this.lastKnownRevision;
+    const now = Date.now();
+    this.cache.set(cacheKey, {
+      value: assembled,
+      fetchedAtMs: now,
+      revision: rev,
+    });
+
+    return {
+      ok: true,
+      status: 'ready',
+      data: assembled,
+      errorMessage: null,
+      meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
+    };
   }
 
   public async comparePlayers(
@@ -456,40 +1057,101 @@ class RivalzApiClient {
     rightId: string,
     signal?: AbortSignal,
   ): Promise<ApiResult<PlayerComparisonBundle>> {
-    return this.fetchWithRetry(
-      `cmp-p:${leftId.toLowerCase()}:${rightId.toLowerCase()}`,
-      RIVALZ_API_PATHS.comparePlayers(leftId, rightId),
-      (raw): PlayerComparisonBundle | null => {
-        if (!raw || typeof raw !== 'object') return null;
-        const r = raw as Record<string, unknown>;
-        const left = validatePlayerProfile(r.left);
-        const right = validatePlayerProfile(r.right);
-        if (!left || !right) return null;
-        const h2h = (r.headToHead as Record<string, unknown>) || {};
-        return {
-          left,
-          right,
-          headToHead: {
-            totalEncounters: Number(h2h.totalEncounters ?? 0),
-            leftVictories: Number(h2h.leftVictories ?? 0),
-            rightVictories: Number(h2h.rightVictories ?? 0),
-            draws: Number(h2h.draws ?? 0),
-            lastEncounterIso:
-              typeof h2h.lastEncounterIso === 'string'
-                ? h2h.lastEncounterIso
-                : null,
-            recentEncounters: [],
-          },
-        };
-      },
-      {
-        signal,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.getFixturePlayerComparison(leftId, rightId) : null;
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        const fixture = m.getFixturePlayerComparison(leftId, rightId);
+        if (fixture) {
+          return {
+            ok: true,
+            status: 'ready',
+            data: fixture,
+            errorMessage: null,
+            meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+          };
+        }
+      }
+    }
+
+    const [uuidA, uuidB] = await Promise.all([
+      this.resolvePlayerUuid(leftId, signal),
+      this.resolvePlayerUuid(rightId, signal),
+    ]);
+
+    if (!uuidA || !uuidB) {
+      return {
+        ok: false,
+        status: 'not_found',
+        data: null,
+        errorMessage: 'One or both selected players could not be found.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    const [cmpRaw, leftProf, rightProf] = await Promise.all([
+      this.fetchRawJson(RIVALZ_API_PATHS.comparePlayers(uuidA, uuidB), signal),
+      this.getPlayerProfile(uuidA, signal),
+      this.getPlayerProfile(uuidB, signal),
+    ]);
+
+    if (!leftProf.data || !rightProf.data) {
+      return {
+        ok: false,
+        status: leftProf.status === 'not_found' || rightProf.status === 'not_found'
+          ? 'not_found'
+          : 'unavailable',
+        data: null,
+        errorMessage:
+          leftProf.errorMessage ||
+          rightProf.errorMessage ||
+          'Unable to load player profiles for comparison.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    const r =
+      cmpRaw.ok && cmpRaw.data && typeof cmpRaw.data === 'object'
+        ? (cmpRaw.data as Record<string, unknown>)
+        : {};
+    const playerAObj = (r.playerA as Record<string, unknown>) || {};
+    const playerBObj = (r.playerB as Record<string, unknown>) || {};
+    const totalEncounters = Number(r.totalSharedEncounters ?? 0);
+    const leftVictories = Number(playerAObj.headToHeadWins ?? 0);
+    const rightVictories = Number(playerBObj.headToHeadWins ?? 0);
+
+    return {
+      ok: true,
+      status: 'ready',
+      data: {
+        left: leftProf.data,
+        right: rightProf.data,
+        headToHead: {
+          totalEncounters,
+          leftVictories,
+          rightVictories,
+          draws: Math.max(0, totalEncounters - leftVictories - rightVictories),
+          lastEncounterIso: null,
+          recentEncounters: [],
         },
       },
-    );
+      errorMessage: null,
+      meta: this.makeMeta(
+        ++this.lastKnownRevision,
+        new Date().toISOString(),
+        false,
+        'live-api',
+      ),
+    };
   }
 
   public async compareTeams(
@@ -497,37 +1159,97 @@ class RivalzApiClient {
     rightId: string,
     signal?: AbortSignal,
   ): Promise<ApiResult<TeamComparisonBundle>> {
-    return this.fetchWithRetry(
-      `cmp-t:${leftId.toLowerCase()}:${rightId.toLowerCase()}`,
-      RIVALZ_API_PATHS.compareTeams(leftId, rightId),
-      (raw): TeamComparisonBundle | null => {
-        if (!raw || typeof raw !== 'object') return null;
-        const r = raw as Record<string, unknown>;
-        const left = validateTeamProfile(r.left);
-        const right = validateTeamProfile(r.right);
-        if (!left || !right) return null;
-        const h2h = (r.headToHead as Record<string, unknown>) || {};
-        return {
-          left,
-          right,
-          headToHead: {
-            totalEncounters: Number(h2h.totalEncounters ?? 0),
-            leftVictories: Number(h2h.leftVictories ?? 0),
-            rightVictories: Number(h2h.rightVictories ?? 0),
-            draws: Number(h2h.draws ?? 0),
-            lastEncounterIso:
-              typeof h2h.lastEncounterIso === 'string'
-                ? h2h.lastEncounterIso
-                : null,
-            recentEncounters: [],
-          },
-        };
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        const fixture = m.getFixtureTeamComparison(leftId, rightId);
+        if (fixture) {
+          return {
+            ok: true,
+            status: 'ready',
+            data: fixture,
+            errorMessage: null,
+            meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+          };
+        }
+      }
+    }
+
+    const [cmpRaw, leftTeam, rightTeam] = await Promise.all([
+      this.fetchRawJson(RIVALZ_API_PATHS.compareTeams(leftId, rightId), signal),
+      this.getTeamProfile(leftId, signal),
+      this.getTeamProfile(rightId, signal),
+    ]);
+
+    if (!leftTeam.data || !rightTeam.data) {
+      return {
+        ok: false,
+        status: 'not_found',
+        data: null,
+        errorMessage:
+          leftTeam.errorMessage ||
+          rightTeam.errorMessage ||
+          'One or both selected teams were not found.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    const r =
+      cmpRaw.ok && cmpRaw.data && typeof cmpRaw.data === 'object'
+        ? (cmpRaw.data as Record<string, unknown>)
+        : {};
+    const teamAObj = (r.teamA as Record<string, unknown>) || {};
+    const teamBObj = (r.teamB as Record<string, unknown>) || {};
+    const totalEncounters = Number(r.totalSharedEncounters ?? 0);
+    const leftVictories = Number(teamAObj.headToHeadWins ?? 0);
+    const rightVictories = Number(teamBObj.headToHeadWins ?? 0);
+
+    return {
+      ok: true,
+      status: 'ready',
+      data: {
+        left: leftTeam.data,
+        right: rightTeam.data,
+        headToHead: {
+          totalEncounters,
+          leftVictories,
+          rightVictories,
+          draws: Math.max(0, totalEncounters - leftVictories - rightVictories),
+          lastEncounterIso: null,
+          recentEncounters: [],
+        },
       },
+      errorMessage: null,
+      meta: this.makeMeta(
+        ++this.lastKnownRevision,
+        new Date().toISOString(),
+        false,
+        'live-api',
+      ),
+    };
+  }
+
+  public async getHallOfFameBundle(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<HallOfFameBundle>> {
+    return this.fetchWithRetry(
+      'hall-of-fame:bundle',
+      RIVALZ_API_PATHS.hallOfFame,
+      validateHallOfFameBundle,
       {
         signal,
+        bypassCache,
         devFixtureResolver: async () => {
           const m = await this.getDevFixturesModule();
-          return m ? m.getFixtureTeamComparison(leftId, rightId) : null;
+          return m
+            ? { entries: m.FIXTURE_HALL_OF_FAME, emptyCategories: [] }
+            : null;
         },
       },
     );
@@ -536,18 +1258,11 @@ class RivalzApiClient {
   public async getHallOfFame(
     signal?: AbortSignal,
   ): Promise<ApiResult<HallOfFameEntry[]>> {
-    return this.fetchWithRetry(
-      'hall-of-fame',
-      RIVALZ_API_PATHS.hallOfFame,
-      validateHallOfFame,
-      {
-        signal,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.FIXTURE_HALL_OF_FAME : null;
-        },
-      },
-    );
+    const res = await this.getHallOfFameBundle(signal);
+    return {
+      ...res,
+      data: res.data ? res.data.entries : null,
+    };
   }
 
   public async searchGlobal(
@@ -561,29 +1276,69 @@ class RivalzApiClient {
         status: 'ready',
         data: { query: '', players: [], teams: [] },
         errorMessage: null,
-        meta: {
-          revision: this.lastKnownRevision,
-          syncedAtIso: new Date().toISOString(),
-          stale: false,
-          source: isDevFixturesAllowed() ? 'isolated-dev-fixture' : 'live-api',
-          contractPendingVerification:
-            !RIVALZ_CORE_CONFIG.contractVerifiedFromExport,
-        },
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          isDevFixturesAllowed() ? 'isolated-dev-fixture' : 'live-api',
+        ),
       };
     }
 
-    return this.fetchWithRetry(
-      `search:${trimmed.toLowerCase()}`,
-      RIVALZ_API_PATHS.search(trimmed),
-      (raw) => validateSearchResults(raw, trimmed),
-      {
-        signal,
-        devFixtureResolver: async () => {
-          const m = await this.getDevFixturesModule();
-          return m ? m.searchFixtureEntities(trimmed) : null;
-        },
-      },
-    );
+    if (import.meta.env.DEV && isDevFixturesAllowed()) {
+      const m = await this.getDevFixturesModule();
+      if (m) {
+        return {
+          ok: true,
+          status: 'ready',
+          data: m.searchFixtureEntities(trimmed),
+          errorMessage: null,
+          meta: this.makeMeta(100, new Date().toISOString(), false, 'isolated-dev-fixture'),
+        };
+      }
+    }
+
+    const [playersRes, teamsRes] = await Promise.allSettled([
+      this.getPlayersList(trimmed, 12, 0, signal),
+      this.getTeamsList(trimmed, true, 12, 0, signal),
+    ]);
+
+    const playersData =
+      playersRes.status === 'fulfilled' && playersRes.value.ok
+        ? playersRes.value.data
+        : null;
+    const teamsData =
+      teamsRes.status === 'fulfilled' && teamsRes.value.ok
+        ? teamsRes.value.data
+        : null;
+
+    if (!playersData && !teamsData) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Search is unavailable while Rivalz Core API is offline.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    return {
+      ok: true,
+      status: 'ready',
+      data: validateSearchResultsFromPages(trimmed, playersData, teamsData),
+      errorMessage: null,
+      meta: this.makeMeta(
+        ++this.lastKnownRevision,
+        new Date().toISOString(),
+        false,
+        'live-api',
+      ),
+    };
   }
 }
 

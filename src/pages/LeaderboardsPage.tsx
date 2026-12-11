@@ -17,6 +17,7 @@ import type {
   LeaderboardCategory,
   LeaderboardPlayerEntry,
   LeaderboardTeamEntry,
+  RankedSlotEntry,
 } from '../types/rivalzCore';
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import { rivalzWsClient, type WsConnectionState } from '../services/rivalzWsClient';
@@ -136,6 +137,10 @@ export const LeaderboardsPage: React.FC = () => {
 
   const [playerEntries, setPlayerEntries] = useState<LeaderboardPlayerEntry[]>([]);
   const [teamEntries, setTeamEntries] = useState<LeaderboardTeamEntry[]>([]);
+  const [rankedSlots, setRankedSlots] = useState<RankedSlotEntry[]>([]);
+  const [ratingEngineActive, setRatingEngineActive] = useState<boolean | undefined>(
+    undefined,
+  );
   const [status, setStatus] = useState<
     'loading' | 'ready' | 'stale' | 'unavailable'
   >('loading');
@@ -166,11 +171,15 @@ export const LeaderboardsPage: React.FC = () => {
     ) => {
       setStatus((prev) => (prev === 'ready' ? 'ready' : 'loading'));
       if (cat === 'team_elo') {
-        const res = await rivalzApiClient.getTeamLeaderboard(signal, bypassCache);
+        const res = await rivalzApiClient.getTeamLeaderboardBundle(
+          signal,
+          bypassCache,
+        );
         if (signal?.aborted) return;
         setMeta(res.meta);
         if (res.ok && res.data) {
-          setTeamEntries(res.data);
+          setTeamEntries(res.data.entries);
+          setRatingEngineActive(res.data.ratingEngineActive);
           setStatus(res.status === 'stale' ? 'stale' : 'ready');
           setErrorMsg(res.errorMessage);
         } else {
@@ -178,16 +187,53 @@ export const LeaderboardsPage: React.FC = () => {
           setStatus('unavailable');
           setErrorMsg(res.errorMessage);
         }
-      } else {
-        const res = await rivalzApiClient.getPlayerLeaderboard(
-          cat,
+      } else if (cat === 'ranked') {
+        const res = await rivalzApiClient.getRankedBoardSnapshot(
           signal,
           bypassCache,
         );
         if (signal?.aborted) return;
         setMeta(res.meta);
         if (res.ok && res.data) {
-          setPlayerEntries(res.data);
+          setPlayerEntries(res.data.entries);
+          setRankedSlots(res.data.positions);
+          setRatingEngineActive(undefined);
+          setStatus(res.status === 'stale' ? 'stale' : 'ready');
+          setErrorMsg(res.errorMessage);
+        } else {
+          setPlayerEntries([]);
+          setRankedSlots([]);
+          setStatus('unavailable');
+          setErrorMsg(res.errorMessage);
+        }
+      } else if (cat === 'elo') {
+        const res = await rivalzApiClient.getEloLeaderboardBundle(
+          signal,
+          bypassCache,
+        );
+        if (signal?.aborted) return;
+        setMeta(res.meta);
+        if (res.ok && res.data) {
+          setPlayerEntries(res.data.entries);
+          setRatingEngineActive(res.data.ratingEngineActive);
+          setStatus(res.status === 'stale' ? 'stale' : 'ready');
+          setErrorMsg(res.errorMessage);
+        } else {
+          setPlayerEntries([]);
+          setStatus('unavailable');
+          setErrorMsg(res.errorMessage);
+        }
+      } else {
+        const res = await rivalzApiClient.getPlaytimeLeaderboardBundle(
+          signal,
+          bypassCache,
+          'all',
+        );
+        if (signal?.aborted) return;
+        setMeta(res.meta);
+        if (res.ok && res.data) {
+          setPlayerEntries(res.data.entries);
+          setRatingEngineActive(undefined);
           setStatus(res.status === 'stale' ? 'stale' : 'ready');
           setErrorMsg(res.errorMessage);
         } else {
@@ -207,7 +253,7 @@ export const LeaderboardsPage: React.FC = () => {
     return () => ctrl.abort();
   }, [category, fetchLeaderboard, updatePreservedState]);
 
-  // Real-time WebSocket reconciliation
+  // Real-time WebSocket reconciliation + 30s passive REST sync while visible
   useEffect(() => {
     const unsubState = rivalzWsClient.subscribeState((s) => setWsState(s));
     const unsubEvents = rivalzWsClient.subscribeEvents((ev) => {
@@ -221,7 +267,13 @@ export const LeaderboardsPage: React.FC = () => {
         void fetchLeaderboard(category, true);
       }
     });
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void fetchLeaderboard(category, true);
+      }
+    }, 30_000);
     return () => {
+      window.clearInterval(timer);
       unsubState();
       unsubEvents();
     };
@@ -785,6 +837,13 @@ export const LeaderboardsPage: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => navigateWithTransition('/players')}
+            className="transition-colors hover:text-white"
+          >
+            Players
+          </button>
+          <button
+            type="button"
             onClick={() => navigateWithTransition('/hall-of-fame')}
             className="transition-colors hover:text-white"
           >
@@ -818,6 +877,114 @@ export const LeaderboardsPage: React.FC = () => {
           />
         </div>
       )}
+
+      {/* Confirmed Empty / Inactive Rating Engine State (HTTP 200 with 0 populated entries) */}
+      {(status === 'ready' || status === 'stale') &&
+        dominionEntries.length === 0 && (
+          <div
+            data-scroll-isolated="true"
+            className="relative z-20 mx-auto flex h-[calc(100%-140px)] max-w-5xl flex-col justify-center overflow-y-auto px-5 py-6 sm:px-10"
+          >
+            <div className="border border-white/15 bg-[#09080E]/90 p-6 sm:p-8 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-5">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-purple-400">
+                    {currentMeta.subtitle}
+                  </p>
+                  <h2 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-white">
+                    {category === 'ranked'
+                      ? '0 / 30 Ranked Positions Occupied'
+                      : ratingEngineActive === false
+                        ? 'Competitive Rating Engine Inactive'
+                        : `No ${currentMeta.label} Recorded Yet`}
+                  </h2>
+                  <p className="mt-2 max-w-2xl text-sm text-zinc-400">
+                    {category === 'ranked'
+                      ? 'All 30 RankedSMPX positions and tier perks are configured on Rivalz Core and currently vacant. Active playtime and full player profiles remain live.'
+                      : ratingEngineActive === false
+                        ? 'The Rivalz Core ELO rating engine is currently offline while baseline survival statistics and active playtime tracking operate live.'
+                        : 'No verified entries are recorded in this category yet.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {category !== 'playtime' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCategory('playtime')}
+                      className="border border-purple-500/45 bg-purple-950/35 px-4 py-2 font-mono text-xs uppercase tracking-[0.16em] text-white transition hover:bg-purple-800/40"
+                    >
+                      View Most Playtime
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigateWithTransition('/players')}
+                    className="border border-white/20 bg-black px-4 py-2 font-mono text-xs uppercase tracking-[0.16em] text-zinc-200 transition hover:border-purple-400 hover:text-white"
+                  >
+                    Browse Registered Players
+                  </button>
+                </div>
+              </div>
+
+              {category === 'ranked' && rankedSlots.length > 0 && (
+                <div className="space-y-3">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+                    Configured RankedSMPX Slots & Perks (#1–#30)
+                  </div>
+                  <div className="max-h-[42vh] overflow-y-auto border border-white/10">
+                    <table className="w-full text-left text-xs tabular-nums">
+                      <thead className="sticky top-0 border-b border-white/10 bg-[#100E17] font-mono uppercase tracking-wider text-zinc-400">
+                        <tr>
+                          <th className="px-4 py-2.5">Slot</th>
+                          <th className="px-4 py-2.5">Holder</th>
+                          <th className="px-4 py-2.5 text-right">Hearts</th>
+                          <th className="px-4 py-2.5 text-right">XP Mult</th>
+                          <th className="px-4 py-2.5 text-right">Potion Mult</th>
+                          <th className="px-4 py-2.5 text-right">Extra Slots</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5 font-mono">
+                        {rankedSlots.map((slot) => (
+                          <tr key={slot.position} className="hover:bg-white/[0.02]">
+                            <td
+                              className="px-4 py-2 font-bold"
+                              style={{ color: getDominionRankAccent(slot.position) }}
+                            >
+                              #{String(slot.position).padStart(2, '0')}
+                            </td>
+                            <td className="px-4 py-2 text-zinc-500">
+                              {slot.occupied && slot.holderUsername
+                                ? slot.holderUsername
+                                : 'Vacant Slot'}
+                            </td>
+                            <td className="px-4 py-2 text-right text-zinc-300">
+                              {slot.perks.hearts !== null ? `${slot.perks.hearts}` : '—'}
+                            </td>
+                            <td className="px-4 py-2 text-right text-zinc-300">
+                              {slot.perks.xpMultiplier !== null
+                                ? `${slot.perks.xpMultiplier}x`
+                                : '—'}
+                            </td>
+                            <td className="px-4 py-2 text-right text-zinc-300">
+                              {slot.perks.potionMultiplier !== null
+                                ? `${slot.perks.potionMultiplier}x`
+                                : '—'}
+                            </td>
+                            <td className="px-4 py-2 text-right text-zinc-300">
+                              {slot.perks.extraSlots !== null
+                                ? `+${slot.perks.extraSlots}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
       {/* DESKTOP 3-COLUMN COMPOSITION */}
       {activeEntry && (
@@ -922,15 +1089,30 @@ export const LeaderboardsPage: React.FC = () => {
                       {getEntryPrimaryMetric(activeEntry, category)}
                     </dd>
                   </div>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
-                      Kills / Deaths
-                    </dt>
-                    <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
-                      {formatNullableNumber(activeEntry.entry.kills)} /{' '}
-                      {formatNullableNumber(activeEntry.entry.deaths)}
-                    </dd>
-                  </div>
+                  {activeEntry.entry.kills !== null ||
+                  activeEntry.entry.deaths !== null ? (
+                    <div className="flex items-baseline justify-between py-2.5">
+                      <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                        Kills / Deaths
+                      </dt>
+                      <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                        {formatNullableNumber(activeEntry.entry.kills)} /{' '}
+                        {formatNullableNumber(activeEntry.entry.deaths)}
+                      </dd>
+                    </div>
+                  ) : (
+                    <div className="flex items-baseline justify-between py-2.5">
+                      <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                        Total Online
+                      </dt>
+                      <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                        {formatPlaytimeSeconds(
+                          activeEntry.entry.totalOnlineSeconds ??
+                            activeEntry.entry.activePlaytimeSeconds,
+                        )}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex items-baseline justify-between py-2.5">
                     <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
                       Active Playtime

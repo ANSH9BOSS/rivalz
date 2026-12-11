@@ -9,7 +9,7 @@ import {
   sanitizeSafeAssetUrl,
 } from '../../utils/security';
 
-const ROW_HEIGHT = 48;
+const ROW_HEIGHT = 54;
 const VIEWPORT_ROWS = 10;
 
 function formatStatValue(stat: PlayerStatValue): string {
@@ -17,6 +17,13 @@ function formatStatValue(stat: PlayerStatValue): string {
   if (stat.unit === 'ticks') return formatPlaytimeSeconds(Math.round(stat.value / 20));
   if (stat.unit === 'damage') return `${formatNullableNumber(stat.value / 10, 1)} HP`;
   return formatNullableNumber(stat.value);
+}
+
+function formatRawComponentValue(value: number, unit: PlayerStatValue['unit']): string {
+  if (unit === 'cm') return formatDistanceCm(value);
+  if (unit === 'ticks') return formatPlaytimeSeconds(Math.round(value / 20));
+  if (unit === 'damage') return `${formatNullableNumber(value / 10, 1)} HP`;
+  return formatNullableNumber(value);
 }
 
 function resolveItemSpriteUrl(
@@ -122,8 +129,9 @@ export const VirtualizedWorldStatsTable: React.FC<{
       ) : (
         <div className="border border-white/15 bg-[#09080E]">
           <div className="grid grid-cols-12 border-b border-white/10 bg-[#100E17] px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400">
-            <div className="col-span-6">Statistic / Block / Mob</div>
-            <div className="col-span-3">Category</div>
+            <div className="col-span-5">Statistic / Block / Mob</div>
+            <div className="col-span-2">Category</div>
+            <div className="col-span-2">Source</div>
             <div className="col-span-3 text-right">Recorded Value</div>
           </div>
 
@@ -141,6 +149,17 @@ export const VirtualizedWorldStatsTable: React.FC<{
                   stat.iconPath,
                   stat.verifiedCustomAssetId,
                 );
+                const hasSplit =
+                  stat.importedBaselineValue !== undefined &&
+                  stat.importedBaselineValue !== null &&
+                  stat.liveTrackedValue !== undefined &&
+                  stat.liveTrackedValue !== null;
+                const sourceLabel = stat.isHistoricalBaseline
+                  ? stat.liveTrackedValue && stat.liveTrackedValue > 0
+                    ? 'Baseline + Live'
+                    : 'Historical Baseline'
+                  : 'Live Bridge';
+
                 return (
                   <div
                     key={stat.statKey}
@@ -153,7 +172,7 @@ export const VirtualizedWorldStatsTable: React.FC<{
                     }}
                     className="grid grid-cols-12 items-center border-b border-white/5 px-4 text-xs hover:bg-white/[0.03]"
                   >
-                    <div className="col-span-6 flex min-w-0 items-center gap-3">
+                    <div className="col-span-5 flex min-w-0 items-center gap-3">
                       <img
                         src={spriteUrl}
                         alt=""
@@ -170,11 +189,22 @@ export const VirtualizedWorldStatsTable: React.FC<{
                         </div>
                       </div>
                     </div>
-                    <div className="col-span-3 font-mono text-[11px] uppercase text-zinc-400">
+                    <div className="col-span-2 font-mono text-[11px] uppercase text-zinc-400">
                       {stat.category.replace('_', ' ')}
                     </div>
-                    <div className="col-span-3 text-right font-mono font-semibold text-white tabular-nums">
-                      {formatStatValue(stat)}
+                    <div className="col-span-2 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                      {sourceLabel}
+                    </div>
+                    <div className="col-span-3 text-right font-mono tabular-nums">
+                      <div className="font-semibold text-white">
+                        {formatStatValue(stat)}
+                      </div>
+                      {hasSplit && (
+                        <div className="truncate text-[10px] text-zinc-500">
+                          Base {formatRawComponentValue(stat.importedBaselineValue!, stat.unit)} · Live{' '}
+                          {formatRawComponentValue(stat.liveTrackedValue!, stat.unit)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

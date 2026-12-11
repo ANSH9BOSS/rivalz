@@ -78,7 +78,15 @@ export const TeamProfilePage: React.FC = () => {
   useEffect(() => {
     const ctrl = new AbortController();
     void loadTeam(false, ctrl.signal);
-    return () => ctrl.abort();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadTeam(true, ctrl.signal);
+      }
+    }, 30_000);
+    return () => {
+      ctrl.abort();
+      window.clearInterval(id);
+    };
   }, [loadTeam]);
 
   useEffect(() => {

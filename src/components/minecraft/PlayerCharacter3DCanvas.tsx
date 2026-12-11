@@ -271,6 +271,12 @@ export const PlayerCharacter3DCanvas: React.FC<PlayerCharacter3DCanvasProps> = (
         </Canvas>
       </WebGLErrorBoundary>
 
+      {!skin.hasSyncedSkin && (
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 bg-[#000000]/80 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[#8E8B98]">
+          Default {skin.model === 'alex' ? 'Slim' : 'Classic'} rig · Skin not yet synced
+        </div>
+      )}
+
       {interactiveOrbit && moved && (
         <button
           type="button"

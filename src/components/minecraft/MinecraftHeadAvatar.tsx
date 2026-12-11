@@ -9,6 +9,7 @@ interface MinecraftHeadAvatarProps {
   skin: PlayerSkinContract;
   size?: number;
   sizePx?: number;
+  alt?: string;
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export const MinecraftHeadAvatar: React.FC<MinecraftHeadAvatarProps> = ({
   skin,
   size,
   sizePx = 28,
+  alt,
   className = '',
 }) => {
   const resolvedSize = size ?? sizePx;
@@ -56,7 +58,9 @@ export const MinecraftHeadAvatar: React.FC<MinecraftHeadAvatarProps> = ({
       ref={canvasRef}
       width={16}
       height={16}
-      aria-hidden="true"
+      role={alt ? 'img' : undefined}
+      aria-label={alt}
+      aria-hidden={alt ? undefined : true}
       style={{
         width: `${resolvedSize}px`,
         height: `${resolvedSize}px`,

@@ -2,22 +2,40 @@ import type {
   CombatEncounterDetail,
   CombatEncounterSummary,
   CompetitiveConfigSnapshot,
+  CompetitivePolicySnapshot,
   DivisionDefinition,
+  EloHistoryPoint,
   GlobalSearchResults,
+  HallOfFameBundle,
   HallOfFameEntry,
+  IntegrationCapabilitiesSnapshot,
+  LeaderboardMetaEnvelope,
   LeaderboardPlayerEntry,
   LeaderboardTeamEntry,
   LiveServerTelemetry,
   MinecraftStatRegistryEntry,
+  PlayerAdvancementRecord,
+  PlayerItemStatRow,
   PlayerProfileFull,
   PlayerSkinContract,
+  PlayerStatValue,
+  RankedLeaderboardBundle,
+  RankedSlotEntry,
+  RawSkinModel,
+  RegisteredPlayersPage,
+  RegisteredTeamsPage,
+  RivalryRecord,
   TeamBannerSpec,
   TeamProfileFull,
+  VerifiedPersonalRecord,
 } from '../types/rivalzCore';
 import {
+  formatDisplayStatKey,
+  formatPlaytimeSeconds,
   sanitizeDisplayText,
   sanitizeIdentifier,
   sanitizeSafeAssetUrl,
+  stripMinecraftFormatting,
 } from '../utils/security';
 import { RIVALZ_CORE_CONFIG } from './rivalzContractConfig';
 
@@ -39,6 +57,102 @@ function asBool(v: unknown, fallback = false): boolean {
   return typeof v === 'boolean' ? v : fallback;
 }
 
+function msToSeconds(ms: unknown): number | null {
+  const n = asNumOrNull(ms);
+  if (n === null) return null;
+  return Math.max(0, Math.round(n / 1000));
+}
+
+function normalizeRawSkinModel(rawModel: unknown): RawSkinModel {
+  if (rawModel === 'SLIM' || rawModel === 'alex') return 'SLIM';
+  if (rawModel === 'CLASSIC' || rawModel === 'steve') return 'CLASSIC';
+  return 'UNKNOWN';
+}
+
+function inferStatCategory(
+  rawCat: unknown,
+  rawKey: string,
+): MinecraftStatRegistryEntry['category'] {
+  const allowed = new Set([
+    'mined',
+    'broken',
+    'crafted',
+    'used',
+    'picked_up',
+    'dropped',
+    'killed',
+    'killed_by',
+    'custom',
+  ]);
+  const cleanCat = String(rawCat || '')
+    .replace(/^minecraft:/, '')
+    .toLowerCase();
+  if (allowed.has(cleanCat)) {
+    return cleanCat as MinecraftStatRegistryEntry['category'];
+  }
+  const keyFirstPart = rawKey.split('/')[0]?.replace(/^minecraft:/, '').toLowerCase();
+  if (keyFirstPart && allowed.has(keyFirstPart)) {
+    return keyFirstPart as MinecraftStatRegistryEntry['category'];
+  }
+  return 'custom';
+}
+
+function inferStatUnit(
+  rawUnit: unknown,
+  statName: string,
+): MinecraftStatRegistryEntry['unit'] {
+  if (
+    rawUnit === 'cm' ||
+    rawUnit === 'ticks' ||
+    rawUnit === 'damage' ||
+    rawUnit === 'raw' ||
+    rawUnit === 'count'
+  ) {
+    return rawUnit;
+  }
+  const n = statName.toLowerCase();
+  if (n.endsWith('_one_cm') || n.endsWith('_cm')) return 'cm';
+  if (
+    n === 'play_time' ||
+    n === 'total_world_time' ||
+    n === 'sneak_time' ||
+    n.startsWith('time_since_') ||
+    n.endsWith('_time') ||
+    n.endsWith('_ticks')
+  ) {
+    return 'ticks';
+  }
+  if (n.startsWith('damage_')) return 'damage';
+  return 'count';
+}
+
+export function buildSkinFromFlatFields(
+  uuid: string,
+  username: string,
+  skinModel: unknown,
+  skinTextureUrl: unknown,
+  capeUrl?: unknown,
+  updatedAt?: unknown,
+): PlayerSkinContract {
+  const rawModel = normalizeRawSkinModel(skinModel);
+  const model = rawModel === 'SLIM' ? 'alex' : 'steve';
+  const safeSkinUrl = sanitizeSafeAssetUrl(
+    skinTextureUrl,
+    RIVALZ_CORE_CONFIG.apiBaseUrl,
+  );
+  const safeCapeUrl = sanitizeSafeAssetUrl(capeUrl, RIVALZ_CORE_CONFIG.apiBaseUrl);
+  return {
+    uuid: sanitizeIdentifier(uuid),
+    username: sanitizeDisplayText(username, 'Player', 24),
+    model,
+    rawModel,
+    hasSyncedSkin: Boolean(safeSkinUrl),
+    skinUrl: safeSkinUrl,
+    capeUrl: safeCapeUrl,
+    updatedAt: asStrOrNull(updatedAt, 64),
+  };
+}
+
 export function validateSkinContract(
   raw: unknown,
   fallbackUuid = '',
@@ -47,30 +161,27 @@ export function validateSkinContract(
   const r = isRecord(raw) ? raw : {};
   const uuid = sanitizeIdentifier(r.uuid) || sanitizeIdentifier(fallbackUuid);
   const username = sanitizeDisplayText(r.username, fallbackUsername, 24);
-  const model = r.model === 'alex' ? 'alex' : 'steve';
-  const skinUrl = sanitizeSafeAssetUrl(r.skinUrl, RIVALZ_CORE_CONFIG.apiBaseUrl);
-  const capeUrl = sanitizeSafeAssetUrl(r.capeUrl, RIVALZ_CORE_CONFIG.apiBaseUrl);
-  return {
+  return buildSkinFromFlatFields(
     uuid,
     username,
-    model,
-    skinUrl,
-    capeUrl,
-    updatedAt: asStrOrNull(r.updatedAt, 64),
-  };
+    r.skinModel ?? r.model,
+    r.textureUrl ?? r.skinUrl ?? r.skinTextureUrl,
+    r.capeUrl,
+    r.resolvedAt ?? r.updatedAt,
+  );
 }
 
 export function validateDivision(raw: unknown): DivisionDefinition | null {
   if (!isRecord(raw)) return null;
-  const id = sanitizeIdentifier(raw.id);
-  const name = sanitizeDisplayText(raw.name, '', 40);
+  const id = sanitizeIdentifier(raw.id ?? raw.currentDivision);
+  const name = sanitizeDisplayText(raw.name ?? raw.currentDisplayName, '', 40);
   if (!id || !name) return null;
   return {
     id,
     name,
-    shortName: sanitizeDisplayText(raw.shortName, name.slice(0, 6), 12),
-    minElo: asNumOrNull(raw.minElo) ?? 0,
-    maxElo: asNumOrNull(raw.maxElo),
+    shortName: sanitizeDisplayText(raw.shortName, name.slice(0, 8), 12),
+    minElo: asNumOrNull(raw.minRating ?? raw.minElo) ?? 0,
+    maxElo: asNumOrNull(raw.maxRating ?? raw.maxElo),
     colorHex:
       typeof raw.colorHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.colorHex)
         ? raw.colorHex
@@ -78,8 +189,11 @@ export function validateDivision(raw: unknown): DivisionDefinition | null {
     accentHex:
       typeof raw.accentHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.accentHex)
         ? raw.accentHex
-        : '#8429E8',
-    tierOrder: asNumOrNull(raw.tierOrder) ?? 0,
+        : typeof raw.colorHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.colorHex)
+          ? raw.colorHex
+          : '#8429E8',
+    tierOrder: asNumOrNull(raw.order ?? raw.tierOrder) ?? 0,
+    icon: asStrOrNull(raw.icon, 40),
   };
 }
 
@@ -99,132 +213,342 @@ export function validateBanner(raw: unknown): TeamBannerSpec | null {
 
 export function validateServerTelemetry(raw: unknown): LiveServerTelemetry | null {
   if (!isRecord(raw)) return null;
+  const tpsObj = isRecord(raw.tps) ? raw.tps : null;
+  const tps1m = tpsObj ? asNumOrNull(tpsObj.tps1m) : asNumOrNull(raw.tps);
+  const tps5m = tpsObj ? asNumOrNull(tpsObj.tps5m) : null;
+  const tps15m = tpsObj ? asNumOrNull(tpsObj.tps15m) : null;
+  const online = asBool(raw.online, false);
   return {
-    online: asBool(raw.online, false),
+    online,
+    serverStatus: sanitizeDisplayText(
+      raw.status,
+      online ? 'ONLINE' : 'OFFLINE',
+      24,
+    ).toUpperCase(),
+    serverId: sanitizeDisplayText(raw.serverId, 'rivalz-main', 40),
+    freshness: sanitizeDisplayText(raw.freshness, 'UNKNOWN', 24).toUpperCase(),
+    ageSeconds: asNumOrNull(raw.ageSeconds),
     address: sanitizeDisplayText(raw.address, 'play.rivalzsmp.fun', 64),
-    playersOnline: asNumOrNull(raw.playersOnline),
-    playersMax: asNumOrNull(raw.playersMax),
-    version: asStrOrNull(raw.version, 32),
-    tps: asNumOrNull(raw.tps),
+    playersOnline: asNumOrNull(raw.currentPlayers ?? raw.playersOnline),
+    playersMax: asNumOrNull(raw.maxPlayers ?? raw.playersMax),
+    version: asStrOrNull(raw.minecraftVersion ?? raw.version, 32),
+    uptimeMs: asNumOrNull(raw.uptimeMs),
+    tps: tps1m,
+    tps1m,
+    tps5m,
+    tps15m,
     mspt: asNumOrNull(raw.mspt),
-    lastSyncIso: asStrOrNull(raw.lastSyncIso, 64),
+    lastHeartbeatAt: asStrOrNull(raw.lastHeartbeatAt, 64),
+    lastSyncIso: asStrOrNull(raw.lastSuccessfulSyncAt ?? raw.lastSyncIso, 64),
     motd: asStrOrNull(raw.motd, 160),
   };
 }
 
-export function validateCompetitiveConfig(
+export function validateIntegrationCapabilities(
   raw: unknown,
-): CompetitiveConfigSnapshot | null {
+): IntegrationCapabilitiesSnapshot | null {
   if (!isRecord(raw)) return null;
-  const divRaw = Array.isArray(raw.divisions) ? raw.divisions : [];
-  const divisions = divRaw
+  const listRaw = Array.isArray(raw.integrations) ? raw.integrations : [];
+  const integrations = listRaw.filter(isRecord).map((item) => ({
+    integrationId: sanitizeDisplayText(
+      item.integrationId ?? item.id,
+      'unknown',
+      48,
+    ),
+    state: sanitizeDisplayText(item.state, 'UNKNOWN', 24).toUpperCase(),
+    pluginName: sanitizeDisplayText(item.pluginName, 'Plugin', 48),
+    pluginVersion: asStrOrNull(item.pluginVersion, 24),
+    apiVersion: asStrOrNull(item.apiVersion, 32),
+    updatedAt: asStrOrNull(item.updatedAt ?? item.observedAt, 64),
+  }));
+  return {
+    serverId: sanitizeDisplayText(raw.serverId, 'rivalz-main', 40),
+    competitiveEngineEnabled: asBool(
+      raw.competitiveEngineEnabled ?? raw.ratingEngineActive,
+      false,
+    ),
+    integrations,
+  };
+}
+
+export function validateCompetitivePolicy(
+  raw: unknown,
+): CompetitivePolicySnapshot | null {
+  if (!isRecord(raw)) return null;
+  const rulesRaw = isRecord(raw.teamClassificationRules)
+    ? raw.teamClassificationRules
+    : {};
+  const rules: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(rulesRaw)) {
+    if (typeof v === 'boolean') rules[sanitizeDisplayText(k, k, 48)] = v;
+  }
+  return {
+    competitiveEngineEnabled: asBool(raw.competitiveEngineEnabled, false),
+    policyVersion: sanitizeDisplayText(raw.policyVersion, 'v1.0.0', 32),
+    startingRating: asNumOrNull(raw.startingRating) ?? 1000,
+    kFactor: asNumOrNull(raw.kFactor) ?? 32,
+    ratingFloor: asNumOrNull(raw.ratingFloor) ?? 0,
+    roundingMode: sanitizeDisplayText(raw.roundingMode, 'HALF_UP', 24),
+    permanentRatings: asBool(raw.permanentRatings, true),
+    tieBreakers: Array.isArray(raw.tieBreakers)
+      ? raw.tieBreakers
+          .map((t) => sanitizeDisplayText(t, '', 48))
+          .filter(Boolean)
+      : [],
+    teamClassificationRules: rules,
+  };
+}
+
+export function validateCompetitiveConfig(
+  rawDivisions: unknown,
+  rawPolicy?: unknown,
+): CompetitiveConfigSnapshot | null {
+  const divListRaw = Array.isArray(rawDivisions)
+    ? rawDivisions
+    : isRecord(rawDivisions) && Array.isArray(rawDivisions.divisions)
+      ? rawDivisions.divisions
+      : null;
+  if (!divListRaw) return null;
+
+  const divisions = divListRaw
     .map(validateDivision)
     .filter((d): d is DivisionDefinition => d !== null)
     .sort((a, b) => a.tierOrder - b.tierOrder);
+
+  const policy = rawPolicy ? validateCompetitivePolicy(rawPolicy) : null;
+  const policyVersion =
+    policy?.policyVersion ??
+    (isRecord(rawDivisions) ? asStrOrNull(rawDivisions.policyVersion, 32) : null);
+
   return {
     divisions,
-    rankedSeasonName: asStrOrNull(raw.rankedSeasonName, 48),
-    rankedTotalPositions: asNumOrNull(raw.rankedTotalPositions) ?? 30,
-    eloTrackingStartIso: asStrOrNull(raw.eloTrackingStartIso, 64),
-    activityTrackingStartIso: asStrOrNull(raw.activityTrackingStartIso, 64),
-    contractVersion: asStrOrNull(raw.contractVersion, 32),
+    rankedSeasonName: 'Ranked SMP Season I',
+    rankedTotalPositions: 30,
+    eloTrackingStartIso: null,
+    activityTrackingStartIso: null,
+    contractVersion: policyVersion,
+    policy,
   };
 }
 
 export function validateStatisticsRegistry(
   raw: unknown,
 ): MinecraftStatRegistryEntry[] | null {
-  if (!Array.isArray(raw)) return null;
-  const allowedCategories = new Set([
-    'mined',
-    'broken',
-    'crafted',
-    'used',
-    'picked_up',
-    'dropped',
-    'killed',
-    'killed_by',
-    'custom',
-  ]);
-  return raw
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.statistics)
+      ? raw.statistics
+      : null;
+  if (!list) return null;
+  return list
     .filter(isRecord)
     .map((entry) => {
-      const category = allowedCategories.has(String(entry.category))
-        ? (entry.category as MinecraftStatRegistryEntry['category'])
-        : 'custom';
+      const statKey = sanitizeDisplayText(entry.statKey ?? entry.key, '', 120);
+      const itemName = sanitizeDisplayText(
+        entry.name ?? entry.itemId ?? statKey.split('/').pop() ?? '',
+        '',
+        64,
+      ).replace(/^minecraft:/, '');
+      const category = inferStatCategory(entry.category, statKey);
       return {
-        key: sanitizeDisplayText(entry.key, '', 96),
+        key: statKey,
         category,
         namespace: sanitizeDisplayText(entry.namespace, 'minecraft', 32),
-        itemId: sanitizeDisplayText(entry.itemId, '', 64),
-        displayName: sanitizeDisplayText(entry.displayName, 'Unknown Statistic', 64),
-        unit:
-          entry.unit === 'cm' ||
-          entry.unit === 'ticks' ||
-          entry.unit === 'damage' ||
-          entry.unit === 'raw'
-            ? (entry.unit as MinecraftStatRegistryEntry['unit'])
-            : ('count' as const),
+        itemId: itemName,
+        displayName:
+          asStrOrNull(entry.displayName, 64) ??
+          formatDisplayStatKey(itemName || statKey),
+        unit: inferStatUnit(entry.unit, itemName || statKey),
         iconPath: sanitizeSafeAssetUrl(entry.iconPath, RIVALZ_CORE_CONFIG.apiBaseUrl),
         verifiedCustomAssetId: asStrOrNull(entry.verifiedCustomAssetId, 64),
+        firstObservedAt: asStrOrNull(entry.firstObservedAt, 64),
       };
     })
     .filter((e) => e.key.length > 0);
 }
 
-export function validateLeaderboardPlayers(
+export function validateRankedLeaderboardBundle(
   raw: unknown,
-): LeaderboardPlayerEntry[] | null {
-  if (!Array.isArray(raw)) return null;
-  return raw
+): RankedLeaderboardBundle | null {
+  if (!isRecord(raw) || !Array.isArray(raw.positions)) return null;
+
+  const positions: RankedSlotEntry[] = raw.positions
+    .filter(isRecord)
+    .map((slot, idx) => {
+      const position = asNumOrNull(slot.position) ?? idx + 1;
+      const occupied = asBool(slot.occupied, false);
+      const holderUuid = asStrOrNull(slot.holderUuid, 64);
+      const holderUsername = asStrOrNull(slot.holderUsername, 24);
+      const perksRaw = isRecord(slot.perks) ? slot.perks : {};
+      const listRaw = Array.isArray(perksRaw.list) ? perksRaw.list : [];
+      return {
+        position,
+        occupied,
+        holderUuid,
+        holderUsername,
+        assignedAtIso: asStrOrNull(slot.assignedAt, 64),
+        skin:
+          holderUuid && holderUsername
+            ? buildSkinFromFlatFields(
+                holderUuid,
+                holderUsername,
+                slot.skinModel,
+                slot.skinTextureUrl,
+              )
+            : null,
+        teamId: asStrOrNull(slot.teamId, 64),
+        perks: {
+          hearts: asNumOrNull(perksRaw.hearts),
+          xpMultiplier: asNumOrNull(perksRaw.xpMultiplier),
+          potionMultiplier: asNumOrNull(perksRaw.potionMultiplier),
+          extraSlots: asNumOrNull(perksRaw.extraSlots),
+          prefix: stripMinecraftFormatting(perksRaw.prefix, 32) || null,
+          suffix: stripMinecraftFormatting(perksRaw.suffix, 32) || null,
+          list: listRaw
+            .map((p) => sanitizeDisplayText(p, '', 64))
+            .filter(Boolean),
+        },
+      };
+    })
+    .sort((a, b) => a.position - b.position);
+
+  const entries: LeaderboardPlayerEntry[] = positions
+    .filter((p) => p.occupied && p.holderUuid && p.holderUsername)
+    .map((p) => ({
+      position: p.position,
+      uuid: p.holderUuid!,
+      username: p.holderUsername!,
+      skin:
+        p.skin ??
+        buildSkinFromFlatFields(p.holderUuid!, p.holderUsername!, 'UNKNOWN', null),
+      online: false,
+      team: p.teamId
+        ? {
+            id: p.teamId,
+            name: p.teamId,
+            tag: null,
+            banner: null,
+            elo: null,
+            division: null,
+          }
+        : null,
+      rankedPosition: p.position,
+      playerElo: null,
+      division: null,
+      kills: null,
+      deaths: null,
+      kdRatio: null,
+      divisionProgressPct: null,
+      activePlaytimeSeconds: null,
+      blocksMined: null,
+      recentForm: [],
+      corruptionId: null,
+    }));
+
+  return {
+    availability: sanitizeDisplayText(raw.availability, 'AVAILABLE', 24),
+    totalSlots: asNumOrNull(raw.totalSlots) ?? positions.length,
+    populatedSlots: asNumOrNull(raw.populatedSlots) ?? entries.length,
+    freshnessAt: asStrOrNull(raw.freshnessAt, 64),
+    positions,
+    entries,
+  };
+}
+
+export function validateLeaderboardPlayersEnvelope(
+  raw: unknown,
+  kind: 'elo' | 'playtime',
+): LeaderboardMetaEnvelope<LeaderboardPlayerEntry> | null {
+  const listRaw = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.entries)
+      ? raw.entries
+      : null;
+  if (!listRaw) return null;
+
+  const entries = listRaw
     .filter(isRecord)
     .map((row, idx): LeaderboardPlayerEntry | null => {
       const uuid = sanitizeIdentifier(row.uuid);
       const username = sanitizeDisplayText(row.username, '', 24);
       if (!uuid || !username) return null;
-      const formRaw = Array.isArray(row.recentForm) ? row.recentForm : [];
-      const recentForm = formRaw
-        .filter((f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D')
-        .slice(0, 10);
-      const teamRaw = isRecord(row.team) ? row.team : null;
+      const teamId = asStrOrNull(row.currentTeamId ?? row.teamId, 64);
+      const wins = asNumOrNull(row.wins);
+      const losses = asNumOrNull(row.losses);
+      const kdRatio =
+        asNumOrNull(row.kdRatio) ??
+        (wins !== null && losses !== null && wins + losses > 0
+          ? Number((wins / Math.max(1, losses)).toFixed(2))
+          : null);
       return {
         position: asNumOrNull(row.position) ?? idx + 1,
         uuid,
         username,
-        skin: validateSkinContract(row.skin, uuid, username),
+        skin: isRecord(row.skin)
+          ? validateSkinContract(row.skin, uuid, username)
+          : buildSkinFromFlatFields(
+              uuid,
+              username,
+              row.skinModel,
+              row.skinTextureUrl,
+            ),
         online: asBool(row.online, false),
-        team: teamRaw
+        team: teamId
           ? {
-              id: sanitizeIdentifier(teamRaw.id),
-              name: sanitizeDisplayText(teamRaw.name, 'Team', 40),
-              tag: asStrOrNull(teamRaw.tag, 10),
-              banner: validateBanner(teamRaw.banner),
-              elo: asNumOrNull(teamRaw.elo),
-              division: validateDivision(teamRaw.division),
-              archived: asBool(teamRaw.archived, false),
+              id: teamId,
+              name: asStrOrNull(row.teamName, 40) ?? teamId,
+              tag: null,
+              banner: null,
+              elo: null,
+              division: null,
             }
           : null,
-        rankedPosition: asNumOrNull(row.rankedPosition),
-        playerElo: asNumOrNull(row.playerElo),
+        rankedPosition: asNumOrNull(row.currentRank ?? row.rankedPosition),
+        playerElo: asNumOrNull(row.rating ?? row.playerElo ?? row.elo),
         division: validateDivision(row.division),
-        kills: asNumOrNull(row.kills),
-        deaths: asNumOrNull(row.deaths),
-        kdRatio: asNumOrNull(row.kdRatio),
+        kills: asNumOrNull(row.kills ?? wins),
+        deaths: asNumOrNull(row.deaths ?? losses),
+        kdRatio,
         divisionProgressPct: asNumOrNull(row.divisionProgressPct),
-        activePlaytimeSeconds: asNumOrNull(row.activePlaytimeSeconds),
+        activePlaytimeSeconds:
+          kind === 'playtime'
+            ? msToSeconds(row.activeMs) ?? asNumOrNull(row.activePlaytimeSeconds)
+            : msToSeconds(row.activePlaytimeMs ?? row.activeMs) ??
+              asNumOrNull(row.activePlaytimeSeconds),
+        afkPlaytimeSeconds: msToSeconds(row.afkMs),
+        totalOnlineSeconds: msToSeconds(row.totalOnlineMs),
         blocksMined: asNumOrNull(row.blocksMined),
-        recentForm,
+        recentForm: Array.isArray(row.recentForm)
+          ? row.recentForm.filter(
+              (f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D',
+            )
+          : [],
         corruptionId: asStrOrNull(row.corruptionId, 32),
       };
     })
     .filter((r): r is LeaderboardPlayerEntry => r !== null);
+
+  return {
+    availability: isRecord(raw)
+      ? sanitizeDisplayText(raw.availability, 'AVAILABLE', 24)
+      : 'AVAILABLE',
+    ratingEngineActive: isRecord(raw) ? asBool(raw.ratingEngineActive, false) : undefined,
+    freshnessAt: isRecord(raw) ? asStrOrNull(raw.freshnessAt, 64) : null,
+    entries,
+  };
 }
 
-export function validateLeaderboardTeams(
+export function validateLeaderboardTeamsEnvelope(
   raw: unknown,
-): LeaderboardTeamEntry[] | null {
-  if (!Array.isArray(raw)) return null;
-  return raw
+): LeaderboardMetaEnvelope<LeaderboardTeamEntry> | null {
+  const listRaw = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.entries)
+      ? raw.entries
+      : null;
+  if (!listRaw) return null;
+
+  const entries = listRaw
     .filter(isRecord)
     .map((row, idx): LeaderboardTeamEntry | null => {
       const teamId = sanitizeIdentifier(row.teamId || row.id);
@@ -240,7 +564,7 @@ export function validateLeaderboardTeams(
         name,
         tag: asStrOrNull(row.tag, 10),
         banner: validateBanner(row.banner),
-        teamElo: asNumOrNull(row.teamElo) ?? 0,
+        teamElo: asNumOrNull(row.rating ?? row.teamElo) ?? 1000,
         division: validateDivision(row.division),
         leader: {
           uuid: leaderUuid,
@@ -265,24 +589,109 @@ export function validateLeaderboardTeams(
       };
     })
     .filter((t): t is LeaderboardTeamEntry => t !== null);
+
+  return {
+    availability: isRecord(raw)
+      ? sanitizeDisplayText(raw.availability, 'EMPTY', 24)
+      : 'AVAILABLE',
+    ratingEngineActive: isRecord(raw) ? asBool(raw.ratingEngineActive, false) : false,
+    freshnessAt: isRecord(raw) ? asStrOrNull(raw.freshnessAt, 64) : null,
+    entries,
+  };
+}
+
+export function validateRegisteredPlayersPage(
+  raw: unknown,
+): RegisteredPlayersPage | null {
+  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
+  const items = raw.items
+    .filter(isRecord)
+    .map((p) => {
+      const uuid = sanitizeIdentifier(p.uuid);
+      const username = sanitizeDisplayText(p.username, '', 24);
+      if (!uuid || !username) return null;
+      return {
+        uuid,
+        uuidKind: asStrOrNull(p.uuidKind, 24),
+        username,
+        firstJoinedAtIso: asStrOrNull(p.firstJoinedAt, 64),
+        lastSeenAtIso: asStrOrNull(p.lastSeenAt, 64),
+        online: asBool(p.online, false),
+        currentRank: asNumOrNull(p.currentRank),
+        currentTeamId: asStrOrNull(p.currentTeamId, 64),
+        skin: buildSkinFromFlatFields(
+          uuid,
+          username,
+          p.skinModel,
+          p.skinTextureUrl,
+        ),
+        rating: asNumOrNull(p.rating),
+        activePlaytimeSeconds: msToSeconds(p.activePlaytimeMs),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  return {
+    total: asNumOrNull(raw.total) ?? items.length,
+    limit: asNumOrNull(raw.limit) ?? 50,
+    offset: asNumOrNull(raw.offset) ?? 0,
+    items,
+  };
+}
+
+export function validateRegisteredTeamsPage(
+  raw: unknown,
+): RegisteredTeamsPage | null {
+  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
+  const items = raw.items
+    .filter(isRecord)
+    .map((t) => {
+      const id = sanitizeIdentifier(t.id ?? t.teamId);
+      const name = sanitizeDisplayText(t.name, '', 40);
+      if (!id || !name) return null;
+      return {
+        id,
+        name,
+        tag: asStrOrNull(t.tag, 10),
+        archived: asBool(t.archived, false),
+        teamElo: asNumOrNull(t.rating ?? t.teamElo),
+        memberCount: asNumOrNull(t.memberCount) ?? 0,
+        banner: validateBanner(t.banner),
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  return {
+    total: asNumOrNull(raw.total) ?? items.length,
+    limit: asNumOrNull(raw.limit) ?? 50,
+    offset: asNumOrNull(raw.offset) ?? 0,
+    items,
+  };
 }
 
 function validateEncounterSummary(raw: unknown): CombatEncounterSummary | null {
   if (!isRecord(raw)) return null;
-  const id = sanitizeIdentifier(raw.id);
+  const id = sanitizeIdentifier(raw.id ?? raw.encounterId);
   if (!id) return null;
   const oppUuid = asStrOrNull(raw.opponentUuid, 64);
   const oppName = asStrOrNull(raw.opponentUsername, 24);
   return {
     id,
-    occurredAtIso: sanitizeDisplayText(raw.occurredAtIso, '', 64),
-    durationSeconds: asNumOrNull(raw.durationSeconds),
+    occurredAtIso: sanitizeDisplayText(
+      raw.occurredAt ?? raw.occurredAtIso,
+      '',
+      64,
+    ),
+    durationSeconds:
+      asNumOrNull(raw.durationSeconds) ?? msToSeconds(raw.durationMs),
     rated: asBool(raw.rated, false),
-    arenaOrWorld: asStrOrNull(raw.arenaOrWorld, 48),
+    arenaOrWorld: asStrOrNull(raw.arenaOrWorld ?? raw.world, 48),
     outcome:
-      raw.outcome === 'victory' || raw.outcome === 'defeat'
-        ? raw.outcome
-        : 'draw',
+      raw.outcome === 'victory' || raw.outcome === 'VICTORY'
+        ? 'victory'
+        : raw.outcome === 'defeat' || raw.outcome === 'DEFEAT'
+          ? 'defeat'
+          : 'draw',
     opponentUuid: oppUuid,
     opponentUsername: oppName,
     opponentSkin: oppName
@@ -336,12 +745,521 @@ export function validateEncounterDetail(
   return { ...base, participants, notes };
 }
 
-export function validatePlayerProfile(raw: unknown): PlayerProfileFull | null {
-  if (!isRecord(raw)) return null;
+function parseEloHistoryArray(raw: unknown): EloHistoryPoint[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.history)
+      ? raw.history
+      : [];
+  return arr
+    .filter(isRecord)
+    .map((h) => ({
+      timestampIso: sanitizeDisplayText(
+        h.occurredAt ?? h.timestampIso ?? h.createdAt,
+        '',
+        64,
+      ),
+      elo: asNumOrNull(h.newElo ?? h.elo ?? h.rating) ?? 0,
+      delta: asNumOrNull(h.delta),
+      encounterId: asStrOrNull(h.encounterId, 64),
+      eventType:
+        h.eventType === 'promotion' ||
+        h.eventType === 'demotion' ||
+        h.eventType === 'adjustment'
+          ? (h.eventType as 'promotion' | 'demotion' | 'adjustment')
+          : ('match' as const),
+      note: asStrOrNull(h.note ?? h.reason, 96),
+    }))
+    .filter((h) => h.timestampIso.length > 0);
+}
+
+function parseRivalriesArray(
+  raw: unknown,
+  defaultKind: 'player' | 'team',
+): RivalryRecord[] {
+  const arr = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.rivalries)
+      ? raw.rivalries
+      : [];
+  return arr.filter(isRecord).map((riv) => {
+    const oppId = sanitizeIdentifier(riv.opponentId ?? riv.opponentUuid ?? riv.teamId);
+    const oppName = sanitizeDisplayText(
+      riv.opponentName ?? riv.opponentUsername,
+      'Opponent',
+      40,
+    );
+    const oppKind = riv.opponentKind === 'team' ? 'team' : defaultKind;
+    return {
+      opponentId: oppId,
+      opponentName: oppName,
+      opponentKind: oppKind,
+      opponentSkin:
+        oppKind === 'team'
+          ? null
+          : buildSkinFromFlatFields(
+              oppId,
+              oppName,
+              riv.opponentSkinModel,
+              riv.opponentSkinTextureUrl,
+            ),
+      opponentBanner: oppKind === 'team' ? validateBanner(riv.opponentBanner) : null,
+      totalEncounters: asNumOrNull(riv.totalEncounters ?? riv.encounters) ?? 0,
+      victories: asNumOrNull(riv.victories ?? riv.wins) ?? 0,
+      defeats: asNumOrNull(riv.defeats ?? riv.losses) ?? 0,
+      ratingGained: asNumOrNull(riv.ratingGained),
+      ratingLost: asNumOrNull(riv.ratingLost),
+      recentForm: Array.isArray(riv.recentForm)
+        ? riv.recentForm.filter(
+            (f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D',
+          )
+        : [],
+      lastEncounterIso: asStrOrNull(riv.lastEncounterAt ?? riv.lastEncounterIso, 64),
+      damageDealt: asNumOrNull(riv.damageDealt),
+      damageReceived: asNumOrNull(riv.damageReceived),
+    };
+  });
+}
+
+function buildItemStatsFromWorldStats(
+  worldStats: PlayerStatValue[],
+): PlayerItemStatRow[] {
+  const map = new Map<string, PlayerItemStatRow>();
+  for (const ws of worldStats) {
+    if (
+      ws.category !== 'crafted' &&
+      ws.category !== 'used' &&
+      ws.category !== 'broken' &&
+      ws.category !== 'picked_up' &&
+      ws.category !== 'dropped'
+    ) {
+      continue;
+    }
+    const existing = map.get(ws.itemId) ?? {
+      itemId: ws.itemId,
+      displayName: ws.displayName,
+      category: ws.category,
+      crafted: null,
+      used: null,
+      broken: null,
+      pickedUp: null,
+      dropped: null,
+      iconPath: ws.iconPath,
+      verifiedCustomAssetId: ws.verifiedCustomAssetId ?? null,
+    };
+    if (ws.category === 'crafted') existing.crafted = ws.value;
+    if (ws.category === 'used') existing.used = ws.value;
+    if (ws.category === 'broken') existing.broken = ws.value;
+    if (ws.category === 'picked_up') existing.pickedUp = ws.value;
+    if (ws.category === 'dropped') existing.dropped = ws.value;
+    map.set(ws.itemId, existing);
+  }
+  return Array.from(map.values());
+}
+
+export function assemblePlayerProfileFromEndpoints(parts: {
+  core: unknown;
+  statistics?: unknown;
+  combat?: unknown;
+  playtime?: unknown;
+  advancements?: unknown;
+  rankHistory?: unknown;
+  eloHistory?: unknown;
+  teamHistory?: unknown;
+  records?: unknown;
+  analytics?: unknown;
+  competitive?: unknown;
+  rivalries?: unknown;
+  competitiveEngineEnabled?: boolean;
+}): PlayerProfileFull | null {
+  if (!isRecord(parts.core)) return null;
+  const raw = parts.core;
+
+  // Support both flat live profile envelope and dev-fixture canonical shape
+  if ('worldStats' in raw && 'activity' in raw && isRecord(raw.activity)) {
+    // Dev fixture canonical fallback
+    return validatePlayerProfileCanonical(raw);
+  }
+
   const uuid = sanitizeIdentifier(raw.uuid);
   const username = sanitizeDisplayText(raw.username, '', 24);
   if (!uuid || !username) return null;
 
+  const skin = validateSkinContract(raw.skin, uuid, username);
+  const rankedRaw = isRecord(raw.rankedSmp) ? raw.rankedSmp : null;
+  const teamRaw = isRecord(raw.team) ? raw.team : null;
+  const eloSummary = isRecord(raw.elo) ? raw.elo : {};
+  const playtimeSummary = isRecord(raw.playtime) ? raw.playtime : {};
+  const corruptionRaw = isRecord(raw.corruptionSmp) ? raw.corruptionSmp : null;
+
+  const compRaw = isRecord(parts.competitive) ? parts.competitive : {};
+  const analyticsRaw = isRecord(parts.analytics) ? parts.analytics : {};
+  const combatAnalytics = isRecord(analyticsRaw.combatAnalytics)
+    ? analyticsRaw.combatAnalytics
+    : {};
+  const vanillaRaw = isRecord(analyticsRaw.vanillaHighlights)
+    ? analyticsRaw.vanillaHighlights
+    : {};
+  const playtimeAnalytics = isRecord(analyticsRaw.playtimeSummary)
+    ? analyticsRaw.playtimeSummary
+    : {};
+
+  const ptRaw = isRecord(parts.playtime) ? parts.playtime : {};
+  const ptTotals = isRecord(ptRaw.totals) ? ptRaw.totals : {};
+  const ptBuckets = Array.isArray(ptRaw.buckets) ? ptRaw.buckets : [];
+  const ptSessions = Array.isArray(ptRaw.recentSessions)
+    ? ptRaw.recentSessions
+    : [];
+
+  const dailySeconds = ptBuckets
+    .filter((b) => isRecord(b) && b.bucketType === 'DAILY')
+    .map((b) => ({
+      dateIso: sanitizeDisplayText(b.bucketStart, '', 32).slice(0, 10),
+      activeSeconds: msToSeconds(b.activeMs) ?? 0,
+      afkSeconds: msToSeconds(b.afkMs) ?? 0,
+    }))
+    .filter((d) => d.dateIso.length > 0);
+
+  const weeklySeconds = ptBuckets
+    .filter((b) => isRecord(b) && b.bucketType === 'WEEKLY')
+    .map((b) => ({
+      weekLabel: sanitizeDisplayText(b.bucketStart, '', 32).slice(0, 10),
+      activeSeconds: msToSeconds(b.activeMs) ?? 0,
+    }));
+
+  const monthlySeconds = ptBuckets
+    .filter((b) => isRecord(b) && b.bucketType === 'MONTHLY')
+    .map((b) => ({
+      monthLabel: sanitizeDisplayText(b.bucketStart, '', 32).slice(0, 7),
+      activeSeconds: msToSeconds(b.activeMs) ?? 0,
+    }));
+
+  const heatmap = dailySeconds.map((d) => ({
+    dateIso: d.dateIso,
+    activeSeconds: d.activeSeconds,
+    sessionsCount: 1,
+  }));
+
+  const sessions = ptSessions.filter(isRecord).map((s) => ({
+    id: sanitizeIdentifier(s.sessionId ?? s.id),
+    startedAtIso: sanitizeDisplayText(s.startedAt, '', 64),
+    endedAtIso: asStrOrNull(s.endedAt, 64),
+    activeSeconds: msToSeconds(s.activeMs) ?? 0,
+    afkSeconds: msToSeconds(s.afkMs) ?? 0,
+    state: asStrOrNull(s.state, 24),
+    closeReason: asStrOrNull(s.closeReason, 48),
+  }));
+
+  const statsList =
+    isRecord(parts.statistics) && Array.isArray(parts.statistics.statistics)
+      ? parts.statistics.statistics
+      : [];
+
+  const worldStats: PlayerStatValue[] = statsList
+    .filter(isRecord)
+    .map((ws) => {
+      const statKey = sanitizeDisplayText(ws.statKey, '', 120);
+      const rawTail = statKey.split('/').pop() || statKey;
+      const itemId = rawTail.replace(/^minecraft:/, '');
+      const category = inferStatCategory(ws.category, statKey);
+      return {
+        statKey,
+        category,
+        itemId,
+        displayName: formatDisplayStatKey(itemId || statKey),
+        value: asNumOrNull(ws.currentValue ?? ws.value) ?? 0,
+        importedBaselineValue: asNumOrNull(ws.importedBaselineValue),
+        liveTrackedValue: asNumOrNull(ws.liveTrackedValue),
+        isHistoricalBaseline: asBool(ws.isHistoricalBaseline, false),
+        updatedAtIso: asStrOrNull(ws.updatedAt, 64),
+        unit: inferStatUnit(ws.unit, itemId),
+        iconPath: null,
+        verifiedCustomAssetId: null,
+      };
+    })
+    .filter((ws) => ws.statKey.length > 0);
+
+  const itemStats = buildItemStatsFromWorldStats(worldStats);
+
+  const advList =
+    isRecord(parts.advancements) && Array.isArray(parts.advancements.advancements)
+      ? parts.advancements.advancements
+      : [];
+  const advancements: PlayerAdvancementRecord[] = advList
+    .filter(isRecord)
+    .map((adv) => {
+      const key = sanitizeDisplayText(adv.advancementKey ?? adv.id, '', 120);
+      const segments = key.replace(/^minecraft:/, '').split('/');
+      const cat = segments[0] || 'general';
+      const critObj = isRecord(adv.criteria) ? adv.criteria : {};
+      const critCount = Object.keys(critObj).length;
+      const completed = asBool(adv.completed, false);
+      return {
+        id: key,
+        title: formatDisplayStatKey(segments[segments.length - 1] || key),
+        description: null,
+        category: cat,
+        completed,
+        completedAtIso: asStrOrNull(adv.completedAt, 64),
+        criteriaCompleted: critCount > 0 ? critCount : completed ? 1 : 0,
+        criteriaTotal: completed ? Math.max(1, critCount) : null,
+        source: asStrOrNull(adv.source, 32),
+      };
+    })
+    .filter((a) => a.id.length > 0);
+
+  const recObj =
+    isRecord(parts.records) && isRecord(parts.records.records)
+      ? parts.records.records
+      : {};
+  const records: VerifiedPersonalRecord[] = [];
+  if (asNumOrNull(recObj.totalActivePlaytimeMs) !== null) {
+    records.push({
+      id: 'active_playtime',
+      label: 'Total Active Playtime',
+      valueFormatted: formatPlaytimeSeconds(
+        msToSeconds(recObj.totalActivePlaytimeMs),
+      ),
+      achievedAtIso: asStrOrNull(raw.lastSeenAt, 64),
+      category: 'activity',
+    });
+  }
+  if (asNumOrNull(recObj.peakElo) !== null) {
+    records.push({
+      id: 'peak_elo',
+      label: 'Peak Player ELO',
+      valueFormatted: String(recObj.peakElo),
+      achievedAtIso: null,
+      category: 'competitive',
+    });
+  }
+  if (asNumOrNull(recObj.highestRank) !== null) {
+    records.push({
+      id: 'highest_rank',
+      label: 'Highest Ranked SMP Position',
+      valueFormatted: `#${recObj.highestRank}`,
+      achievedAtIso: asStrOrNull(recObj.highestRankAt, 64),
+      category: 'ranked',
+    });
+  }
+
+  const combatEncRaw =
+    isRecord(parts.combat) && Array.isArray(parts.combat.encounters)
+      ? parts.combat.encounters
+      : [];
+  const recentEncounters = combatEncRaw
+    .map(validateEncounterSummary)
+    .filter((e): e is CombatEncounterSummary => e !== null);
+
+  const rankHistArr =
+    isRecord(parts.rankHistory) && Array.isArray(parts.rankHistory.history)
+      ? parts.rankHistory.history
+      : [];
+  const rankHistory = rankHistArr.filter(isRecord).map((rh) => ({
+    timestampIso: sanitizeDisplayText(rh.occurredAt ?? rh.timestampIso, '', 64),
+    fromRank: asNumOrNull(rh.fromRank),
+    toRank: asNumOrNull(rh.toRank) ?? 0,
+    reason: asStrOrNull(rh.reason, 96),
+  }));
+
+  const compDivRaw = isRecord(compRaw.division) ? compRaw.division : null;
+  const division = compDivRaw
+    ? validateDivision({
+        id: compDivRaw.currentDivision,
+        name: compDivRaw.currentDisplayName,
+        colorHex: compDivRaw.colorHex,
+        icon: compDivRaw.icon,
+        order: compDivRaw.order,
+        minRating: 0,
+      })
+    : null;
+  const nextDivision =
+    compDivRaw && compDivRaw.nextDivision
+      ? validateDivision({
+          id: compDivRaw.nextDivision,
+          name: compDivRaw.nextDivisionDisplayName,
+          minRating: compDivRaw.nextDivisionThreshold ?? 1000,
+          order: (asNumOrNull(compDivRaw.order) ?? 0) + 1,
+        })
+      : null;
+
+  const accountInitialized = asBool(eloSummary.accountInitialized, false);
+  const currentRank = rankedRaw ? asNumOrNull(rankedRaw.currentRank) : null;
+
+  return {
+    uuid,
+    uuidKind: asStrOrNull(raw.uuidKind, 24),
+    username,
+    previousUsernames: Array.isArray(raw.previousUsernames)
+      ? raw.previousUsernames
+          .map((n) => sanitizeDisplayText(n, '', 24))
+          .filter(Boolean)
+      : [],
+    skin,
+    online: asBool(raw.online, false),
+    lastRecordedActivityIso: asStrOrNull(
+      ptTotals.lastActivityAt ?? raw.lastSeenAt,
+      64,
+    ),
+    trackingStartedAtIso: asStrOrNull(raw.firstJoinedAt, 64),
+    competitiveEngineEnabled: parts.competitiveEngineEnabled,
+    accountInitialized,
+    corruptionAvailability: corruptionRaw
+      ? asStrOrNull(corruptionRaw.availability, 32)
+      : 'UNAVAILABLE',
+    team: teamRaw
+      ? {
+          id: sanitizeIdentifier(teamRaw.id ?? teamRaw.teamId),
+          name: sanitizeDisplayText(teamRaw.name, 'Team', 40),
+          tag: asStrOrNull(teamRaw.tag, 10),
+          banner: validateBanner(teamRaw.banner),
+          elo: asNumOrNull(teamRaw.rating ?? teamRaw.elo),
+          division: validateDivision(teamRaw.division),
+          archived: asBool(teamRaw.archived, false),
+          role: asStrOrNull(teamRaw.role, 24),
+          joinedAtIso: asStrOrNull(teamRaw.joinedAt, 64),
+        }
+      : null,
+    corruptionId: null,
+    ranked:
+      currentRank !== null
+        ? {
+            position: currentRank,
+            previousPosition: asNumOrNull(rankedRaw?.previousRank),
+            highestPosition: asNumOrNull(rankedRaw?.highestRecordedRank),
+            assignedAtIso: asStrOrNull(rankedRaw?.assignedAt, 64),
+            perksAvailable: false,
+            hearts: null,
+            xpMultiplier: null,
+            potionMultiplier: null,
+            extraInventorySlots: null,
+            specialItems: [],
+          }
+        : null,
+    rankHistory,
+    elo: {
+      current: asNumOrNull(compRaw.currentElo ?? eloSummary.rating),
+      highest: asNumOrNull(compRaw.highestElo ?? eloSummary.peakRating),
+      lowest: asNumOrNull(compRaw.lowestRecordedElo),
+      division,
+      nextDivision,
+      divisionProgressPct: compDivRaw
+        ? asNumOrNull(compDivRaw.progressPercent)
+        : null,
+      totalGained: asNumOrNull(compRaw.totalEloGained),
+      totalLost: asNumOrNull(compRaw.totalEloLost),
+      biggestGain: asNumOrNull(compRaw.biggestRatingGain),
+      promotionsCount: null,
+      demotionsCount: null,
+      strongestDefeated: isRecord(compRaw.strongestDefeatedOpponent)
+        ? {
+            uuid: sanitizeIdentifier(compRaw.strongestDefeatedOpponent.uuid),
+            username: sanitizeDisplayText(
+              compRaw.strongestDefeatedOpponent.username,
+              'Opponent',
+              24,
+            ),
+            eloAtMatch: asNumOrNull(compRaw.strongestDefeatedOpponent.elo),
+            occurredAtIso: asStrOrNull(
+              compRaw.strongestDefeatedOpponent.occurredAt,
+              64,
+            ),
+          }
+        : null,
+      history: parseEloHistoryArray(parts.eloHistory),
+    },
+    combat: {
+      ordinaryKills: asNumOrNull(
+        combatAnalytics.pvpKills ?? vanillaRaw.vanillaPlayerKills,
+      ),
+      ordinaryDeaths: asNumOrNull(
+        combatAnalytics.pvpDeaths ?? vanillaRaw.vanillaDeaths,
+      ),
+      ordinaryKd: asNumOrNull(combatAnalytics.kdRatio),
+      ratedVictories: asNumOrNull(
+        compRaw.ratedVictories ?? combatAnalytics.ratedVictories ?? eloSummary.wins,
+      ),
+      ratedDefeats: asNumOrNull(
+        compRaw.ratedDefeats ?? combatAnalytics.ratedDefeats ?? eloSummary.losses,
+      ),
+      ratedWinRatePct: asNumOrNull(combatAnalytics.combatWinRate),
+      damageDealt: asNumOrNull(combatAnalytics.totalDamageDealt),
+      damageReceived: asNumOrNull(combatAnalytics.totalDamageReceived),
+      currentStreak: asNumOrNull(compRaw.currentWinStreak),
+      bestWinStreak: asNumOrNull(compRaw.longestWinStreak),
+      worstLossStreak: asNumOrNull(compRaw.currentLossStreak),
+      recentForm: Array.isArray(compRaw.recentForm)
+        ? compRaw.recentForm.filter(
+            (f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D',
+          )
+        : [],
+      mostUsedWeapons: Array.isArray(combatAnalytics.mostUsedWeapons)
+        ? combatAnalytics.mostUsedWeapons.filter(isRecord).map((w) => ({
+            weaponId: sanitizeDisplayText(w.weaponId, '', 64),
+            weaponName: sanitizeDisplayText(w.weaponName, 'Weapon', 48),
+            uses: asNumOrNull(w.uses) ?? 0,
+            kills: asNumOrNull(w.kills),
+            damageDealt: asNumOrNull(w.damageDealt),
+          }))
+        : [],
+      strongestDefeatedOpponents: [],
+      trends: [],
+      recentEncounters,
+    },
+    vanillaHighlights:
+      Object.keys(vanillaRaw).length > 0
+        ? {
+            blocksMinedTotal: asNumOrNull(vanillaRaw.blocksMinedTotal),
+            itemsCraftedTotal: asNumOrNull(vanillaRaw.itemsCraftedTotal),
+            itemsUsedTotal: asNumOrNull(vanillaRaw.itemsUsedTotal),
+            itemsBrokenTotal: asNumOrNull(vanillaRaw.itemsBrokenTotal),
+            mobsKilledTotal: asNumOrNull(vanillaRaw.mobsKilledTotal),
+            vanillaPlayerKills: asNumOrNull(vanillaRaw.vanillaPlayerKills),
+            vanillaDeaths: asNumOrNull(vanillaRaw.vanillaDeaths),
+            earliestHistoricalBaselineAt: asStrOrNull(
+              vanillaRaw.earliestHistoricalBaselineAt,
+              64,
+            ),
+          }
+        : undefined,
+    activity: {
+      activePlaytimeSeconds:
+        msToSeconds(
+          ptTotals.activeMs ??
+            playtimeAnalytics.activeMs ??
+            playtimeSummary.activeMs,
+        ) ?? 0,
+      totalPlaytimeSeconds:
+        msToSeconds(
+          ptTotals.totalOnlineMs ??
+            playtimeAnalytics.totalOnlineMs ??
+            playtimeSummary.totalOnlineMs,
+        ) ?? 0,
+      afkPlaytimeSeconds:
+        msToSeconds(
+          ptTotals.afkMs ?? playtimeAnalytics.afkMs ?? playtimeSummary.afkMs,
+        ) ?? 0,
+      longestSessionSeconds: msToSeconds(playtimeAnalytics.longestSessionMs),
+      dailySeconds,
+      weeklySeconds,
+      monthlySeconds,
+      heatmap,
+      sessions,
+    },
+    worldStats,
+    itemStats,
+    advancements,
+    records,
+    rivalries: parseRivalriesArray(parts.rivalries, 'player'),
+  };
+}
+
+function validatePlayerProfileCanonical(
+  raw: Record<string, unknown>,
+): PlayerProfileFull | null {
+  const uuid = sanitizeIdentifier(raw.uuid);
+  const username = sanitizeDisplayText(raw.username, '', 24);
+  if (!uuid || !username) return null;
   const eloRaw = isRecord(raw.elo) ? raw.elo : {};
   const combatRaw = isRecord(raw.combat) ? raw.combat : {};
   const actRaw = isRecord(raw.activity) ? raw.activity : {};
@@ -385,23 +1303,10 @@ export function validatePlayerProfile(raw: unknown): PlayerProfileFull | null {
           xpMultiplier: asNumOrNull(rankedRaw.xpMultiplier),
           potionMultiplier: asNumOrNull(rankedRaw.potionMultiplier),
           extraInventorySlots: asNumOrNull(rankedRaw.extraInventorySlots),
-          specialItems: Array.isArray(rankedRaw.specialItems)
-            ? rankedRaw.specialItems.filter(isRecord).map((si) => ({
-                id: sanitizeDisplayText(si.id, '', 48),
-                name: sanitizeDisplayText(si.name, 'Item', 48),
-                verified: asBool(si.verified, false),
-              }))
-            : [],
+          specialItems: [],
         }
       : null,
-    rankHistory: Array.isArray(raw.rankHistory)
-      ? raw.rankHistory.filter(isRecord).map((rh) => ({
-          timestampIso: sanitizeDisplayText(rh.timestampIso, '', 64),
-          fromRank: asNumOrNull(rh.fromRank),
-          toRank: asNumOrNull(rh.toRank) ?? 0,
-          reason: asStrOrNull(rh.reason, 96),
-        }))
-      : [],
+    rankHistory: [],
     elo: {
       current: asNumOrNull(eloRaw.current),
       highest: asNumOrNull(eloRaw.highest),
@@ -414,36 +1319,8 @@ export function validatePlayerProfile(raw: unknown): PlayerProfileFull | null {
       biggestGain: asNumOrNull(eloRaw.biggestGain),
       promotionsCount: asNumOrNull(eloRaw.promotionsCount),
       demotionsCount: asNumOrNull(eloRaw.demotionsCount),
-      strongestDefeated: isRecord(eloRaw.strongestDefeated)
-        ? {
-            uuid: sanitizeIdentifier(eloRaw.strongestDefeated.uuid),
-            username: sanitizeDisplayText(
-              eloRaw.strongestDefeated.username,
-              'Opponent',
-              24,
-            ),
-            eloAtMatch: asNumOrNull(eloRaw.strongestDefeated.eloAtMatch),
-            occurredAtIso: asStrOrNull(eloRaw.strongestDefeated.occurredAtIso, 64),
-          }
-        : null,
-      history: Array.isArray(eloRaw.history)
-        ? eloRaw.history
-            .filter(isRecord)
-            .map((h) => ({
-              timestampIso: sanitizeDisplayText(h.timestampIso, '', 64),
-              elo: asNumOrNull(h.elo) ?? 0,
-              delta: asNumOrNull(h.delta),
-              encounterId: asStrOrNull(h.encounterId, 64),
-              eventType:
-                h.eventType === 'promotion' ||
-                h.eventType === 'demotion' ||
-                h.eventType === 'adjustment'
-                  ? (h.eventType as 'promotion' | 'demotion' | 'adjustment')
-                  : ('match' as const),
-              note: asStrOrNull(h.note, 96),
-            }))
-            .filter((h) => h.timestampIso.length > 0)
-        : [],
+      strongestDefeated: null,
+      history: parseEloHistoryArray(eloRaw.history),
     },
     combat: {
       ordinaryKills: asNumOrNull(combatRaw.ordinaryKills),
@@ -457,178 +1334,112 @@ export function validatePlayerProfile(raw: unknown): PlayerProfileFull | null {
       currentStreak: asNumOrNull(combatRaw.currentStreak),
       bestWinStreak: asNumOrNull(combatRaw.bestWinStreak),
       worstLossStreak: asNumOrNull(combatRaw.worstLossStreak),
-      recentForm: Array.isArray(combatRaw.recentForm)
-        ? combatRaw.recentForm.filter(
-            (f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D',
-          )
-        : [],
-      mostUsedWeapons: Array.isArray(combatRaw.mostUsedWeapons)
-        ? combatRaw.mostUsedWeapons.filter(isRecord).map((w) => ({
-            weaponId: sanitizeDisplayText(w.weaponId, '', 64),
-            weaponName: sanitizeDisplayText(w.weaponName, 'Weapon', 48),
-            uses: asNumOrNull(w.uses) ?? 0,
-            kills: asNumOrNull(w.kills),
-            damageDealt: asNumOrNull(w.damageDealt),
-          }))
-        : [],
-      strongestDefeatedOpponents: Array.isArray(combatRaw.strongestDefeatedOpponents)
-        ? combatRaw.strongestDefeatedOpponents.filter(isRecord).map((o) => ({
-            uuid: sanitizeIdentifier(o.uuid),
-            username: sanitizeDisplayText(o.username, 'Opponent', 24),
-            elo: asNumOrNull(o.elo),
-            defeatedCount: asNumOrNull(o.defeatedCount) ?? 1,
-          }))
-        : [],
-      trends: Array.isArray(combatRaw.trends)
-        ? combatRaw.trends.filter(isRecord).map((t) => ({
-            periodLabel: sanitizeDisplayText(t.periodLabel, '', 32),
-            victories: asNumOrNull(t.victories) ?? 0,
-            defeats: asNumOrNull(t.defeats) ?? 0,
-            eloDelta: asNumOrNull(t.eloDelta),
-          }))
-        : [],
-      recentEncounters: Array.isArray(combatRaw.recentEncounters)
-        ? combatRaw.recentEncounters
-            .map(validateEncounterSummary)
-            .filter((e): e is CombatEncounterSummary => e !== null)
-        : [],
+      recentForm: [],
+      mostUsedWeapons: [],
+      strongestDefeatedOpponents: [],
+      trends: [],
+      recentEncounters: [],
     },
     activity: {
       activePlaytimeSeconds: asNumOrNull(actRaw.activePlaytimeSeconds),
       totalPlaytimeSeconds: asNumOrNull(actRaw.totalPlaytimeSeconds),
       afkPlaytimeSeconds: asNumOrNull(actRaw.afkPlaytimeSeconds),
       longestSessionSeconds: asNumOrNull(actRaw.longestSessionSeconds),
-      dailySeconds: Array.isArray(actRaw.dailySeconds)
-        ? actRaw.dailySeconds.filter(isRecord).map((d) => ({
-            dateIso: sanitizeDisplayText(d.dateIso, '', 32),
-            activeSeconds: asNumOrNull(d.activeSeconds) ?? 0,
-            afkSeconds: asNumOrNull(d.afkSeconds) ?? 0,
-          }))
-        : [],
-      weeklySeconds: Array.isArray(actRaw.weeklySeconds)
-        ? actRaw.weeklySeconds.filter(isRecord).map((w) => ({
-            weekLabel: sanitizeDisplayText(w.weekLabel, '', 32),
-            activeSeconds: asNumOrNull(w.activeSeconds) ?? 0,
-          }))
-        : [],
-      monthlySeconds: Array.isArray(actRaw.monthlySeconds)
-        ? actRaw.monthlySeconds.filter(isRecord).map((m) => ({
-            monthLabel: sanitizeDisplayText(m.monthLabel, '', 32),
-            activeSeconds: asNumOrNull(m.activeSeconds) ?? 0,
-          }))
-        : [],
-      heatmap: Array.isArray(actRaw.heatmap)
-        ? actRaw.heatmap.filter(isRecord).map((c) => ({
-            dateIso: sanitizeDisplayText(c.dateIso, '', 32),
-            activeSeconds: asNumOrNull(c.activeSeconds) ?? 0,
-            sessionsCount: asNumOrNull(c.sessionsCount) ?? 0,
-          }))
-        : [],
-      sessions: Array.isArray(actRaw.sessions)
-        ? actRaw.sessions.filter(isRecord).map((s) => ({
-            id: sanitizeIdentifier(s.id),
-            startedAtIso: sanitizeDisplayText(s.startedAtIso, '', 64),
-            endedAtIso: asStrOrNull(s.endedAtIso, 64),
-            activeSeconds: asNumOrNull(s.activeSeconds) ?? 0,
-            afkSeconds: asNumOrNull(s.afkSeconds) ?? 0,
-          }))
-        : [],
+      dailySeconds: [],
+      weeklySeconds: [],
+      monthlySeconds: [],
+      heatmap: [],
+      sessions: [],
     },
-    worldStats: Array.isArray(raw.worldStats)
-      ? raw.worldStats.filter(isRecord).map((ws) => ({
-          statKey: sanitizeDisplayText(ws.statKey, '', 96),
-          category: (ws.category as PlayerProfileFull['worldStats'][number]['category']) || 'custom',
-          itemId: sanitizeDisplayText(ws.itemId, '', 64),
-          displayName: sanitizeDisplayText(ws.displayName, 'Statistic', 64),
-          value: asNumOrNull(ws.value) ?? 0,
-          unit: (ws.unit as PlayerProfileFull['worldStats'][number]['unit']) || 'count',
-          iconPath: sanitizeSafeAssetUrl(ws.iconPath, RIVALZ_CORE_CONFIG.apiBaseUrl),
-          verifiedCustomAssetId: asStrOrNull(ws.verifiedCustomAssetId, 64),
-        }))
-      : [],
-    itemStats: Array.isArray(raw.itemStats)
-      ? raw.itemStats.filter(isRecord).map((it) => ({
-          itemId: sanitizeDisplayText(it.itemId, '', 64),
-          displayName: sanitizeDisplayText(it.displayName, 'Item', 64),
-          category: sanitizeDisplayText(it.category, 'item', 24),
-          crafted: asNumOrNull(it.crafted),
-          used: asNumOrNull(it.used),
-          broken: asNumOrNull(it.broken),
-          pickedUp: asNumOrNull(it.pickedUp),
-          dropped: asNumOrNull(it.dropped),
-          iconPath: sanitizeSafeAssetUrl(it.iconPath, RIVALZ_CORE_CONFIG.apiBaseUrl),
-          verifiedCustomAssetId: asStrOrNull(it.verifiedCustomAssetId, 64),
-        }))
-      : [],
-    advancements: Array.isArray(raw.advancements)
-      ? raw.advancements.filter(isRecord).map((adv) => ({
-          id: sanitizeDisplayText(adv.id, '', 96),
-          title: sanitizeDisplayText(adv.title, 'Advancement', 64),
-          description: asStrOrNull(adv.description, 160),
-          category: sanitizeDisplayText(adv.category, 'general', 32),
-          completedAtIso: asStrOrNull(adv.completedAtIso, 64),
-          criteriaCompleted: asNumOrNull(adv.criteriaCompleted),
-          criteriaTotal: asNumOrNull(adv.criteriaTotal),
-        }))
-      : [],
-    records: Array.isArray(raw.records)
-      ? raw.records.filter(isRecord).map((rec) => ({
-          id: sanitizeDisplayText(rec.id, '', 64),
-          label: sanitizeDisplayText(rec.label, 'Record', 64),
-          valueFormatted: sanitizeDisplayText(rec.valueFormatted, '—', 48),
-          achievedAtIso: asStrOrNull(rec.achievedAtIso, 64),
-          category: sanitizeDisplayText(rec.category, 'general', 32),
-        }))
-      : [],
-    rivalries: Array.isArray(raw.rivalries)
-      ? raw.rivalries.filter(isRecord).map((riv) => ({
-          opponentId: sanitizeIdentifier(riv.opponentId),
-          opponentName: sanitizeDisplayText(riv.opponentName, 'Opponent', 40),
-          opponentKind: riv.opponentKind === 'team' ? 'team' : 'player',
-          opponentSkin: riv.opponentKind === 'team'
-            ? null
-            : validateSkinContract(
-                riv.opponentSkin,
-                sanitizeIdentifier(riv.opponentId),
-                sanitizeDisplayText(riv.opponentName, 'Opponent', 24),
-              ),
-          opponentBanner:
-            riv.opponentKind === 'team' ? validateBanner(riv.opponentBanner) : null,
-          totalEncounters: asNumOrNull(riv.totalEncounters) ?? 0,
-          victories: asNumOrNull(riv.victories) ?? 0,
-          defeats: asNumOrNull(riv.defeats) ?? 0,
-          ratingGained: asNumOrNull(riv.ratingGained),
-          ratingLost: asNumOrNull(riv.ratingLost),
-          recentForm: Array.isArray(riv.recentForm)
-            ? riv.recentForm.filter(
-                (f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D',
-              )
-            : [],
-          lastEncounterIso: asStrOrNull(riv.lastEncounterIso, 64),
-          damageDealt: asNumOrNull(riv.damageDealt),
-          damageReceived: asNumOrNull(riv.damageReceived),
-        }))
-      : [],
+    worldStats: [],
+    itemStats: [],
+    advancements: [],
+    records: [],
+    rivalries: [],
   };
 }
 
-export function validateTeamProfile(raw: unknown): TeamProfileFull | null {
-  if (!isRecord(raw)) return null;
-  const id = sanitizeIdentifier(raw.id);
+export function assembleTeamProfileFromEndpoints(parts: {
+  core: unknown;
+  members?: unknown;
+  combat?: unknown;
+  eloHistory?: unknown;
+  membershipHistory?: unknown;
+  rivalries?: unknown;
+  analytics?: unknown;
+  competitive?: unknown;
+}): TeamProfileFull | null {
+  if (!isRecord(parts.core)) return null;
+  const raw = parts.core;
+  const id = sanitizeIdentifier(raw.id ?? raw.teamId);
   const name = sanitizeDisplayText(raw.name, '', 40);
   if (!id || !name) return null;
+
   const leaderRaw = isRecord(raw.leader) ? raw.leader : {};
-  const leaderUuid = sanitizeIdentifier(leaderRaw.uuid);
-  const leaderName = sanitizeDisplayText(leaderRaw.username, 'Leader', 24);
-  const combatRaw = isRecord(raw.combat) ? raw.combat : {};
+  const leaderUuid = sanitizeIdentifier(leaderRaw.uuid ?? raw.leaderUuid);
+  const leaderName = sanitizeDisplayText(
+    leaderRaw.username ?? raw.leaderUsername,
+    'Leader',
+    24,
+  );
+  const compRaw = isRecord(parts.competitive) ? parts.competitive : {};
+  const analyticsRaw = isRecord(parts.analytics) ? parts.analytics : {};
+  const combatRaw = isRecord(raw.combat)
+    ? raw.combat
+    : isRecord(analyticsRaw.combatAnalytics)
+      ? analyticsRaw.combatAnalytics
+      : {};
   const actRaw = isRecord(raw.activity) ? raw.activity : {};
+
+  const membersList =
+    Array.isArray(raw.roster)
+      ? raw.roster
+      : isRecord(parts.members) && Array.isArray(parts.members.members)
+        ? parts.members.members
+        : [];
+
+  const roster = membersList.filter(isRecord).map((m) => {
+    const mu = sanitizeIdentifier(m.uuid);
+    const mn = sanitizeDisplayText(m.username, 'Member', 24);
+    return {
+      uuid: mu,
+      username: mn,
+      role: sanitizeDisplayText(m.role, 'Member', 24),
+      online: asBool(m.online, false),
+      skin: isRecord(m.skin)
+        ? validateSkinContract(m.skin, mu, mn)
+        : buildSkinFromFlatFields(mu, mn, m.skinModel, m.skinTextureUrl),
+      joinedAtIso: asStrOrNull(m.joinedAt ?? m.joinedAtIso, 64),
+      playerElo: asNumOrNull(m.rating ?? m.playerElo),
+      contributionKills: asNumOrNull(m.contributionKills),
+      contributionDeaths: asNumOrNull(m.contributionDeaths),
+      contributionEloDelta: asNumOrNull(m.contributionEloDelta),
+      contributionActiveSeconds:
+        msToSeconds(m.activeMs) ?? asNumOrNull(m.contributionActiveSeconds),
+    };
+  });
+
+  const mhRaw =
+    Array.isArray(raw.membershipHistory)
+      ? raw.membershipHistory
+      : isRecord(parts.membershipHistory) &&
+          Array.isArray(parts.membershipHistory.history)
+        ? parts.membershipHistory.history
+        : [];
+
+  const combatEnc =
+    isRecord(parts.combat) && Array.isArray(parts.combat.encounters)
+      ? parts.combat.encounters
+      : Array.isArray(raw.recentEncounters)
+        ? raw.recentEncounters
+        : [];
 
   return {
     id,
     name,
     tag: asStrOrNull(raw.tag, 10),
     archived: asBool(raw.archived, false),
-    createdAtIso: asStrOrNull(raw.createdAtIso, 64),
+    createdAtIso: asStrOrNull(raw.createdAt ?? raw.createdAtIso, 64),
     trackingStartedAtIso: asStrOrNull(raw.trackingStartedAtIso, 64),
     banner: validateBanner(raw.banner),
     leader: {
@@ -636,175 +1447,211 @@ export function validateTeamProfile(raw: unknown): TeamProfileFull | null {
       username: leaderName,
       skin: validateSkinContract(leaderRaw.skin, leaderUuid, leaderName),
     },
-    teamElo: asNumOrNull(raw.teamElo),
-    highestTeamElo: asNumOrNull(raw.highestTeamElo),
-    lowestTeamElo: asNumOrNull(raw.lowestTeamElo),
-    division: validateDivision(raw.division),
-    roster: Array.isArray(raw.roster)
-      ? raw.roster.filter(isRecord).map((m) => {
-          const mu = sanitizeIdentifier(m.uuid);
-          const mn = sanitizeDisplayText(m.username, 'Member', 24);
-          return {
-            uuid: mu,
-            username: mn,
-            role: sanitizeDisplayText(m.role, 'Member', 24),
-            online: asBool(m.online, false),
-            skin: validateSkinContract(m.skin, mu, mn),
-            joinedAtIso: asStrOrNull(m.joinedAtIso, 64),
-            playerElo: asNumOrNull(m.playerElo),
-            contributionKills: asNumOrNull(m.contributionKills),
-            contributionDeaths: asNumOrNull(m.contributionDeaths),
-            contributionEloDelta: asNumOrNull(m.contributionEloDelta),
-            contributionActiveSeconds: asNumOrNull(m.contributionActiveSeconds),
-          };
-        })
-      : [],
-    membershipHistory: Array.isArray(raw.membershipHistory)
-      ? raw.membershipHistory.filter(isRecord).map((mh) => ({
-          uuid: sanitizeIdentifier(mh.uuid),
-          username: sanitizeDisplayText(mh.username, 'Player', 24),
-          action:
-            mh.action === 'joined' ||
-            mh.action === 'left' ||
-            mh.action === 'promoted' ||
-            mh.action === 'demoted' ||
-            mh.action === 'kicked' ||
-            mh.action === 'created'
-              ? mh.action
-              : 'joined',
-          role: asStrOrNull(mh.role, 24),
-          occurredAtIso: sanitizeDisplayText(mh.occurredAtIso, '', 64),
-        }))
-      : [],
+    teamElo: asNumOrNull(compRaw.currentElo ?? raw.rating ?? raw.teamElo),
+    highestTeamElo: asNumOrNull(compRaw.highestElo ?? raw.highestTeamElo),
+    lowestTeamElo: asNumOrNull(compRaw.lowestRecordedElo ?? raw.lowestTeamElo),
+    division: validateDivision(compRaw.division ?? raw.division),
+    roster,
+    membershipHistory: mhRaw.filter(isRecord).map((mh) => ({
+      uuid: sanitizeIdentifier(mh.uuid),
+      username: sanitizeDisplayText(mh.username, 'Player', 24),
+      action:
+        mh.action === 'joined' ||
+        mh.action === 'left' ||
+        mh.action === 'promoted' ||
+        mh.action === 'demoted' ||
+        mh.action === 'kicked' ||
+        mh.action === 'created'
+          ? mh.action
+          : 'joined',
+      role: asStrOrNull(mh.role, 24),
+      occurredAtIso: sanitizeDisplayText(
+        mh.occurredAt ?? mh.occurredAtIso,
+        '',
+        64,
+      ),
+    })),
     combat: {
-      lifetimeKills: asNumOrNull(combatRaw.lifetimeKills),
-      lifetimeDeaths: asNumOrNull(combatRaw.lifetimeDeaths),
-      lifetimeKd: asNumOrNull(combatRaw.lifetimeKd),
+      lifetimeKills: asNumOrNull(combatRaw.lifetimeKills ?? combatRaw.pvpKills),
+      lifetimeDeaths: asNumOrNull(combatRaw.lifetimeDeaths ?? combatRaw.pvpDeaths),
+      lifetimeKd: asNumOrNull(combatRaw.lifetimeKd ?? combatRaw.kdRatio),
       currentRosterKills: asNumOrNull(combatRaw.currentRosterKills),
       currentRosterDeaths: asNumOrNull(combatRaw.currentRosterDeaths),
-      ratedVictories: asNumOrNull(combatRaw.ratedVictories),
-      ratedDefeats: asNumOrNull(combatRaw.ratedDefeats),
-      ratedWinRatePct: asNumOrNull(combatRaw.ratedWinRatePct),
+      ratedVictories: asNumOrNull(compRaw.ratedVictories ?? combatRaw.ratedVictories),
+      ratedDefeats: asNumOrNull(compRaw.ratedDefeats ?? combatRaw.ratedDefeats),
+      ratedWinRatePct: asNumOrNull(
+        combatRaw.ratedWinRatePct ?? combatRaw.combatWinRate,
+      ),
     },
-    eloHistory: Array.isArray(raw.eloHistory)
-      ? raw.eloHistory.filter(isRecord).map((h) => ({
-          timestampIso: sanitizeDisplayText(h.timestampIso, '', 64),
-          elo: asNumOrNull(h.elo) ?? 0,
-          delta: asNumOrNull(h.delta),
-          encounterId: asStrOrNull(h.encounterId, 64),
-          eventType:
-            h.eventType === 'promotion' ||
-            h.eventType === 'demotion' ||
-            h.eventType === 'adjustment'
-              ? (h.eventType as 'promotion' | 'demotion' | 'adjustment')
-              : ('match' as const),
-          note: asStrOrNull(h.note, 96),
-        }))
-      : [],
-    recentEncounters: Array.isArray(raw.recentEncounters)
-      ? raw.recentEncounters
-          .map(validateEncounterSummary)
-          .filter((e): e is CombatEncounterSummary => e !== null)
-      : [],
+    eloHistory: parseEloHistoryArray(parts.eloHistory ?? raw.eloHistory),
+    recentEncounters: combatEnc
+      .map(validateEncounterSummary)
+      .filter((e): e is CombatEncounterSummary => e !== null),
     activity: {
-      combinedActiveSeconds: asNumOrNull(actRaw.combinedActiveSeconds),
-      dailySeconds: Array.isArray(actRaw.dailySeconds)
-        ? actRaw.dailySeconds.filter(isRecord).map((d) => ({
-            dateIso: sanitizeDisplayText(d.dateIso, '', 32),
-            activeSeconds: asNumOrNull(d.activeSeconds) ?? 0,
-          }))
-        : [],
+      combinedActiveSeconds:
+        msToSeconds(actRaw.combinedActiveMs) ??
+        asNumOrNull(actRaw.combinedActiveSeconds),
+      dailySeconds: [],
     },
-    rivalries: Array.isArray(raw.rivalries)
-      ? raw.rivalries.filter(isRecord).map((riv) => ({
-          opponentId: sanitizeIdentifier(riv.opponentId),
-          opponentName: sanitizeDisplayText(riv.opponentName, 'Opponent', 40),
-          opponentKind: 'team' as const,
-          opponentSkin: null,
-          opponentBanner: validateBanner(riv.opponentBanner),
-          totalEncounters: asNumOrNull(riv.totalEncounters) ?? 0,
-          victories: asNumOrNull(riv.victories) ?? 0,
-          defeats: asNumOrNull(riv.defeats) ?? 0,
-          ratingGained: asNumOrNull(riv.ratingGained),
-          ratingLost: asNumOrNull(riv.ratingLost),
-          recentForm: Array.isArray(riv.recentForm)
-            ? riv.recentForm.filter(
-                (f): f is 'W' | 'L' | 'D' => f === 'W' || f === 'L' || f === 'D',
-              )
-            : [],
-          lastEncounterIso: asStrOrNull(riv.lastEncounterIso, 64),
-          damageDealt: asNumOrNull(riv.damageDealt),
-          damageReceived: asNumOrNull(riv.damageReceived),
-        }))
-      : [],
-    records: Array.isArray(raw.records)
-      ? raw.records.filter(isRecord).map((rec) => ({
-          id: sanitizeDisplayText(rec.id, '', 64),
-          label: sanitizeDisplayText(rec.label, 'Record', 64),
-          valueFormatted: sanitizeDisplayText(rec.valueFormatted, '—', 48),
-          achievedAtIso: asStrOrNull(rec.achievedAtIso, 64),
-          category: sanitizeDisplayText(rec.category, 'team', 32),
-        }))
-      : [],
+    rivalries: parseRivalriesArray(parts.rivalries ?? raw.rivalries, 'team'),
+    records: [],
   };
 }
 
-export function validateHallOfFame(raw: unknown): HallOfFameEntry[] | null {
-  if (!Array.isArray(raw)) return null;
-  return raw.filter(isRecord).map((item) => {
-    const holderKind = item.holderKind === 'team' ? 'team' : 'player';
-    const holderId = sanitizeIdentifier(item.holderId);
-    const holderName = sanitizeDisplayText(item.holderName, 'Holder', 40);
-    return {
-      categoryKey: sanitizeDisplayText(item.categoryKey, 'record', 40),
-      title: sanitizeDisplayText(item.title, 'Record', 64),
-      metricLabel: sanitizeDisplayText(item.metricLabel, 'Value', 32),
-      metricValueFormatted: sanitizeDisplayText(item.metricValueFormatted, '—', 40),
-      achievedAtIso: asStrOrNull(item.achievedAtIso, 64),
-      holderKind,
-      holderId,
-      holderName,
-      skin:
-        holderKind === 'player'
-          ? validateSkinContract(item.skin, holderId, holderName)
-          : null,
-      banner: holderKind === 'team' ? validateBanner(item.banner) : null,
-      seasonLabel: asStrOrNull(item.seasonLabel, 32),
-    };
-  });
+export function validateHallOfFameBundle(raw: unknown): HallOfFameBundle | null {
+  if (Array.isArray(raw)) {
+    const entries: HallOfFameEntry[] = raw.filter(isRecord).map((item) => {
+      const holderKind = item.holderKind === 'team' ? 'team' : 'player';
+      const holderId = sanitizeIdentifier(item.holderId);
+      const holderName = sanitizeDisplayText(item.holderName, 'Holder', 40);
+      return {
+        categoryKey: sanitizeDisplayText(item.categoryKey, 'record', 40),
+        title: sanitizeDisplayText(item.title, 'Record', 64),
+        metricLabel: sanitizeDisplayText(item.metricLabel, 'Value', 32),
+        metricValueFormatted: sanitizeDisplayText(item.metricValueFormatted, '—', 40),
+        achievedAtIso: asStrOrNull(item.achievedAtIso, 64),
+        holderKind,
+        holderId,
+        holderName,
+        skin:
+          holderKind === 'player'
+            ? validateSkinContract(item.skin, holderId, holderName)
+            : null,
+        banner: holderKind === 'team' ? validateBanner(item.banner) : null,
+        seasonLabel: asStrOrNull(item.seasonLabel, 32),
+      };
+    });
+    return { entries, emptyCategories: [] };
+  }
+
+  if (!isRecord(raw)) return null;
+
+  const categories: Array<{
+    key: string;
+    title: string;
+    metricLabel: string;
+    kind: 'player' | 'team';
+    formatValue: (item: Record<string, unknown>) => string;
+  }> = [
+    {
+      key: 'longestActivePlaytime',
+      title: 'Longest Active Playtime',
+      metricLabel: 'Active Time',
+      kind: 'player',
+      formatValue: (item) =>
+        formatPlaytimeSeconds(msToSeconds(item.activePlaytimeMs) ?? 0),
+    },
+    {
+      key: 'highestPlayerElo',
+      title: 'Highest Player ELO',
+      metricLabel: 'Peak ELO',
+      kind: 'player',
+      formatValue: (item) => String(item.rating ?? item.elo ?? '—'),
+    },
+    {
+      key: 'highestTeamElo',
+      title: 'Highest Team ELO',
+      metricLabel: 'Peak Team ELO',
+      kind: 'team',
+      formatValue: (item) => String(item.rating ?? item.teamElo ?? '—'),
+    },
+    {
+      key: 'longestWinningStreak',
+      title: 'Longest Winning Streak',
+      metricLabel: 'Win Streak',
+      kind: 'player',
+      formatValue: (item) => `${item.streak ?? item.wins ?? 0} Wins`,
+    },
+    {
+      key: 'mostRecordedKills',
+      title: 'Most Recorded Kills',
+      metricLabel: 'Kills',
+      kind: 'player',
+      formatValue: (item) => `${item.kills ?? 0} Kills`,
+    },
+    {
+      key: 'historicalRankOneHolders',
+      title: 'Historical #1 Holders',
+      metricLabel: 'Ranked Peak',
+      kind: 'player',
+      formatValue: () => '#1 Holder',
+    },
+  ];
+
+  const entries: HallOfFameEntry[] = [];
+  const emptyCategories: Array<{ key: string; title: string }> = [];
+
+  for (const cat of categories) {
+    const arr = Array.isArray(raw[cat.key]) ? (raw[cat.key] as unknown[]) : [];
+    const validItems = arr.filter(isRecord);
+    if (validItems.length === 0) {
+      emptyCategories.push({ key: cat.key, title: cat.title });
+      continue;
+    }
+    for (const item of validItems) {
+      const holderId = sanitizeIdentifier(
+        item.uuid ?? item.teamId ?? item.holderId,
+      );
+      const holderName = sanitizeDisplayText(
+        item.username ?? item.teamName ?? item.holderName,
+        'Holder',
+        40,
+      );
+      if (!holderId) continue;
+      entries.push({
+        categoryKey: cat.key,
+        title: cat.title,
+        metricLabel: cat.metricLabel,
+        metricValueFormatted: cat.formatValue(item),
+        achievedAtIso: asStrOrNull(item.recordedAt ?? item.achievedAt, 64),
+        holderKind: cat.kind,
+        holderId,
+        holderName,
+        skin:
+          cat.kind === 'player'
+            ? buildSkinFromFlatFields(
+                holderId,
+                holderName,
+                item.skinModel,
+                item.skinTextureUrl,
+              )
+            : null,
+        banner: null,
+        seasonLabel: null,
+        source: asStrOrNull(item.source, 48),
+      });
+    }
+  }
+
+  return { entries, emptyCategories };
 }
 
-export function validateSearchResults(
-  raw: unknown,
+export function validateSearchResultsFromPages(
   query: string,
-): GlobalSearchResults | null {
-  if (!isRecord(raw)) return null;
-  const players = Array.isArray(raw.players)
-    ? raw.players.filter(isRecord).map((p) => {
-        const uuid = sanitizeIdentifier(p.uuid);
-        const username = sanitizeDisplayText(p.username, 'Player', 24);
-        return {
-          uuid,
-          username,
-          matchedPreviousName: asStrOrNull(p.matchedPreviousName, 24),
-          online: asBool(p.online, false),
-          skin: validateSkinContract(p.skin, uuid, username),
-          rankedPosition: asNumOrNull(p.rankedPosition),
-          playerElo: asNumOrNull(p.playerElo),
-          teamName: asStrOrNull(p.teamName, 40),
-        };
-      })
-    : [];
-  const teams = Array.isArray(raw.teams)
-    ? raw.teams.filter(isRecord).map((t) => ({
-        id: sanitizeIdentifier(t.id),
-        name: sanitizeDisplayText(t.name, 'Team', 40),
-        tag: asStrOrNull(t.tag, 10),
-        teamElo: asNumOrNull(t.teamElo),
-        memberCount: asNumOrNull(t.memberCount) ?? 0,
-        banner: validateBanner(t.banner),
-        archived: asBool(t.archived, false),
-      }))
-    : [];
+  playersPage: RegisteredPlayersPage | null,
+  teamsPage: RegisteredTeamsPage | null,
+): GlobalSearchResults {
+  const players = (playersPage?.items ?? []).map((p) => ({
+    uuid: p.uuid,
+    username: p.username,
+    matchedPreviousName: null,
+    online: p.online,
+    skin: p.skin,
+    rankedPosition: p.currentRank,
+    playerElo: p.rating,
+    activePlaytimeSeconds: p.activePlaytimeSeconds,
+    teamName: p.currentTeamId,
+  }));
+
+  const teams = (teamsPage?.items ?? []).map((t) => ({
+    id: t.id,
+    name: t.name,
+    tag: t.tag,
+    teamElo: t.teamElo,
+    memberCount: t.memberCount,
+    banner: t.banner,
+    archived: t.archived,
+  }));
+
   return { query, players, teams };
 }

@@ -16,6 +16,7 @@ import {
   Package,
   Sparkles,
   Trophy,
+  Users,
 } from 'lucide-react';
 import type {
   ApiMeta,
@@ -57,7 +58,8 @@ type ProfileTab =
   | 'world'
   | 'items'
   | 'advancements'
-  | 'records';
+  | 'records'
+  | 'rivalries';
 
 const TABS: Array<{ id: ProfileTab; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <Sparkles className="h-3.5 w-3.5" /> },
@@ -70,6 +72,7 @@ const TABS: Array<{ id: ProfileTab; label: string; icon: React.ReactNode }> = [
   { id: 'items', label: 'Items', icon: <Package className="h-3.5 w-3.5" /> },
   { id: 'advancements', label: 'Advancements', icon: <Award className="h-3.5 w-3.5" /> },
   { id: 'records', label: 'Records', icon: <Trophy className="h-3.5 w-3.5" /> },
+  { id: 'rivalries', label: 'Rivalries', icon: <Users className="h-3.5 w-3.5" /> },
 ];
 
 function isValidTab(raw: string | null): raw is ProfileTab {
@@ -125,7 +128,15 @@ export const PlayerProfilePage: React.FC = () => {
   useEffect(() => {
     const ctrl = new AbortController();
     void loadProfile(false, ctrl.signal);
-    return () => ctrl.abort();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadProfile(true, ctrl.signal);
+      }
+    }, 30_000);
+    return () => {
+      ctrl.abort();
+      window.clearInterval(id);
+    };
   }, [loadProfile]);
 
   useEffect(() => {
@@ -207,6 +218,17 @@ export const PlayerProfilePage: React.FC = () => {
         (a.description?.toLowerCase().includes(q) ?? false),
     );
   }, [profile, advQuery]);
+
+  const advancementCounts = useMemo(() => {
+    if (!profile) return { completed: 0, inProgress: 0 };
+    let completed = 0;
+    let inProgress = 0;
+    for (const a of profile.advancements) {
+      if (a.completed || a.completedAtIso) completed += 1;
+      else inProgress += 1;
+    }
+    return { completed, inProgress };
+  }, [profile]);
 
   return (
     <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
@@ -387,13 +409,17 @@ export const PlayerProfilePage: React.FC = () => {
                       Current ELO
                     </dt>
                     <dd className="mt-1 font-mono text-2xl font-bold text-white">
-                      {formatNullableNumber(profile.elo.current)}
+                      {profile.competitiveEngineEnabled === false && !profile.accountInitialized
+                        ? 'Unrated'
+                        : formatNullableNumber(profile.elo.current)}
                     </dd>
                     <dd
                       className="mt-0.5 font-mono text-[11px]"
                       style={{ color: profile.elo.division?.colorHex || '#A1A1AA' }}
                     >
-                      {profile.elo.division?.name || 'Uncalibrated'}
+                      {profile.competitiveEngineEnabled === false && !profile.accountInitialized
+                        ? `Rating Engine Inactive (${formatNullableNumber(profile.elo.current)} base)`
+                        : profile.elo.division?.name || 'Uncalibrated'}
                     </dd>
                   </div>
 
@@ -572,6 +598,36 @@ export const PlayerProfilePage: React.FC = () => {
                           {formatIsoDateShort(profile.trackingStartedAtIso)}
                         </dd>
                       </div>
+                      {profile.vanillaHighlights && (
+                        <>
+                          <div className="flex justify-between border-t border-white/5 pt-2">
+                            <dt className="text-zinc-400">Blocks Mined</dt>
+                            <dd className="font-mono text-zinc-200">
+                              {formatNullableNumber(profile.vanillaHighlights.blocksMinedTotal)}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between">
+                            <dt className="text-zinc-400">Items Used</dt>
+                            <dd className="font-mono text-zinc-200">
+                              {formatNullableNumber(profile.vanillaHighlights.itemsUsedTotal)}
+                            </dd>
+                          </div>
+                          <div className="flex justify-between">
+                            <dt className="text-zinc-400">Mobs Eliminated</dt>
+                            <dd className="font-mono text-zinc-200">
+                              {formatNullableNumber(profile.vanillaHighlights.mobsKilledTotal)}
+                            </dd>
+                          </div>
+                        </>
+                      )}
+                      {profile.corruptionAvailability && (
+                        <div className="flex justify-between border-t border-white/5 pt-2">
+                          <dt className="text-zinc-400">Corrupted SMP</dt>
+                          <dd className="font-mono text-[11px] uppercase text-zinc-400">
+                            {profile.corruptionId || profile.corruptionAvailability}
+                          </dd>
+                        </div>
+                      )}
                     </dl>
                   </div>
 
@@ -777,14 +833,39 @@ export const PlayerProfilePage: React.FC = () => {
 
             {activeTab === 'elo' && (
               <div className="space-y-6">
+                {profile.competitiveEngineEnabled === false && (
+                  <div className="border border-white/10 bg-[#0B0910] px-5 py-4 font-mono text-xs text-zinc-400">
+                    Competitive Rating Engine is currently inactive on Rivalz Core. Players start at{' '}
+                    <span className="text-white">
+                      {formatNullableNumber(profile.elo.current ?? 1000)}
+                    </span>{' '}
+                    baseline until rated combat launches.
+                  </div>
+                )}
+
                 <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6 tabular-nums">
                   {[
                     ['Current ELO', formatNullableNumber(profile.elo.current)],
                     ['Peak ELO', formatNullableNumber(profile.elo.highest)],
                     ['Lowest ELO', formatNullableNumber(profile.elo.lowest)],
-                    ['Total Gained', `+${formatNullableNumber(profile.elo.totalGained)}`],
-                    ['Total Lost', `-${formatNullableNumber(profile.elo.totalLost)}`],
-                    ['Biggest Match Gain', `+${formatNullableNumber(profile.elo.biggestGain)}`],
+                    [
+                      'Total Gained',
+                      profile.elo.totalGained !== null
+                        ? `+${formatNullableNumber(profile.elo.totalGained)}`
+                        : '—',
+                    ],
+                    [
+                      'Total Lost',
+                      profile.elo.totalLost !== null
+                        ? `-${formatNullableNumber(profile.elo.totalLost)}`
+                        : '—',
+                    ],
+                    [
+                      'Biggest Match Gain',
+                      profile.elo.biggestGain !== null
+                        ? `+${formatNullableNumber(profile.elo.biggestGain)}`
+                        : '—',
+                    ],
                   ].map(([k, v]) => (
                     <div key={k} className="border border-white/10 bg-[#0D0B12] p-4">
                       <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
@@ -1080,7 +1161,64 @@ export const PlayerProfilePage: React.FC = () => {
             )}
 
             {activeTab === 'world' && (
-              <VirtualizedWorldStatsTable stats={profile.worldStats} />
+              <div className="space-y-6">
+                {profile.vanillaHighlights && (
+                  <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 tabular-nums">
+                    <div className="border border-white/10 bg-[#0D0B12] p-4">
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                        Blocks Mined
+                      </dt>
+                      <dd className="mt-1 font-mono text-lg font-bold text-white">
+                        {formatNullableNumber(profile.vanillaHighlights.blocksMinedTotal)}
+                      </dd>
+                    </div>
+                    <div className="border border-white/10 bg-[#0D0B12] p-4">
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                        Items Crafted
+                      </dt>
+                      <dd className="mt-1 font-mono text-lg font-bold text-white">
+                        {formatNullableNumber(profile.vanillaHighlights.itemsCraftedTotal)}
+                      </dd>
+                    </div>
+                    <div className="border border-white/10 bg-[#0D0B12] p-4">
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                        Items Used
+                      </dt>
+                      <dd className="mt-1 font-mono text-lg font-bold text-white">
+                        {formatNullableNumber(profile.vanillaHighlights.itemsUsedTotal)}
+                      </dd>
+                    </div>
+                    <div className="border border-white/10 bg-[#0D0B12] p-4">
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                        Items Broken
+                      </dt>
+                      <dd className="mt-1 font-mono text-lg font-bold text-white">
+                        {formatNullableNumber(profile.vanillaHighlights.itemsBrokenTotal)}
+                      </dd>
+                    </div>
+                    <div className="border border-white/10 bg-[#0D0B12] p-4">
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                        Mobs Killed
+                      </dt>
+                      <dd className="mt-1 font-mono text-lg font-bold text-white">
+                        {formatNullableNumber(profile.vanillaHighlights.mobsKilledTotal)}
+                      </dd>
+                    </div>
+                    <div className="border border-white/10 bg-[#0D0B12] p-4">
+                      <dt className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                        Baseline Imported
+                      </dt>
+                      <dd className="mt-1 font-mono text-xs font-semibold text-zinc-300">
+                        {formatIsoDateShort(
+                          profile.vanillaHighlights.earliestHistoricalBaselineAt,
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+
+                <VirtualizedWorldStatsTable stats={profile.worldStats} />
+              </div>
             )}
 
             {activeTab === 'items' && (
@@ -1089,14 +1227,20 @@ export const PlayerProfilePage: React.FC = () => {
 
             {activeTab === 'advancements' && (
               <div className="space-y-4">
-                <input
-                  type="text"
-                  value={advQuery}
-                  onChange={(e) => setAdvQuery(e.target.value)}
-                  placeholder="Filter advancements by title or category..."
-                  aria-label="Filter advancements"
-                  className="w-full max-w-md border border-white/15 bg-[#0D0B12] px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-purple-500"
-                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <input
+                    type="text"
+                    value={advQuery}
+                    onChange={(e) => setAdvQuery(e.target.value)}
+                    placeholder="Filter advancements by title or category..."
+                    aria-label="Filter advancements"
+                    className="w-full max-w-md border border-white/15 bg-[#0D0B12] px-3.5 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-purple-500"
+                  />
+                  <div className="font-mono text-xs uppercase tracking-wider text-zinc-400 tabular-nums">
+                    <span className="text-white">{advancementCounts.completed}</span> Completed ·{' '}
+                    <span>{advancementCounts.inProgress}</span> In Progress
+                  </div>
+                </div>
 
                 {filteredAdvancements.length === 0 ? (
                   <div className="border border-white/10 bg-[#0B0910] p-8 text-center font-mono text-xs uppercase text-zinc-500">
@@ -1109,8 +1253,11 @@ export const PlayerProfilePage: React.FC = () => {
                         key={adv.id}
                         className="border border-white/10 bg-[#0B0910] p-4"
                       >
-                        <div className="font-mono text-[10px] uppercase tracking-wider text-purple-400">
-                          {adv.category}
+                        <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-wider">
+                          <span className="text-purple-400">{adv.category}</span>
+                          {adv.source && (
+                            <span className="text-zinc-500">{adv.source}</span>
+                          )}
                         </div>
                         <h3 className="mt-1 font-tight text-sm font-bold text-white">
                           {adv.title}
@@ -1119,10 +1266,12 @@ export const PlayerProfilePage: React.FC = () => {
                           <p className="mt-1 text-xs text-zinc-400">{adv.description}</p>
                         )}
                         <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2 font-mono text-[10px] text-zinc-500 tabular-nums">
-                          <span>
+                          <span className={adv.completed ? 'text-emerald-400' : 'text-zinc-500'}>
                             {adv.completedAtIso
                               ? `Completed ${formatIsoDateShort(adv.completedAtIso)}`
-                              : 'In Progress'}
+                              : adv.completed
+                                ? 'Completed'
+                                : 'In Progress'}
                           </span>
                           {adv.criteriaTotal !== null && (
                             <span>
@@ -1163,6 +1312,63 @@ export const PlayerProfilePage: React.FC = () => {
                       </p>
                     </div>
                   ))
+                )}
+              </div>
+            )}
+
+            {activeTab === 'rivalries' && (
+              <div className="border border-white/10 bg-[#0B0910] p-5">
+                <h2 className="border-b border-white/10 pb-3 font-tight text-base font-bold uppercase tracking-wider text-white">
+                  Head-to-Head Rivalries ({profile.rivalries.length})
+                </h2>
+                {profile.rivalries.length === 0 ? (
+                  <p className="py-10 text-center font-mono text-xs uppercase tracking-wider text-zinc-500">
+                    No head-to-head rivalries recorded yet
+                  </p>
+                ) : (
+                  <div className="mt-3 divide-y divide-white/5 tabular-nums">
+                    {profile.rivalries.map((r) => (
+                      <div
+                        key={r.opponentId}
+                        className="flex flex-wrap items-center justify-between gap-4 py-3.5 text-xs"
+                      >
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigateWithTransition(
+                                r.opponentKind === 'team'
+                                  ? `/teams/${encodeURIComponent(r.opponentId)}`
+                                  : `/players/${encodeURIComponent(r.opponentId)}`,
+                              )
+                            }
+                            className="font-semibold text-white hover:text-purple-300"
+                          >
+                            {r.opponentName}
+                          </button>
+                          <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                            {r.totalEncounters} encounters · Last{' '}
+                            {formatIsoDateShort(r.lastEncounterIso)}
+                            {r.damageDealt !== null &&
+                              ` · Dmg ${formatNullableNumber(r.damageDealt, 1)} / ${formatNullableNumber(r.damageReceived, 1)}`}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-4 font-mono">
+                          <div>
+                            <span className="text-emerald-400">{r.victories}W</span>
+                            {' - '}
+                            <span className="text-rose-400">{r.defeats}L</span>
+                          </div>
+                          {r.ratingGained !== null && (
+                            <span className="text-zinc-400">
+                              +{formatNullableNumber(r.ratingGained)} / -
+                              {formatNullableNumber(r.ratingLost)} ELO
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             )}

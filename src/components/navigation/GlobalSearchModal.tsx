@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X, ArrowRight, User, Shield, LocateFixed } from 'lucide-react';
+import { Search, X, ArrowRight, Shield, LocateFixed, Users } from 'lucide-react';
 import type { GlobalSearchResults } from '../../types/rivalzCore';
 import { rivalzApiClient } from '../../services/rivalzApiClient';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import { MinecraftBannerView } from '../minecraft/MinecraftBannerView';
-import { formatNullableNumber } from '../../utils/security';
+import { MinecraftHeadAvatar } from '../minecraft/MinecraftHeadAvatar';
+import { formatNullableNumber, formatPlaytimeSeconds } from '../../utils/security';
 
 interface GlobalSearchModalProps {
   open: boolean;
@@ -19,8 +20,10 @@ type SearchResultItem =
       subtitle: string;
       path: string;
       jumpPath: string | null;
+      skin: GlobalSearchResults['players'][number]['skin'];
       rankedPosition: number | null;
       elo: number | null;
+      activePlaytimeSeconds: number | null;
       online: boolean;
     }
   | {
@@ -125,9 +128,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             ? `/leaderboards?category=ranked&focus=${encodeURIComponent(p.uuid)}`
             : p.playerElo !== null
               ? `/leaderboards?category=elo&focus=${encodeURIComponent(p.uuid)}`
-              : null,
+              : p.activePlaytimeSeconds !== null && p.activePlaytimeSeconds > 0
+                ? `/leaderboards?category=playtime&focus=${encodeURIComponent(p.uuid)}`
+                : null,
+        skin: p.skin,
         rankedPosition: p.rankedPosition,
         elo: p.playerElo,
+        activePlaytimeSeconds: p.activePlaytimeSeconds,
         online: p.online,
       });
     }
@@ -230,6 +237,14 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               <p className="mt-2 text-xs text-zinc-500">
                 Search across all Rivalz players, historical Minecraft usernames, and teams.
               </p>
+              <button
+                type="button"
+                onClick={() => openPath('/players', 'Players Directory')}
+                className="mt-4 inline-flex items-center gap-2 border border-white/15 bg-black px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-200 transition hover:border-purple-400/50 hover:text-white"
+              >
+                <Users className="h-3.5 w-3.5 text-purple-400" />
+                Browse All Registered Players
+              </button>
             </div>
           )}
 
@@ -272,9 +287,11 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
                     >
                       {item.kind === 'player' ? (
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center border border-white/15 bg-[#171422]">
-                          <User className="h-4 w-4 text-purple-300" />
-                        </div>
+                        <MinecraftHeadAvatar
+                          skin={item.skin}
+                          sizePx={32}
+                          alt={item.title}
+                        />
                       ) : item.banner ? (
                         <MinecraftBannerView
                           banner={item.banner}
@@ -310,11 +327,15 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                     </button>
 
                     <div className="flex shrink-0 items-center gap-2 tabular-nums">
-                      {item.elo !== null && (
+                      {item.elo !== null ? (
                         <span className="font-mono text-xs text-zinc-300">
                           {formatNullableNumber(item.elo)} ELO
                         </span>
-                      )}
+                      ) : item.kind === 'player' && item.activePlaytimeSeconds !== null ? (
+                        <span className="font-mono text-xs text-zinc-400">
+                          {formatPlaytimeSeconds(item.activePlaytimeSeconds)}
+                        </span>
+                      ) : null}
                       {item.jumpPath && (
                         <button
                           type="button"

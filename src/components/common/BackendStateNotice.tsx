@@ -137,7 +137,7 @@ export const BackendStateNotice: React.FC<BackendStateNoticeProps> = ({
           </p>
           {meta?.contractPendingVerification && (
             <p className="font-mono text-[11px] text-zinc-500">
-              Configured API: awaiting live Rivalz Core backend deployment or OpenAPI endpoint verification.
+              Configured API: https://api.rivalzsmp.fun
             </p>
           )}
         </div>

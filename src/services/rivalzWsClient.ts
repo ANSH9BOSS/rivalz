@@ -19,6 +19,7 @@ class RivalzWebSocketClient {
   private ws: WebSocket | null = null;
   private state: WsConnectionState = 'disconnected';
   private revision = 0;
+  private readonly channelRevisions = new Map<string, number>();
   private reconnectAttempts = 0;
   private reconnectTimer: number | null = null;
   private subscriberCount = 0;
@@ -95,12 +96,29 @@ class RivalzWebSocketClient {
 
       socket.onmessage = (msg) => {
         try {
-          const parsed = JSON.parse(String(msg.data)) as RivalzWsEvent;
+          const parsed = JSON.parse(String(msg.data)) as Record<string, unknown>;
           if (!parsed || typeof parsed.type !== 'string') return;
 
-          if (typeof parsed.revision === 'number') {
+          if (parsed.type === 'WELCOME') {
+            const revs =
+              parsed.revisions && typeof parsed.revisions === 'object'
+                ? (parsed.revisions as Record<string, unknown>)
+                : {};
+            let maxRev = this.revision;
+            for (const [channel, val] of Object.entries(revs)) {
+              if (typeof val === 'number' && Number.isFinite(val)) {
+                this.channelRevisions.set(channel, val);
+                if (val > maxRev) maxRev = val;
+              }
+            }
+            this.revision = maxRev;
+            this.setState('connected');
+            this.emit(parsed as unknown as RivalzWsEvent);
+            return;
+          }
+
+          if (typeof parsed.revision === 'number' && Number.isFinite(parsed.revision)) {
             if (this.revision > 0 && parsed.revision > this.revision + 1) {
-              // Missed revisions detected: invalidate caches and reconcile via REST
               const expected = this.revision + 1;
               this.revision = parsed.revision;
               rivalzApiClient.invalidateCache();
@@ -110,14 +128,13 @@ class RivalzWebSocketClient {
                 expectedRevision: expected,
               });
             } else if (parsed.revision <= this.revision && parsed.type !== 'hello') {
-              // Stale out-of-order frame ignored
               return;
             } else {
               this.revision = parsed.revision;
             }
           }
 
-          this.emit(parsed);
+          this.emit(parsed as unknown as RivalzWsEvent);
         } catch {
           // Ignore malformed WS payloads
         }
@@ -144,8 +161,10 @@ class RivalzWebSocketClient {
     if (this.subscriberCount === 0 || isDevFixturesAllowed()) return;
     this.reconnectAttempts += 1;
     this.setState('reconnecting');
-    // Bounded exponential backoff: 1s, 2s, 4s, 8s, 16s, max 30s
-    const delayMs = Math.min(30_000, 1000 * Math.pow(2, Math.min(5, this.reconnectAttempts - 1)));
+    const delayMs = Math.min(
+      30_000,
+      1000 * Math.pow(2, Math.min(5, this.reconnectAttempts - 1)),
+    );
     this.clearReconnectTimer();
     this.reconnectTimer = window.setTimeout(() => {
       if (this.subscriberCount > 0) {
@@ -175,14 +194,11 @@ class RivalzWebSocketClient {
     this.eventListeners.forEach((l) => l(event));
   }
 
-  /**
-   * Explicitly triggers a simulated WebSocket revision update ONLY when isolated
-   * development fixtures are active. No-op in production.
-   */
   public emitDevFixtureEvent(event: RivalzWsEvent): void {
     if (!isDevFixturesAllowed()) return;
-    this.revision = Math.max(this.revision + 1, event.revision);
-    this.emit({ ...event, revision: this.revision });
+    const rev = typeof event.revision === 'number' ? event.revision : 0;
+    this.revision = Math.max(this.revision + 1, rev);
+    this.emit({ ...event, revision: this.revision } as RivalzWsEvent);
   }
 }
 

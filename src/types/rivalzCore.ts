@@ -1,19 +1,22 @@
 /**
  * Rivalz Core Public Read-Only API & WebSocket Types.
  *
- * Notice: The repository did not include RIVALZ_WEBSITE_INTEGRATION_EXPORT;
- * therefore this schema defines a strictly typed, runtime-validated public
- * contract adapter awaiting authoritative OpenAPI / AsyncAPI verification.
+ * Strictly aligned with Rivalz Core OpenAPI 3.0.3 specification
+ * (https://api.rivalzsmp.fun/openapi.json) and production payloads.
  */
 
 export type LeaderboardCategory = 'ranked' | 'elo' | 'playtime' | 'team_elo';
 
 export type SkinModelVariant = 'steve' | 'alex';
 
+export type RawSkinModel = 'SLIM' | 'CLASSIC' | 'UNKNOWN';
+
 export interface PlayerSkinContract {
   uuid: string;
   username: string;
   model: SkinModelVariant;
+  rawModel: RawSkinModel;
+  hasSyncedSkin: boolean;
   skinUrl: string | null;
   capeUrl: string | null;
   updatedAt: string | null;
@@ -28,6 +31,34 @@ export interface DivisionDefinition {
   colorHex: string;
   accentHex: string;
   tierOrder: number;
+  icon?: string | null;
+}
+
+export interface CompetitivePolicySnapshot {
+  competitiveEngineEnabled: boolean;
+  policyVersion: string;
+  startingRating: number;
+  kFactor: number;
+  ratingFloor: number;
+  roundingMode: string;
+  permanentRatings: boolean;
+  tieBreakers: string[];
+  teamClassificationRules: Record<string, boolean>;
+}
+
+export interface IntegrationCapabilityItem {
+  integrationId: string;
+  state: 'AVAILABLE' | 'UNSUPPORTED' | string;
+  pluginName: string;
+  pluginVersion: string | null;
+  apiVersion: string | null;
+  updatedAt: string | null;
+}
+
+export interface IntegrationCapabilitiesSnapshot {
+  serverId: string;
+  competitiveEngineEnabled: boolean;
+  integrations: IntegrationCapabilityItem[];
 }
 
 export interface CompetitiveConfigSnapshot {
@@ -37,22 +68,32 @@ export interface CompetitiveConfigSnapshot {
   eloTrackingStartIso: string | null;
   activityTrackingStartIso: string | null;
   contractVersion: string | null;
+  policy: CompetitivePolicySnapshot | null;
 }
 
 export interface LiveServerTelemetry {
   online: boolean;
+  serverStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN' | string;
+  serverId: string;
+  freshness: 'FRESH' | 'STALE' | 'UNKNOWN' | string;
+  ageSeconds: number | null;
   address: string;
   playersOnline: number | null;
   playersMax: number | null;
   version: string | null;
+  uptimeMs: number | null;
   tps: number | null;
+  tps1m: number | null;
+  tps5m: number | null;
+  tps15m: number | null;
   mspt: number | null;
+  lastHeartbeatAt: string | null;
   lastSyncIso: string | null;
   motd: string | null;
 }
 
 export interface MinecraftStatRegistryEntry {
-  key: string; // e.g., "minecraft:mined:minecraft:obsidian" or "minecraft:custom:minecraft:walk_one_cm"
+  key: string; // e.g., "minecraft:custom/minecraft:walk_one_cm"
   category:
     | 'mined'
     | 'broken'
@@ -69,6 +110,7 @@ export interface MinecraftStatRegistryEntry {
   unit: 'count' | 'cm' | 'ticks' | 'damage' | 'raw';
   iconPath: string | null;
   verifiedCustomAssetId?: string | null;
+  firstObservedAt?: string | null;
 }
 
 export interface TeamBannerLayer {
@@ -108,6 +150,41 @@ export interface RankedPositionSummary {
   }>;
 }
 
+export interface RankedSlotEntry {
+  position: number;
+  occupied: boolean;
+  holderUuid: string | null;
+  holderUsername: string | null;
+  assignedAtIso: string | null;
+  skin: PlayerSkinContract | null;
+  teamId: string | null;
+  perks: {
+    hearts: number | null;
+    xpMultiplier: number | null;
+    potionMultiplier: number | null;
+    extraSlots: number | null;
+    prefix: string | null;
+    suffix: string | null;
+    list: string[];
+  };
+}
+
+export interface RankedLeaderboardBundle {
+  availability: string;
+  totalSlots: number;
+  populatedSlots: number;
+  freshnessAt: string | null;
+  positions: RankedSlotEntry[];
+  entries: LeaderboardPlayerEntry[];
+}
+
+export interface LeaderboardMetaEnvelope<T> {
+  availability: string;
+  ratingEngineActive?: boolean;
+  freshnessAt: string | null;
+  entries: T[];
+}
+
 export interface LeaderboardPlayerEntry {
   position: number;
   uuid: string;
@@ -123,6 +200,8 @@ export interface LeaderboardPlayerEntry {
   kdRatio: number | null;
   divisionProgressPct: number | null;
   activePlaytimeSeconds: number | null;
+  afkPlaytimeSeconds?: number | null;
+  totalOnlineSeconds?: number | null;
   blocksMined: number | null;
   recentForm: Array<'W' | 'L' | 'D'>;
   corruptionId: string | null;
@@ -152,6 +231,44 @@ export interface LeaderboardTeamEntry {
   kills: number | null;
   deaths: number | null;
   kdRatio: number | null;
+}
+
+export interface RegisteredPlayerSummary {
+  uuid: string;
+  uuidKind: string | null;
+  username: string;
+  firstJoinedAtIso: string | null;
+  lastSeenAtIso: string | null;
+  online: boolean;
+  currentRank: number | null;
+  currentTeamId: string | null;
+  skin: PlayerSkinContract;
+  rating: number | null;
+  activePlaytimeSeconds: number | null;
+}
+
+export interface RegisteredPlayersPage {
+  total: number;
+  limit: number;
+  offset: number;
+  items: RegisteredPlayerSummary[];
+}
+
+export interface RegisteredTeamSummary {
+  id: string;
+  name: string;
+  tag: string | null;
+  archived: boolean;
+  teamElo: number | null;
+  memberCount: number;
+  banner: TeamBannerSpec | null;
+}
+
+export interface RegisteredTeamsPage {
+  total: number;
+  limit: number;
+  offset: number;
+  items: RegisteredTeamSummary[];
 }
 
 export interface EloHistoryPoint {
@@ -234,6 +351,8 @@ export interface ActivitySessionRecord {
   endedAtIso: string | null;
   activeSeconds: number;
   afkSeconds: number;
+  state?: string | null;
+  closeReason?: string | null;
 }
 
 export interface PlayerStatValue {
@@ -242,6 +361,10 @@ export interface PlayerStatValue {
   itemId: string;
   displayName: string;
   value: number;
+  importedBaselineValue?: number | null;
+  liveTrackedValue?: number | null;
+  isHistoricalBaseline?: boolean;
+  updatedAtIso?: string | null;
   unit: MinecraftStatRegistryEntry['unit'];
   iconPath: string | null;
   verifiedCustomAssetId?: string | null;
@@ -265,9 +388,11 @@ export interface PlayerAdvancementRecord {
   title: string;
   description: string | null;
   category: string;
+  completed: boolean;
   completedAtIso: string | null;
   criteriaCompleted: number | null;
   criteriaTotal: number | null;
+  source?: string | null;
 }
 
 export interface VerifiedPersonalRecord {
@@ -280,12 +405,16 @@ export interface VerifiedPersonalRecord {
 
 export interface PlayerProfileFull {
   uuid: string;
+  uuidKind?: string | null;
   username: string;
   previousUsernames: string[];
   skin: PlayerSkinContract;
   online: boolean;
   lastRecordedActivityIso: string | null;
   trackingStartedAtIso: string | null;
+  competitiveEngineEnabled?: boolean;
+  accountInitialized?: boolean;
+  corruptionAvailability?: string | null;
   team: (TeamSummaryRef & { role: string | null; joinedAtIso: string | null }) | null;
   corruptionId: string | null;
   ranked: RankedPositionSummary | null;
@@ -348,6 +477,16 @@ export interface PlayerProfileFull {
       eloDelta: number | null;
     }>;
     recentEncounters: CombatEncounterSummary[];
+  };
+  vanillaHighlights?: {
+    blocksMinedTotal: number | null;
+    itemsCraftedTotal: number | null;
+    itemsUsedTotal: number | null;
+    itemsBrokenTotal: number | null;
+    mobsKilledTotal: number | null;
+    vanillaPlayerKills: number | null;
+    vanillaDeaths: number | null;
+    earliestHistoricalBaselineAt: string | null;
   };
   activity: {
     activePlaytimeSeconds: number | null;
@@ -464,6 +603,12 @@ export interface HallOfFameEntry {
   skin: PlayerSkinContract | null;
   banner: TeamBannerSpec | null;
   seasonLabel: string | null;
+  source?: string | null;
+}
+
+export interface HallOfFameBundle {
+  entries: HallOfFameEntry[];
+  emptyCategories: Array<{ key: string; title: string }>;
 }
 
 export interface GlobalSearchResults {
@@ -476,6 +621,7 @@ export interface GlobalSearchResults {
     skin: PlayerSkinContract;
     rankedPosition: number | null;
     playerElo: number | null;
+    activePlaytimeSeconds: number | null;
     teamName: string | null;
   }>;
   teams: Array<{
@@ -506,6 +652,16 @@ export interface ApiResult<T> {
 }
 
 export type RivalzWsEvent =
+  | {
+      type: 'WELCOME';
+      streamId?: string;
+      reconcileViaRest?: boolean;
+      clientId?: string;
+      defaultChannels?: string[];
+      revisions?: Record<string, number>;
+      timestamp?: string;
+      revision?: number;
+    }
   | {
       type: 'hello';
       revision: number;

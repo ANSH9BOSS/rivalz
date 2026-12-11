@@ -129,6 +129,7 @@ const SPATIAL_MENU_ENTRIES: SpatialMenuItem[] = [
 ];
 
 const SECONDARY_LINKS = [
+  { path: '/players', label: 'Players' },
   { path: '/hall-of-fame', label: 'Hall of Fame' },
   { path: '/compare', label: 'Compare' },
   { path: '/status', label: 'Server Status' },

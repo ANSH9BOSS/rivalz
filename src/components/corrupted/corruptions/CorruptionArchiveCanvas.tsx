@@ -19,7 +19,6 @@ import {
   CORRUPTION_STAGE_FRAG,
   CORRUPTION_STAGE_VERT,
 } from './corruptionShaders';
-import { minecraftAssetEngine } from '../../../engine/minecraft/MinecraftAssetRegistry';
 import { stepPointerAccentLight } from '../../../engine/interaction/PointerLightingController';
 import { attachWebGLContextSafety } from '../../../engine/rendering/webglContextSafety';
 import {
@@ -323,119 +322,6 @@ const ArchiveShaderBackdrop: React.FC<{
         depthTest={false}
       />
     </mesh>
-  );
-};
-
-/**
- * Grounded Minecraft obsidian, blackstone, crying-obsidian & reinforced-deepslate
- * curved archive architecture sitting discreetly beneath & behind the 27 slots.
- */
-const MinecraftCurvedVaultEnvironment: React.FC<{
-  engineRef: React.MutableRefObject<ArchiveEngineState>;
-  isMobile: boolean;
-}> = ({ engineRef, isMobile }) => {
-  const obsidianMat = useMemo(
-    () =>
-      minecraftAssetEngine.getBlockMaterial('minecraft:obsidian', {
-        repeat: [6, 1],
-        roughness: 0.44,
-        metalness: 0.56,
-      }),
-    [],
-  );
-  const blackstoneMat = useMemo(
-    () =>
-      minecraftAssetEngine.getBlockMaterial('minecraft:blackstone', {
-        repeat: [8, 1],
-        roughness: 0.58,
-        metalness: 0.34,
-      }),
-    [],
-  );
-  const deepslateMat = useMemo(
-    () =>
-      minecraftAssetEngine.getBlockMaterial('minecraft:reinforced_deepslate', {
-        repeat: [1, 2],
-        roughness: 0.52,
-        metalness: 0.42,
-      }),
-    [],
-  );
-  const cryingMat = useMemo(
-    () =>
-      minecraftAssetEngine.getBlockMaterial('minecraft:crying_obsidian', {
-        repeat: [1, 2],
-        roughness: 0.34,
-        metalness: 0.62,
-        emissiveHex: '#9D4EDD',
-        emissiveIntensity: 0.25,
-      }),
-    [],
-  );
-
-  const ringAccentMatRef = useRef<THREE.MeshStandardMaterial>(null);
-
-  useFrame(() => {
-    if (!ringAccentMatRef.current) return;
-    const modS = ((engineRef.current.s % ARCHIVE_COUNT) + ARCHIVE_COUNT) % ARCHIVE_COUNT;
-    const idxA = Math.floor(modS) % ARCHIVE_COUNT;
-    const idxB = (idxA + 1) % ARCHIVE_COUNT;
-    const frac = modS - Math.floor(modS);
-    _colA.set(ARCHIVE_CORRUPTIONS[idxA].accentHex);
-    _colB.set(ARCHIVE_CORRUPTIONS[idxB].accentHex);
-    _colA.lerp(_colB, frac);
-    ringAccentMatRef.current.color.copy(_colA);
-    ringAccentMatRef.current.emissive.copy(_colA);
-    cryingMat.emissive.copy(_colA);
-  });
-
-  const baseY = isMobile ? -1.42 : -1.56;
-
-  return (
-    <group>
-      {/* Curved obsidian & blackstone stepped exhibition arc beneath the carousel */}
-      <group position={[0, baseY, -1.35]}>
-        <mesh material={blackstoneMat} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <ringGeometry args={[1.65, 5.2, 48, 1, Math.PI * 0.12, Math.PI * 0.76]} />
-        </mesh>
-        <mesh
-          material={obsidianMat}
-          position={[0, 0.04, 0.1]}
-          rotation={[-Math.PI / 2, 0, 0]}
-          receiveShadow
-        >
-          <ringGeometry args={[2.1, 4.15, 48, 1, Math.PI * 0.16, Math.PI * 0.68]} />
-        </mesh>
-        <mesh position={[0, 0.055, 0.12]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[2.08, 2.13, 48, 1, Math.PI * 0.16, Math.PI * 0.68]} />
-          <meshStandardMaterial
-            ref={ringAccentMatRef}
-            color="#9D4EDD"
-            emissive="#9D4EDD"
-            emissiveIntensity={0.85}
-            roughness={0.25}
-            metalness={0.8}
-          />
-        </mesh>
-      </group>
-
-      {/* Distant flanking reinforced deepslate & crying obsidian archive anchors */}
-      {!isMobile &&
-        [-1, 1].map((side) => (
-          <group
-            key={side}
-            position={[side * 5.6, -0.35, -5.8]}
-            rotation={[0, side * -0.28, 0]}
-          >
-            <mesh material={deepslateMat} position={[0, 0, 0]}>
-              <boxGeometry args={[0.78, 3.6, 0.78]} />
-            </mesh>
-            <mesh material={cryingMat} position={[side * -0.26, 0.35, 0.3]}>
-              <boxGeometry args={[0.32, 1.85, 0.32]} />
-            </mesh>
-          </group>
-        ))}
-    </group>
   );
 };
 
@@ -1006,11 +892,6 @@ const CurvedArchiveRig: React.FC<
         intensity={4.2}
         distance={11}
         color="#9D4EDD"
-      />
-
-      <MinecraftCurvedVaultEnvironment
-        engineRef={engineRef}
-        isMobile={isMobile}
       />
 
       <DynamicEnvironmentalParticles

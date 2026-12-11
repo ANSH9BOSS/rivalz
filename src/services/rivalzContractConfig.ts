@@ -1,10 +1,8 @@
 /**
- * Configurable Rivalz Core Endpoint & Environment Contract Adapter.
+ * Authoritative Rivalz Core Production Endpoint & Environment Configuration.
  *
- * IMPORTANT: RIVALZ_WEBSITE_INTEGRATION_EXPORT was not provided in the workspace.
- * Endpoint paths below are isolated in one configuration module so that when the
- * authoritative OpenAPI / WebSocket specification is supplied, only this adapter
- * needs verification/alignment without touching UI or 3D components.
+ * Exclusively connects to https://api.rivalzsmp.fun and wss://api.rivalzsmp.fun/ws
+ * per OpenAPI 3.0.3 contract (/api/v1/*). Never references internal/ingest/bridge routes.
  */
 
 const rawApiBase =
@@ -24,11 +22,6 @@ const rawWsBase =
 export const DEV_FIXTURES_STORAGE_KEY = 'rivalz.dev.isolated_fixtures';
 
 export const RIVALZ_CORE_CONFIG = {
-  /**
-   * Proposed production API: https://api.rivalzsmp.fun
-   * Uses explicit VITE_RIVALZ_API_BASE_URL when supplied, or defaults to
-   * https://api.rivalzsmp.fun in production.
-   */
   apiBaseUrl: rawApiBase || 'https://api.rivalzsmp.fun',
   hasExplicitApiBaseUrl: rawApiBase.length > 0,
   wsUrl:
@@ -36,15 +29,14 @@ export const RIVALZ_CORE_CONFIG = {
     (rawApiBase
       ? `${rawApiBase.replace(/^http/, 'ws')}/ws`
       : 'wss://api.rivalzsmp.fun/ws'),
-  contractVerifiedFromExport: false,
-  requestTimeoutMs: 6500,
+  contractVerifiedFromExport: true,
+  requestTimeoutMs: 7500,
   cacheTtlMs: 15_000,
   staleThresholdMs: 90_000,
   maxRetries: 2,
 };
 
 export function isDevFixturesAllowed(): boolean {
-  // Strictly prohibited in production builds.
   if (typeof import.meta !== 'undefined' && import.meta.env?.PROD) {
     return false;
   }
@@ -77,22 +69,86 @@ export function setDevFixturesPreference(enabled: boolean): void {
 }
 
 export const RIVALZ_API_PATHS = {
-  healthAndStatus: '/v1/public/status',
-  competitiveConfig: '/v1/public/config',
-  statisticsRegistry: '/v1/public/statistics/registry',
-  leaderboards: (category: string) =>
-    `/v1/public/leaderboards/${encodeURIComponent(category)}`,
-  playerProfile: (identifier: string) =>
-    `/v1/public/players/${encodeURIComponent(identifier)}`,
-  encounterDetail: (encounterId: string) =>
-    `/v1/public/encounters/${encodeURIComponent(encounterId)}`,
+  serverStatus: '/api/v1/server/status',
+  integrations: '/api/v1/integrations',
+  integrationCapabilities: '/api/v1/integrations/capabilities',
+  competitiveDivisions: '/api/v1/competitive/divisions',
+  competitivePolicy: '/api/v1/competitive/policy',
+  statisticsRegistry: (limit = 100, offset = 0) =>
+    `/api/v1/statistics/registry?limit=${limit}&offset=${offset}`,
+
+  leaderboards: {
+    ranked: '/api/v1/leaderboards/ranked',
+    elo: '/api/v1/leaderboards/elo',
+    playtime: (period = 'all') =>
+      `/api/v1/leaderboards/playtime?period=${encodeURIComponent(period)}`,
+    teams: '/api/v1/leaderboards/teams',
+  },
+
+  players: (search = '', limit = 50, offset = 0) => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    params.set('limit', String(limit));
+    params.set('offset', String(offset));
+    return `/api/v1/players?${params.toString()}`;
+  },
+  playerProfile: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}`,
+  playerStatistics: (uuid: string, limit = 500, offset = 0) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/statistics?limit=${limit}&offset=${offset}`,
+  playerCombat: (uuid: string, limit = 25, offset = 0) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/combat?limit=${limit}&offset=${offset}`,
+  playerPlaytime: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/playtime`,
+  playerAdvancements: (uuid: string, limit = 200, offset = 0) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/advancements?limit=${limit}&offset=${offset}`,
+  playerRankHistory: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/rank-history`,
+  playerEloHistory: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/elo-history`,
+  playerTeamHistory: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/team-history`,
+  playerRecords: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/records`,
+  playerAnalytics: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/analytics`,
+  playerCompetitive: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/competitive`,
+  playerRivalries: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/rivalries`,
+  playerSkin: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/skin`,
+
+  teams: (search = '', includeArchived = true, limit = 50, offset = 0) => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set('search', search.trim());
+    params.set('includeArchived', String(includeArchived));
+    params.set('limit', String(limit));
+    params.set('offset', String(offset));
+    return `/api/v1/teams?${params.toString()}`;
+  },
   teamProfile: (teamId: string) =>
-    `/v1/public/teams/${encodeURIComponent(teamId)}`,
-  comparePlayers: (leftId: string, rightId: string) =>
-    `/v1/public/compare/players?left=${encodeURIComponent(leftId)}&right=${encodeURIComponent(rightId)}`,
-  compareTeams: (leftId: string, rightId: string) =>
-    `/v1/public/compare/teams?left=${encodeURIComponent(leftId)}&right=${encodeURIComponent(rightId)}`,
-  hallOfFame: '/v1/public/hall-of-fame',
-  search: (query: string) =>
-    `/v1/public/search?q=${encodeURIComponent(query)}`,
+    `/api/v1/teams/${encodeURIComponent(teamId)}`,
+  teamMembers: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/members`,
+  teamStatistics: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/statistics`,
+  teamCombat: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/combat`,
+  teamEloHistory: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/elo-history`,
+  teamMembershipHistory: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/membership-history`,
+  teamRivalries: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/rivalries`,
+  teamAnalytics: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/analytics`,
+  teamCompetitive: (teamId: string) =>
+    `/api/v1/teams/${encodeURIComponent(teamId)}/competitive`,
+
+  comparePlayers: (uuidA: string, uuidB: string) =>
+    `/api/v1/comparisons/players?a=${encodeURIComponent(uuidA)}&b=${encodeURIComponent(uuidB)}`,
+  compareTeams: (teamA: string, teamB: string) =>
+    `/api/v1/comparisons/teams?a=${encodeURIComponent(teamA)}&b=${encodeURIComponent(teamB)}`,
+  hallOfFame: '/api/v1/hall-of-fame',
 };
