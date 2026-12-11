@@ -8,6 +8,8 @@ import {
   ArrowUpRight,
   Award,
   Camera,
+  Clock,
+  Download,
   Swords,
   TrendingUp,
   Crown,
@@ -36,6 +38,7 @@ import type {
 import { CORRUPTION_ENTRIES } from '../data/corruptionRegistry';
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import { rivalzWsClient } from '../services/rivalzWsClient';
+import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
 import type { CharacterPoseMode } from '../engine/minecraft/MinecraftSkinEngine';
 import type {
   StageCameraPreset,
@@ -57,6 +60,7 @@ import {
   VirtualizedItemStatsTable,
   VirtualizedWorldStatsTable,
 } from '../components/profiles/VirtualizedStatsTable';
+import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import {
   formatIsoDateShort,
@@ -64,6 +68,7 @@ import {
   formatNullableNumber,
   formatPlaytimeSeconds,
 } from '../utils/security';
+import { downloadPlayerCareerCard } from '../utils/sharePosterGenerator';
 import { setRouteSeo } from '../utils/seo';
 
 type ProfileTab =
@@ -77,7 +82,8 @@ type ProfileTab =
   | 'items'
   | 'advancements'
   | 'records'
-  | 'rivalries';
+  | 'rivalries'
+  | 'timeline';
 
 const TABS: Array<{ id: ProfileTab; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Overview', icon: <Sparkles className="h-3.5 w-3.5" /> },
@@ -91,6 +97,7 @@ const TABS: Array<{ id: ProfileTab; label: string; icon: React.ReactNode }> = [
   { id: 'advancements', label: 'Advancements', icon: <Award className="h-3.5 w-3.5" /> },
   { id: 'records', label: 'Records', icon: <Trophy className="h-3.5 w-3.5" /> },
   { id: 'rivalries', label: 'Rivalries', icon: <Users className="h-3.5 w-3.5" /> },
+  { id: 'timeline', label: 'Timeline', icon: <Clock className="h-3.5 w-3.5" /> },
 ];
 
 function isValidTab(raw: string | null): raw is ProfileTab {
@@ -101,6 +108,8 @@ export const PlayerProfilePage: React.FC = () => {
   const { identifier = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const { navigateWithTransition } = useRouteTransition();
+  const { preservedStateRef, updatePreservedState } = useCinematicDirector();
+  const [exportingCard, setExportingCard] = useState(false);
 
   const initialTabParam = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<ProfileTab>(
@@ -311,6 +320,150 @@ export const PlayerProfilePage: React.FC = () => {
     }
   };
 
+  const handleExportCareerCard = async () => {
+    if (!profile || exportingCard) return;
+    setExportingCard(true);
+    try {
+      await downloadPlayerCareerCard(profile);
+    } finally {
+      setExportingCard(false);
+    }
+  };
+
+  const handleComparePlayer = () => {
+    if (!profile) return;
+    const prev = preservedStateRef.current;
+    if (
+      prev.compareMode === 'players' &&
+      prev.compareLeftId &&
+      prev.compareLeftId.toLowerCase() !== profile.uuid.toLowerCase()
+    ) {
+      const left = prev.compareLeftId;
+      updatePreservedState({ compareRightId: profile.uuid });
+      navigateWithTransition(
+        `/compare?mode=players&a=${encodeURIComponent(left)}&b=${encodeURIComponent(profile.uuid)}`,
+      );
+    } else {
+      updatePreservedState({
+        compareMode: 'players',
+        compareLeftId: profile.uuid,
+        compareRightId: '',
+      });
+      navigateWithTransition(
+        `/compare?mode=players&a=${encodeURIComponent(profile.uuid)}`,
+      );
+    }
+  };
+
+  const careerTimeline = useMemo(() => {
+    if (!profile) return [];
+    const events: Array<{
+      id: string;
+      timestampIso: string;
+      tsMs: number;
+      kind: 'ELO' | 'RANK' | 'TEAM' | 'COMBAT' | 'ADVANCEMENT';
+      title: string;
+      detail: string;
+      accentClass: string;
+    }> = [];
+
+    for (const pt of profile.elo.history) {
+      if (!pt.timestampIso) continue;
+      const ms = Date.parse(pt.timestampIso);
+      if (!Number.isFinite(ms)) continue;
+      const deltaStr =
+        pt.delta !== undefined && pt.delta !== null
+          ? ` (${pt.delta >= 0 ? '+' : ''}${pt.delta})`
+          : '';
+      events.push({
+        id: `elo-${pt.timestampIso}-${pt.elo}`,
+        timestampIso: pt.timestampIso,
+        tsMs: ms,
+        kind: 'ELO',
+        title: `ELO updated to ${formatNullableNumber(pt.elo)}${deltaStr}`,
+        detail:
+          pt.note ||
+          (pt.eventType ? `${pt.eventType.toUpperCase()} event` : null) ||
+          'Competitive rating event',
+        accentClass: 'text-[#A855F7]',
+      });
+    }
+
+    for (let i = 0; i < profile.rankHistory.length; i++) {
+      const rh = profile.rankHistory[i];
+      const ms = Date.parse(rh.timestampIso);
+      if (!Number.isFinite(ms)) continue;
+      events.push({
+        id: `rank-${rh.timestampIso}-${i}`,
+        timestampIso: rh.timestampIso,
+        tsMs: ms,
+        kind: 'RANK',
+        title: `RankedSMPX #${rh.fromRank ?? '?'} → #${rh.toRank}`,
+        detail: rh.reason || 'Hierarchy assignment',
+        accentClass: 'text-[#F2BC45]',
+      });
+    }
+
+    for (let i = 0; i < profile.teamHistory.length; i++) {
+      const th = profile.teamHistory[i];
+      const tsIso = th.leftAtIso || th.joinedAtIso;
+      if (!tsIso) continue;
+      const ms = Date.parse(tsIso);
+      if (!Number.isFinite(ms)) continue;
+      events.push({
+        id: `team-${th.teamId}-${tsIso}-${i}`,
+        timestampIso: tsIso,
+        tsMs: ms,
+        kind: 'TEAM',
+        title: `${th.action.toUpperCase()} ${th.teamTag ? `[${th.teamTag}] ` : ''}${th.teamName}`,
+        detail: [th.role, th.reason].filter(Boolean).join(' · ') || 'Roster record',
+        accentClass: 'text-sky-400',
+      });
+    }
+
+    for (const enc of profile.combat.recentEncounters) {
+      const ms = Date.parse(enc.occurredAtIso);
+      if (!Number.isFinite(ms)) continue;
+      const eloStr =
+        enc.playerEloDelta !== null
+          ? `${enc.playerEloDelta >= 0 ? '+' : ''}${enc.playerEloDelta} ELO`
+          : enc.rated
+            ? 'Rated'
+            : 'Unrated';
+      events.push({
+        id: `enc-${enc.id}`,
+        timestampIso: enc.occurredAtIso,
+        tsMs: ms,
+        kind: 'COMBAT',
+        title: `${enc.outcome.toUpperCase()} vs ${enc.opponentUsername || `${enc.participantCount} Fighters`}`,
+        detail: `${enc.finalWeaponName || 'Unknown Weapon'} · ${eloStr}`,
+        accentClass:
+          enc.outcome === 'victory'
+            ? 'text-emerald-400'
+            : enc.outcome === 'defeat'
+              ? 'text-rose-400'
+              : 'text-zinc-300',
+      });
+    }
+
+    for (const adv of profile.advancements) {
+      if (!adv.completedAtIso) continue;
+      const ms = Date.parse(adv.completedAtIso);
+      if (!Number.isFinite(ms)) continue;
+      events.push({
+        id: `adv-${adv.id}`,
+        timestampIso: adv.completedAtIso,
+        tsMs: ms,
+        kind: 'ADVANCEMENT',
+        title: `Completed ${adv.title}`,
+        detail: adv.description || adv.category,
+        accentClass: 'text-emerald-300',
+      });
+    }
+
+    return events.sort((a, b) => b.tsMs - a.tsMs);
+  }, [profile]);
+
   return (
     <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-8">
@@ -320,7 +473,7 @@ export const PlayerProfilePage: React.FC = () => {
             onClick={() =>
               navigateWithTransition('/leaderboards')
             }
-            className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-zinc-400 transition hover:text-white"
+            className="inline-flex min-h-[44px] items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-zinc-400 transition hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Dominion
@@ -330,20 +483,25 @@ export const PlayerProfilePage: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  navigateWithTransition(
-                    `/compare?mode=players&a=${encodeURIComponent(profile.uuid)}`,
-                  )
-                }
-                className="flex items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
+                onClick={handleComparePlayer}
+                className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
               >
                 <GitCompare className="h-3.5 w-3.5 text-purple-400" />
                 Compare Player
               </button>
               <button
                 type="button"
+                disabled={exportingCard}
+                onClick={() => void handleExportCareerCard()}
+                className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5 text-purple-300" />
+                {exportingCard ? 'Exporting...' : 'Career Card PNG'}
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleCopyShareUrl()}
-                className="flex items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
+                className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
               >
                 {copiedUrl ? (
                   <>
@@ -634,10 +792,10 @@ export const PlayerProfilePage: React.FC = () => {
               </div>
             </section>
 
-            {/* 10 Minimal Editorial Profile Category Tabs */}
+            {/* 12 Minimal Editorial Profile Category Tabs */}
             <nav
               aria-label="Player statistics categories"
-              className="flex flex-wrap gap-x-6 gap-y-2 border-b border-white/[0.1]"
+              className="flex flex-nowrap gap-x-5 overflow-x-auto border-b border-white/[0.1] sm:flex-wrap sm:gap-x-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {TABS.map((t) => {
                 const active = activeTab === t.id;
@@ -647,7 +805,7 @@ export const PlayerProfilePage: React.FC = () => {
                     type="button"
                     onClick={() => handleTabChange(t.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`relative flex items-center gap-2 pb-3 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
+                    className={`relative flex min-h-[44px] shrink-0 items-center gap-2 pb-2 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
                       active
                         ? 'text-white'
                         : 'text-zinc-500 hover:text-zinc-200'
@@ -808,6 +966,7 @@ export const PlayerProfilePage: React.FC = () => {
                       formattedValue: `${w.uses} uses`,
                       subLabel:
                         w.kills !== null ? `${w.kills} kills` : undefined,
+                      iconUrl: minecraftAssetEngine.getSpriteUrl(w.weaponId),
                     }))}
                   />
                 </div>
@@ -882,6 +1041,7 @@ export const PlayerProfilePage: React.FC = () => {
                       value: w.uses,
                       formattedValue: `${w.uses} uses`,
                       subLabel: `Kills: ${formatNullableNumber(w.kills)} · Damage: ${formatNullableNumber(w.damageDealt, 1)}`,
+                      iconUrl: minecraftAssetEngine.getSpriteUrl(w.weaponId),
                     }))}
                   />
 
@@ -1598,6 +1758,54 @@ export const PlayerProfilePage: React.FC = () => {
                       </div>
                     ))}
                   </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'timeline' && (
+              <div className="border border-white/10 bg-[#0B0910] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <h2 className="font-tight text-base font-bold uppercase tracking-wider text-white">
+                    Verified Career Timeline ({careerTimeline.length} Events)
+                  </h2>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-500">
+                    Chronological ELO · Ranked · Team · Combat · Advancements
+                  </span>
+                </div>
+                {careerTimeline.length === 0 ? (
+                  <p className="py-10 text-center font-mono text-xs uppercase tracking-wider text-zinc-500">
+                    No timestamped career events recorded yet
+                  </p>
+                ) : (
+                  <ul className="mt-3 divide-y divide-white/[0.06] text-xs tabular-nums">
+                    {careerTimeline.map((ev) => (
+                      <li
+                        key={ev.id}
+                        className="flex flex-wrap items-baseline justify-between gap-3 py-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span
+                              className={`font-mono text-[10px] font-bold uppercase tracking-[0.16em] ${ev.accentClass}`}
+                            >
+                              {ev.kind}
+                            </span>
+                            <span className="font-semibold text-white">
+                              {ev.title}
+                            </span>
+                          </div>
+                          {ev.detail && (
+                            <p className="mt-0.5 text-[11px] text-zinc-400">
+                              {ev.detail}
+                            </p>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono text-[11px] text-zinc-500">
+                          {formatIsoDateTime(ev.timestampIso)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </div>
             )}

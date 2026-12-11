@@ -19,8 +19,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -28,9 +28,49 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      sourcemap: false,
+      chunkSizeWarningLimit: 750,
+      rolldownOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+            if (
+              id.includes('/react/') ||
+              id.includes('/react-dom/') ||
+              id.includes('/react-router-dom/') ||
+              id.includes('/react-router/') ||
+              id.includes('/scheduler/')
+            ) {
+              return 'react-vendor';
+            }
+            if (
+              id.includes('/three/') ||
+              id.includes('/@react-three/') ||
+              id.includes('/three-stdlib/') ||
+              id.includes('/troika-')
+            ) {
+              return 'three-vendor';
+            }
+            if (
+              id.includes('/gsap/') ||
+              id.includes('/motion/') ||
+              id.includes('/framer-motion/') ||
+              id.includes('/lenis/')
+            ) {
+              return 'motion-vendor';
+            }
+            if (id.includes('/lucide-react/')) {
+              return 'icons-vendor';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

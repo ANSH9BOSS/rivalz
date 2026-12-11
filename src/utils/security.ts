@@ -12,6 +12,14 @@ const ALLOWED_TEXTURE_HOSTS = new Set([
   'cdn.rivalzsmp.fun',
 ]);
 
+function isLocalHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]'
+  );
+}
+
 export function sanitizeDisplayText(
   raw: unknown,
   fallback = 'Unknown',
@@ -32,6 +40,25 @@ export function sanitizeIdentifier(raw: unknown): string {
   return raw.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64);
 }
 
+export function sanitizeCompareMode(raw: unknown): 'players' | 'teams' {
+  return raw === 'teams' ? 'teams' : 'players';
+}
+
+export function clampPagination(
+  limit: number,
+  offset: number,
+  maxLimit = 100,
+  defaultLimit = 50,
+): { limit: number; offset: number } {
+  const safeLimit = Number.isFinite(limit)
+    ? Math.max(1, Math.min(maxLimit, Math.floor(limit)))
+    : defaultLimit;
+  const safeOffset = Number.isFinite(offset)
+    ? Math.max(0, Math.min(50_000, Math.floor(offset)))
+    : 0;
+  return { limit: safeLimit, offset: safeOffset };
+}
+
 export function sanitizeSafeAssetUrl(
   raw: unknown,
   extraAllowedOrigin?: string | null,
@@ -42,35 +69,52 @@ export function sanitizeSafeAssetUrl(
 
   // Allow safe internal relative asset paths
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
-    if (trimmed.includes('..')) return null;
+    if (trimmed.includes('..') || trimmed.includes('\\')) return null;
     return trimmed;
   }
 
   // Block javascript:, data:text/html, vbscript:, etc.
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return null;
+    const localHost = isLocalHostname(parsed.hostname);
+    if (parsed.protocol !== 'https:' && !(localHost && parsed.protocol === 'http:')) {
+      if (parsed.hostname === 'textures.minecraft.net' && parsed.protocol === 'http:') {
+        parsed.protocol = 'https:';
+      } else {
+        return null;
+      }
     }
     if (extraAllowedOrigin) {
       try {
-        const apiHost = new URL(extraAllowedOrigin).hostname;
-        if (parsed.hostname === apiHost) return parsed.toString();
+        const apiUrl = new URL(extraAllowedOrigin);
+        if (parsed.hostname === apiUrl.hostname) {
+          if (!localHost && parsed.protocol !== 'https:') return null;
+          return parsed.toString();
+        }
       } catch {
         // ignore invalid origin
       }
     }
     if (ALLOWED_TEXTURE_HOSTS.has(parsed.hostname)) {
-      if (parsed.hostname === 'textures.minecraft.net' && parsed.protocol === 'http:') {
-        parsed.protocol = 'https:';
-      }
       return parsed.toString();
     }
-    // In local dev or explicit API host, allow same-origin
     if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
       return parsed.toString();
     }
     return null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeSafeExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    return parsed.toString();
   } catch {
     return null;
   }

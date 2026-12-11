@@ -133,6 +133,7 @@ const SECONDARY_LINKS = [
   { path: '/teams', label: 'Teams' },
   { path: '/hall-of-fame', label: 'Hall of Fame' },
   { path: '/compare', label: 'Compare' },
+  { path: '/activity', label: 'Live Activity' },
   { path: '/status', label: 'Server Status' },
   { path: '/apply', label: 'Apply' },
   { path: '/kit-rules', label: 'Kit Rules' },
@@ -306,7 +307,7 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
             }}
           />
 
-          <div className="relative z-10 mx-auto flex min-h-[calc(100%-2px)] max-w-[1360px] flex-col justify-between px-5 py-6 md:px-10 md:py-8">
+          <div className="relative z-10 mx-auto flex min-h-[calc(100%-2px)] max-w-[1360px] flex-col justify-between px-5 pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.5rem+var(--safe-bottom))] md:px-10 md:py-8">
             {/* Top Bar inside Spatial Menu */}
             <div className="flex items-center justify-between pb-5 border-b border-white/[0.08]">
               <Link
@@ -327,7 +328,7 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                 data-cursor="close"
                 data-cursor-label="Close"
                 aria-label="Close navigation menu"
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-[#F4F2F7] border border-white/15 hover:border-[#8429E8] transition-colors min-h-[40px] rivalz-focus"
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium text-[#F4F2F7] border border-white/15 hover:border-[#8429E8] transition-colors min-h-[44px] rivalz-focus"
               >
                 <X size={15} />
                 <span>Close</span>
@@ -712,14 +713,14 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
 
             {/* Quiet Bottom Utility Strip (Desktop secondary pages & Mobile controls) */}
             <div className="flex flex-wrap items-center justify-between gap-4 pt-5 border-t border-white/[0.08] text-xs">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                 {SECONDARY_LINKS.map((sec) => (
                   <Link
                     key={sec.path}
                     to={sec.path}
                     onMouseEnter={() => prefetchRoute(sec.path)}
                     onClick={(e) => handleMenuNavigate(e, sec.path)}
-                    className="text-[#8E8B98] hover:text-[#F4F2F7] transition-colors rivalz-focus"
+                    className="inline-flex min-h-[40px] items-center text-[#8E8B98] hover:text-[#F4F2F7] transition-colors rivalz-focus"
                   >
                     {sec.label}
                   </Link>
@@ -728,7 +729,7 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                 <button
                   type="button"
                   onClick={toggleMute}
-                  className="lg:hidden inline-flex items-center gap-1.5 text-[#A4A0AC] hover:text-[#F4F2F7]"
+                  className="lg:hidden inline-flex min-h-[44px] items-center gap-1.5 text-[#A4A0AC] hover:text-[#F4F2F7]"
                 >
                   {preferences.muted ? (
                     <VolumeX size={13} />
@@ -749,7 +750,7 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                       GRAPHICS_OPTIONS[(curIdx + 1) % GRAPHICS_OPTIONS.length];
                     setManualOverride(next.id);
                   }}
-                  className="lg:hidden inline-flex items-center gap-1.5 text-[#A4A0AC] hover:text-[#F4F2F7]"
+                  className="lg:hidden inline-flex min-h-[44px] items-center gap-1.5 text-[#A4A0AC] hover:text-[#F4F2F7]"
                 >
                   <Monitor size={13} />
                   <span>{qualityLevel}</span>

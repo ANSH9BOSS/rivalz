@@ -16,6 +16,7 @@ import type {
 } from '../../types/rivalzCore';
 import {
   createMinecraftSkinRig,
+  getSharedContactShadowTexture,
   type CharacterPoseMode,
   type MinecraftSkinRigHandle,
 } from '../../engine/minecraft/MinecraftSkinEngine';
@@ -166,26 +167,6 @@ const SCRATCH_RAYCASTER = new THREE.Raycaster();
 SCRATCH_RAYCASTER.layers.set(1);
 const SCRATCH_NDC = new THREE.Vector2();
 const SCRATCH_WORLD_VEC = new THREE.Vector3();
-
-function createContactShadowTexture(): THREE.CanvasTexture {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const half = size / 2;
-  const grad = ctx.createRadialGradient(half, half, 8, half, half, half);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.88)');
-  grad.addColorStop(0.42, 'rgba(0, 0, 0, 0.45)');
-  grad.addColorStop(0.76, 'rgba(0, 0, 0, 0.12)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 function createStudioFloorGlowTexture(): THREE.CanvasTexture {
   const size = 256;
@@ -403,7 +384,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     };
   }, [gl, scene, camera, captureCallbackRef]);
 
-  const contactShadowTex = useMemo(() => createContactShadowTexture(), []);
+  const contactShadowTex = useMemo(() => getSharedContactShadowTexture(), []);
   const floorGlowTex = useMemo(() => createStudioFloorGlowTexture(), []);
   const sharedContactShadowGeo = useMemo(() => new THREE.PlaneGeometry(1.18, 1.18), []);
   const sharedContactShadowMat = useMemo(
@@ -420,10 +401,9 @@ const DominionScene: React.FC<DominionSceneProps> = ({
     return () => {
       sharedContactShadowGeo.dispose();
       sharedContactShadowMat.dispose();
-      contactShadowTex.dispose();
       floorGlowTex.dispose();
     };
-  }, [contactShadowTex, floorGlowTex, sharedContactShadowGeo, sharedContactShadowMat]);
+  }, [floorGlowTex, sharedContactShadowGeo, sharedContactShadowMat]);
 
   useEffect(() => {
     if (resetYawSignal > 0) {
@@ -1253,15 +1233,39 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
     const { capabilities, isPageVisible } = usePerformance();
     const [contextLost, setContextLost] = useState(false);
     const [hoveredCallout, setHoveredCallout] = useState<HoveredMemberCallout | null>(null);
+    const [isInView, setIsInView] = useState(true);
 
+    const containerRef = useRef<HTMLDivElement>(null);
     const pointerRef = useRef({ x: 0, y: 0, inside: false });
     const dragYawRef = useRef(DEFAULT_HERO_YAW);
     const dragVelocityRef = useRef(0);
     const isDraggingRef = useRef(false);
-    const dragStartRef = useRef({ x: 0, lastX: 0, movedPx: 0 });
+    const dragStartRef = useRef<{
+      x: number;
+      y: number;
+      lastX: number;
+      movedPx: number;
+      axisLocked: 'none' | 'horizontal' | 'vertical';
+    }>({ x: 0, y: 0, lastX: 0, movedPx: 0, axisLocked: 'none' });
     const clickPickQueueRef = useRef<{ ndcX: number; ndcY: number } | null>(null);
     const captureCallbackRef = useRef<((filename: string) => boolean) | null>(null);
     const pinchDistRef = useRef<number | null>(null);
+
+    useEffect(() => {
+      const el = containerRef.current;
+      if (!el || typeof IntersectionObserver === 'undefined') return;
+      const obs = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (entry) {
+            setIsInView(entry.isIntersecting);
+          }
+        },
+        { rootMargin: '120px' },
+      );
+      obs.observe(el);
+      return () => obs.disconnect();
+    }, []);
 
     useImperativeHandle(
       ref,
@@ -1289,6 +1293,7 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
 
     return (
       <div
+        ref={containerRef}
         className={`relative h-full w-full touch-pan-y select-none ${
           hoveredCallout ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
         }`}
@@ -1325,10 +1330,16 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
           pinchDistRef.current = null;
         }}
         onPointerDown={(e) => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
           isDraggingRef.current = true;
           dragVelocityRef.current = 0;
-          dragStartRef.current = { x: e.clientX, lastX: e.clientX, movedPx: 0 };
+          dragStartRef.current = {
+            x: e.clientX,
+            y: e.clientY,
+            lastX: e.clientX,
+            movedPx: 0,
+            axisLocked: e.pointerType === 'mouse' ? 'horizontal' : 'none',
+          };
         }}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
@@ -1338,6 +1349,19 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
             pointerRef.current.inside = true;
           }
           if (isDraggingRef.current) {
+            if (dragStartRef.current.axisLocked === 'none') {
+              const dxTotal = Math.abs(e.clientX - dragStartRef.current.x);
+              const dyTotal = Math.abs(e.clientY - dragStartRef.current.y);
+              if (dyTotal > dxTotal + 6) {
+                dragStartRef.current.axisLocked = 'vertical';
+                isDraggingRef.current = false;
+                return;
+              }
+              if (dxTotal > dyTotal + 4) {
+                dragStartRef.current.axisLocked = 'horizontal';
+              }
+            }
+            if (dragStartRef.current.axisLocked === 'vertical') return;
             const dx = e.clientX - dragStartRef.current.lastX;
             dragStartRef.current.lastX = e.clientX;
             dragStartRef.current.movedPx += Math.abs(dx);
@@ -1347,8 +1371,11 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
           }
         }}
         onPointerUp={(e) => {
-          const wasClick = dragStartRef.current.movedPx < 6;
+          const wasClick =
+            dragStartRef.current.movedPx < 6 &&
+            dragStartRef.current.axisLocked !== 'vertical';
           isDraggingRef.current = false;
+          dragStartRef.current.axisLocked = 'none';
           if (wasClick) {
             const rect = e.currentTarget.getBoundingClientRect();
             if (rect.width > 0 && rect.height > 0) {
@@ -1362,9 +1389,11 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
         }}
         onPointerCancel={() => {
           isDraggingRef.current = false;
+          dragStartRef.current.axisLocked = 'none';
         }}
         onPointerLeave={() => {
           isDraggingRef.current = false;
+          dragStartRef.current.axisLocked = 'none';
           pointerRef.current.x = 0;
           pointerRef.current.y = 0;
           pointerRef.current.inside = false;
@@ -1386,7 +1415,7 @@ export const DominionStage3D = forwardRef<DominionStageHandle, DominionStage3DPr
                   ? [1, 1.35]
                   : [1, 1.75]
             }
-            frameloop={isPageVisible ? 'always' : 'never'}
+            frameloop={isPageVisible && isInView ? 'always' : 'never'}
             camera={{ fov: 35, near: 0.1, far: 45, position: [0.32, 1.2, 4.18] }}
             gl={{
               antialias: !capabilities.isSoftwareGl,

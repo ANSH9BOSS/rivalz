@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  GitCompare,
   Layers,
   List,
   Maximize2,
@@ -844,6 +845,50 @@ export const LeaderboardsPage: React.FC = () => {
     setFocusedMemberUuid(null);
   }, [playSfx]);
 
+  const handleCompareTarget = useCallback(
+    (kind: 'players' | 'teams', id: string) => {
+      playSfx('click');
+      const prev = preservedStateRef.current;
+      updatePreservedState({
+        leaderboardCategory: category,
+        leaderboardScrollIndex: safeIndex,
+        leaderboardSelectedKey: selectedKey ?? id,
+      });
+      if (
+        prev.compareMode === kind &&
+        prev.compareLeftId &&
+        prev.compareLeftId.toLowerCase() !== id.toLowerCase()
+      ) {
+        updatePreservedState({
+          compareMode: kind,
+          compareLeftId: prev.compareLeftId,
+          compareRightId: id,
+        });
+        navigateWithTransition(
+          `/compare?mode=${kind}&a=${encodeURIComponent(prev.compareLeftId)}&b=${encodeURIComponent(id)}`,
+        );
+      } else {
+        updatePreservedState({
+          compareMode: kind,
+          compareLeftId: id,
+          compareRightId: '',
+        });
+        navigateWithTransition(
+          `/compare?mode=${kind}&a=${encodeURIComponent(id)}`,
+        );
+      }
+    },
+    [
+      category,
+      navigateWithTransition,
+      playSfx,
+      preservedStateRef,
+      safeIndex,
+      selectedKey,
+      updatePreservedState,
+    ],
+  );
+
   const currentMeta = CATEGORIES.find((c) => c.id === category)!;
   const reduced = capabilities.reducedMotion;
   const activeRank = selectedVacantRank ?? activeEntry?.rank ?? 1;
@@ -986,7 +1031,7 @@ export const LeaderboardsPage: React.FC = () => {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-3">
+                    <div className="flex flex-wrap justify-end gap-3">
                       {!isFallbackMode && (
                         <button
                           type="button"
@@ -994,11 +1039,22 @@ export const LeaderboardsPage: React.FC = () => {
                             selectIndex(idx, true);
                             setShowStandingsDrawer(false);
                           }}
-                          className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC] hover:text-white"
+                          className="min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC] hover:text-white"
                         >
                           Stage
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowStandingsDrawer(false);
+                          handleCompareTarget('players', p.uuid);
+                        }}
+                        className="inline-flex min-h-[36px] items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#A855F7] hover:text-white"
+                      >
+                        <GitCompare className="h-3 w-3" />
+                        Compare
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1006,7 +1062,7 @@ export const LeaderboardsPage: React.FC = () => {
                             `/players/${encodeURIComponent(p.uuid)}`,
                           )
                         }
-                        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white hover:text-[#A855F7]"
+                        className="inline-flex min-h-[36px] items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white hover:text-[#A855F7]"
                       >
                         Profile
                         <ArrowUpRight className="h-3 w-3" />
@@ -1115,7 +1171,7 @@ export const LeaderboardsPage: React.FC = () => {
                     {formatNullableNumber(deaths)}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="flex justify-end gap-3">
+                    <div className="flex flex-wrap justify-end gap-3">
                       {!isFallbackMode && (
                         <button
                           type="button"
@@ -1123,11 +1179,22 @@ export const LeaderboardsPage: React.FC = () => {
                             selectIndex(idx, true);
                             setShowStandingsDrawer(false);
                           }}
-                          className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC] hover:text-white"
+                          className="min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC] hover:text-white"
                         >
                           Stage
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowStandingsDrawer(false);
+                          handleCompareTarget('teams', t.teamId);
+                        }}
+                        className="inline-flex min-h-[36px] items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#A855F7] hover:text-white"
+                      >
+                        <GitCompare className="h-3 w-3" />
+                        Compare
+                      </button>
                       <button
                         type="button"
                         onClick={() =>
@@ -1135,7 +1202,7 @@ export const LeaderboardsPage: React.FC = () => {
                             `/teams/${encodeURIComponent(t.teamId)}`,
                           )
                         }
-                        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white hover:text-[#A855F7]"
+                        className="inline-flex min-h-[36px] items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white hover:text-[#A855F7]"
                       >
                         Team
                         <ArrowUpRight className="h-3 w-3" />
@@ -1208,13 +1275,13 @@ export const LeaderboardsPage: React.FC = () => {
   return (
     <div
       onWheel={handleStageWheel}
-      className="relative h-[100dvh] min-h-[640px] w-full overflow-hidden bg-[#000000] text-[#F4F2F7]"
+      className="relative min-h-[100dvh] w-full overflow-x-clip bg-[#000000] text-[#F4F2F7] lg:h-[100dvh] lg:overflow-hidden"
     >
-      {/* LAYER 1: Oversized Editorial Rank Typography positioned cleanly BEHIND the 3D Minecraft character */}
+      {/* LAYER 1: Oversized Editorial Rank Typography positioned cleanly BEHIND the 3D Minecraft character (desktop) */}
       {activeEntry && !selectedVacantRank && (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] flex items-center justify-center overflow-hidden select-none"
+          className="pointer-events-none absolute inset-0 z-[1] hidden items-center justify-center overflow-hidden select-none lg:flex"
         >
           <MaskedSlideText
             textKey={`bg-rank-${activeEntry.key}-${category}`}
@@ -1222,7 +1289,7 @@ export const LeaderboardsPage: React.FC = () => {
             reducedMotion={reduced}
           >
             <div
-              className="font-display text-[32vw] sm:text-[26vw] lg:text-[22vw] font-extrabold leading-[0.82] tracking-[-0.06em] tabular-nums"
+              className="font-display text-[22vw] font-extrabold leading-[0.82] tracking-[-0.06em] tabular-nums"
               style={{
                 color: rankAccent,
                 opacity: inspecting ? 0.04 : 0.075,
@@ -1234,71 +1301,19 @@ export const LeaderboardsPage: React.FC = () => {
         </div>
       )}
 
-      {/* LAYER 2: Persistent Transparent 3D Studio Stage (never recreated on selection) */}
-      {activeEntry && (
-        <div className="absolute inset-0 z-[2]">
-          <DominionStage3D
-            ref={stageRef}
-            category={category}
-            activeEntry={activeEntry}
-            teamRosterMembers={
-              activeEntry.kind === 'team' ? activeTeamRoster : undefined
-            }
-            direction={direction}
-            inspecting={inspecting}
-            focusedMemberUuid={focusedMemberUuid}
-            resetYawSignal={resetYawSignal}
-            cameraPreset={cameraPreset}
-            lightingPreset={lightingPreset}
-            zoomFactor={zoomFactor}
-            outerLayersVisible={outerLayersVisible}
-            poseOverride={poseOverride}
-            centeredFraming={hideHud}
-            allowWheelZoom={hideHud || inspecting}
-            onZoomChange={setZoomFactor}
-            onSelectTeamMember={handleSelectTeamMember}
-            onToggleInspect={() => {
-              if (hideHud) return;
-              if (activeEntry.kind === 'team' && focusedMemberUuid) {
-                setFocusedMemberUuid(null);
-              } else {
-                setInspecting((prev) => !prev);
-              }
-            }}
-            onRotatedChange={setIsCharacterRotated}
-            fallback={
-              <div className="flex h-full w-full items-center justify-center bg-black px-6 pt-20">
-                <div className="w-full max-w-5xl">{renderStandingsTable(true)}</div>
-              </div>
-            }
-          />
-        </div>
-      )}
-
-      {/* LAYER 3: Edge Readability Vignette (zero blur over WebGL) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-[3]"
-        style={{
-          background: hideHud
-            ? 'radial-gradient(circle at 50% 48%, transparent 55%, rgba(0,0,0,0.45) 100%)'
-            : 'radial-gradient(circle at 50% 48%, transparent 34%, rgba(0,0,0,0.56) 100%)',
-        }}
-      />
-
       {/* TOP: Minimal Category Navigation & Utility Links */}
       <header
-        className={`relative z-20 mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 pt-[84px] transition-opacity duration-200 md:px-10 lg:px-14 ${
+        className={`relative z-20 mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 pt-[calc(72px+var(--safe-top))] transition-opacity duration-200 sm:px-6 md:px-10 lg:px-14 lg:pt-[84px] ${
           hideHud ? 'pointer-events-none opacity-0' : 'opacity-100'
         }`}
       >
-        <div className="flex items-center gap-6 lg:gap-9">
+        <div className="flex flex-wrap items-center gap-4 lg:gap-9">
           <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.26em] text-[#726E7C]">
             Dominion V2
           </span>
           <nav
             aria-label="Leaderboard categories"
-            className="flex items-center gap-5 sm:gap-7"
+            className="flex flex-wrap items-center gap-4 sm:gap-7"
           >
             {CATEGORIES.map((c) => {
               const active = c.id === category;
@@ -1314,7 +1329,7 @@ export const LeaderboardsPage: React.FC = () => {
                   type="button"
                   onClick={() => handleSelectCategory(c.id)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative pb-2 text-xs sm:text-[13px] font-medium tracking-[0.02em] transition-colors ${
+                  className={`relative inline-flex min-h-[44px] items-center pb-1 text-xs sm:text-[13px] font-medium tracking-[0.02em] transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-[#726E7C] hover:text-[#D5D1DF]'
@@ -1345,7 +1360,7 @@ export const LeaderboardsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('rivalz:open-search'))}
-            className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center gap-1.5 transition-colors hover:text-white"
           >
             <Search className="h-3 w-3" />
             <span>Search</span>
@@ -1353,7 +1368,7 @@ export const LeaderboardsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowStandingsDrawer(true)}
-            className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center gap-1.5 transition-colors hover:text-white"
           >
             <List className="h-3 w-3" />
             <span>Standings</span>
@@ -1361,33 +1376,85 @@ export const LeaderboardsPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigateWithTransition('/players')}
-            className="transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center transition-colors hover:text-white"
           >
             Players
           </button>
           <button
             type="button"
             onClick={() => navigateWithTransition('/teams')}
-            className="transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center transition-colors hover:text-white"
           >
             Teams
           </button>
           <button
             type="button"
             onClick={() => navigateWithTransition('/hall-of-fame')}
-            className="transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center transition-colors hover:text-white"
           >
             Hall of Fame
           </button>
           <button
             type="button"
             onClick={() => navigateWithTransition('/compare')}
-            className="transition-colors hover:text-white"
+            className="inline-flex min-h-[44px] items-center text-[#A855F7] transition-colors hover:text-white"
           >
             Compare
           </button>
         </div>
       </header>
+
+      {/* LAYER 2: Persistent Transparent 3D Studio Stage (flow-stacked on mobile < lg, full-bleed on desktop) */}
+      {activeEntry && (
+        <div className="relative z-[2] h-[44dvh] min-h-[290px] w-full lg:absolute lg:inset-0 lg:h-full">
+          <DominionStage3D
+            ref={stageRef}
+            category={category}
+            activeEntry={activeEntry}
+            teamRosterMembers={
+              activeEntry.kind === 'team' ? activeTeamRoster : undefined
+            }
+            direction={direction}
+            inspecting={inspecting}
+            focusedMemberUuid={focusedMemberUuid}
+            resetYawSignal={resetYawSignal}
+            cameraPreset={cameraPreset}
+            lightingPreset={lightingPreset}
+            zoomFactor={zoomFactor}
+            outerLayersVisible={outerLayersVisible}
+            poseOverride={poseOverride}
+            centeredFraming={hideHud}
+            allowWheelZoom={hideHud || inspecting}
+            onZoomChange={setZoomFactor}
+            onSelectTeamMember={handleSelectTeamMember}
+            onToggleInspect={() => {
+              if (hideHud) return;
+              if (activeEntry.kind === 'team' && focusedMemberUuid) {
+                setFocusedMemberUuid(null);
+              } else {
+                setInspecting((prev) => !prev);
+              }
+            }}
+            onRotatedChange={setIsCharacterRotated}
+            fallback={
+              <div className="flex h-full w-full items-center justify-center bg-black px-6 pt-6 lg:pt-20">
+                <div className="w-full max-w-5xl">{renderStandingsTable(true)}</div>
+              </div>
+            }
+          />
+        </div>
+      )}
+
+      {/* LAYER 3: Edge Readability Vignette (desktop full-bleed) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[3] hidden lg:block"
+        style={{
+          background: hideHud
+            ? 'radial-gradient(circle at 50% 48%, transparent 55%, rgba(0,0,0,0.45) 100%)'
+            : 'radial-gradient(circle at 50% 48%, transparent 34%, rgba(0,0,0,0.56) 100%)',
+        }}
+      />
 
       {/* Unavailable / Loading State inside Studio Stage */}
       {(status === 'unavailable' ||
@@ -2006,14 +2073,14 @@ export const LeaderboardsPage: React.FC = () => {
                 </dl>
 
                 {/* Primary Profile Controls */}
-                <div className="mt-5 flex flex-wrap items-center gap-3.5">
+                <div className="mt-5 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => {
                       playSfx('click');
                       setInspecting((prev) => !prev);
                     }}
-                    className="inline-flex items-center gap-2 border border-white/25 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-white transition-colors hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+                    className="inline-flex min-h-[44px] items-center gap-2 border border-white/25 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.18em] text-white transition-colors hover:border-[#8429E8] hover:bg-[#8429E8]/15"
                   >
                     <span>
                       {inspecting
@@ -2025,6 +2092,20 @@ export const LeaderboardsPage: React.FC = () => {
                     <ArrowUpRight className="h-3.5 w-3.5 text-[#A855F7]" />
                   </button>
 
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCompareTarget(
+                        activeEntry.kind === 'player' ? 'players' : 'teams',
+                        activeEntry.key,
+                      )
+                    }
+                    className="inline-flex min-h-[44px] items-center gap-1.5 border border-[#8429E8]/55 bg-[#8429E8]/12 px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition-colors hover:border-[#A855F7] hover:bg-[#8429E8]/25"
+                  >
+                    <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+                    <span>Compare</span>
+                  </button>
+
                   {activeEntry.kind === 'team' && (
                     <button
                       type="button"
@@ -2032,7 +2113,7 @@ export const LeaderboardsPage: React.FC = () => {
                         playSfx('click');
                         setShowTeamRosterModal(true);
                       }}
-                      className="inline-flex items-center gap-1.5 border border-white/15 px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#D5D1DF] transition-colors hover:border-[#8429E8] hover:text-white"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/15 px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-[#D5D1DF] transition-colors hover:border-[#8429E8] hover:text-white"
                     >
                       <Users className="h-3.5 w-3.5 text-[#A855F7]" />
                       <span>
@@ -2060,7 +2141,7 @@ export const LeaderboardsPage: React.FC = () => {
                           : `/teams/${encodeURIComponent(activeEntry.entry.teamId)}`,
                       );
                     }}
-                    className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
+                    className="inline-flex min-h-[44px] items-center font-mono text-[11px] uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
                   >
                     Full Profile →
                   </button>
@@ -2353,6 +2434,7 @@ export const LeaderboardsPage: React.FC = () => {
                       });
                       navigateWithTransition(path);
                     }}
+                    onCompareTarget={handleCompareTarget}
                   />
                 </motion.div>
               ) : (
@@ -2615,7 +2697,7 @@ export const LeaderboardsPage: React.FC = () => {
       {/* DEDICATED MOBILE & TABLET COMPOSITION (< lg) */}
       {activeEntry && !hideHud && (
         <div
-          className="pointer-events-none relative z-10 flex h-[calc(100%-116px)] flex-col justify-between px-5 pb-6 lg:hidden"
+          className="relative z-10 flex flex-col justify-between gap-4 px-4 pb-[max(1.5rem,var(--safe-bottom))] sm:px-6 lg:hidden"
           onTouchStart={(e) => {
             if (e.touches.length === 1) {
               touchSwipeStartRef.current = {
@@ -2629,32 +2711,32 @@ export const LeaderboardsPage: React.FC = () => {
             const dx = e.changedTouches[0].clientX - touchSwipeStartRef.current.x;
             const dy = e.changedTouches[0].clientY - touchSwipeStartRef.current.y;
             touchSwipeStartRef.current = null;
-            if (Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx)) {
-              stepIndex(dy < 0 ? 1 : -1);
+            if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+              stepIndex(dx < 0 ? 1 : -1);
             }
           }}
         >
-          {/* Upper stage rank indicator */}
-          <div className="flex items-start justify-between pt-3">
+          {/* Upper stage rank indicator & mobile browsing controls */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <MaskedSlideText
               textKey={`m-rank-${activeEntry.key}-${category}`}
               direction={direction}
               reducedMotion={reduced}
             >
               <span
-                className="font-display text-5xl font-extrabold leading-none tracking-[-0.04em] tabular-nums"
+                className="font-display text-4xl font-extrabold leading-none tracking-[-0.04em] tabular-nums sm:text-5xl"
                 style={{ color: rankAccent }}
               >
                 {String(activeEntry.rank).padStart(2, '0')}
               </span>
             </MaskedSlideText>
 
-            <div className="pointer-events-auto flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
               {activeEntry.kind === 'team' && (
                 <button
                   type="button"
                   onClick={() => setShowTeamRosterModal(true)}
-                  className="border border-white/15 px-2.5 py-1.5 text-white"
+                  className="inline-flex min-h-[44px] items-center border border-white/15 px-3 py-2 text-white"
                 >
                   Members
                 </button>
@@ -2662,7 +2744,7 @@ export const LeaderboardsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowStandingsDrawer(true)}
-                className="border border-white/15 px-2.5 py-1.5 text-white"
+                className="inline-flex min-h-[44px] items-center border border-white/15 px-3 py-2 text-white"
               >
                 {category === 'team_elo' ? 'Teams' : 'Roster'}
               </button>
@@ -2671,25 +2753,25 @@ export const LeaderboardsPage: React.FC = () => {
                 onClick={() => stepIndex(-1)}
                 disabled={safeIndex <= 0}
                 aria-label="Previous rank"
-                className="border border-white/15 p-1.5 text-white disabled:opacity-30"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center border border-white/15 p-2 text-white disabled:opacity-30"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={() => stepIndex(1)}
                 disabled={safeIndex >= dominionEntries.length - 1}
                 aria-label="Next rank"
-                className="border border-white/15 p-1.5 text-white disabled:opacity-30"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center border border-white/15 p-2 text-white disabled:opacity-30"
               >
-                <ArrowRight className="h-3.5 w-3.5" />
+                <ArrowRight className="h-4 w-4" />
               </button>
             </div>
           </div>
 
           {/* Lower Editorial Info Dock */}
-          <div className="pointer-events-auto border-t border-white/[0.1] bg-[#000000]/90 pt-4">
-            <div className="flex items-end justify-between gap-3">
+          <div className="border-t border-white/[0.1] bg-[#000000]/95 pt-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0">
                 <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8E8B98]">
                   {isTeamDirectoryActive ? 'Teams Directory' : currentMeta.shortLabel} · #
@@ -2709,20 +2791,33 @@ export const LeaderboardsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {activeEntry.kind === 'team' && focusedMemberUuid && (
                   <button
                     type="button"
                     onClick={handleReturnToFormation}
-                    className="border border-white/25 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white"
+                    className="inline-flex min-h-[44px] items-center border border-white/25 px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white"
                   >
                     Formation
                   </button>
                 )}
                 <button
                   type="button"
+                  onClick={() =>
+                    handleCompareTarget(
+                      activeEntry.kind === 'player' ? 'players' : 'teams',
+                      activeEntry.key,
+                    )
+                  }
+                  className="inline-flex min-h-[44px] items-center gap-1.5 border border-[#8429E8]/55 bg-[#8429E8]/12 px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.14em] text-white"
+                >
+                  <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+                  Compare
+                </button>
+                <button
+                  type="button"
                   onClick={() => setInspecting(true)}
-                  className="border border-white/25 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white"
+                  className="inline-flex min-h-[44px] items-center border border-white/25 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white"
                 >
                   Inspect
                 </button>
@@ -2740,7 +2835,7 @@ export const LeaderboardsPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ duration: reduced ? 0.01 : 0.24 }}
-            className="fixed inset-x-0 bottom-0 z-30 flex max-h-[82dvh] justify-center overflow-y-auto border-t border-white/[0.15] bg-[#050508] p-5 lg:hidden"
+            className="fixed inset-x-0 bottom-0 z-30 flex max-h-[82dvh] justify-center overflow-y-auto border-t border-white/[0.15] bg-[#050508] p-4 pb-[max(1.25rem,var(--safe-bottom))] sm:p-5 lg:hidden"
             data-scroll-isolated="true"
           >
             <QuickProfileOverlay
@@ -2765,6 +2860,7 @@ export const LeaderboardsPage: React.FC = () => {
                 });
                 navigateWithTransition(path);
               }}
+              onCompareTarget={handleCompareTarget}
             />
           </motion.div>
         )}

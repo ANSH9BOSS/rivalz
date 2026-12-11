@@ -14,6 +14,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { PlayerSkinContract } from '../../types/rivalzCore';
 import {
   createMinecraftSkinRig,
+  getSharedContactShadowTexture,
   type CharacterPoseMode,
   type MinecraftSkinRigHandle,
 } from '../../engine/minecraft/MinecraftSkinEngine';
@@ -30,25 +31,6 @@ import type {
 export interface PlayerCharacter3DHandle {
   captureScreenshot: (filename: string) => boolean;
   resetCamera: () => void;
-}
-
-function createProfileContactShadowTexture(): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  const half = size / 2;
-  const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
-  grad.addColorStop(0.5, 'rgba(0, 0, 0, 0.38)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function resolveProfileLighting(accentHex: string, preset: StageLightingPreset) {
@@ -103,8 +85,7 @@ const PlayerCharacterScene: React.FC<PlayerCharacterSceneProps> = ({
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const movedReportedRef = useRef(false);
 
-  const contactShadowTex = useMemo(() => createProfileContactShadowTexture(), []);
-  useEffect(() => () => contactShadowTex.dispose(), [contactShadowTex]);
+  const contactShadowTex = useMemo(() => getSharedContactShadowTexture(), []);
 
   useEffect(() => {
     captureCallbackRef.current = (filename: string) => {
@@ -319,11 +300,24 @@ export const PlayerCharacter3DCanvas = forwardRef<
   ref,
 ) {
   const { capabilities, isPageVisible } = usePerformance();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [isInView, setIsInView] = useState(true);
   const [contextLost, setContextLost] = useState(false);
   const [moved, setMoved] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const pointerRef = useRef({ x: 0, y: 0 });
   const captureCallbackRef = useRef<((filename: string) => boolean) | null>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const obs = new IntersectionObserver(
+      ([entry]) => setIsInView(entry.isIntersecting),
+      { rootMargin: '120px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   useImperativeHandle(
     ref,
@@ -355,6 +349,7 @@ export const PlayerCharacter3DCanvas = forwardRef<
 
   return (
     <div
+      ref={containerRef}
       className={`relative w-full overflow-hidden bg-transparent ${heightClassName} ${className}`}
       onDoubleClick={() => setResetSignal((n) => n + 1)}
       onPointerMove={(e) => {
@@ -379,7 +374,7 @@ export const PlayerCharacter3DCanvas = forwardRef<
                 ? [1, 1.35]
                 : [1, 1.75]
           }
-          frameloop={isPageVisible ? 'always' : 'never'}
+          frameloop={isPageVisible && isInView ? 'always' : 'never'}
           camera={{ fov: 34, near: 0.1, far: 30, position: [0.35, 0.24, 3.35] }}
           gl={{
             alpha: true,

@@ -14,11 +14,15 @@ import type { ApiMeta, RegisteredTeamsPage } from '../types/rivalzCore';
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import { BackendStateNotice } from '../components/common/BackendStateNotice';
 import { MinecraftBannerView } from '../components/minecraft/MinecraftBannerView';
+import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
+import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { formatNullableNumber } from '../utils/security';
 
 const PAGE_LIMIT = 40;
 
 export const TeamsDirectoryPage: React.FC = () => {
+  const { preservedStateRef, updatePreservedState } = useCinematicDirector();
+  const { navigateWithTransition } = useRouteTransition();
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -74,6 +78,24 @@ export const TeamsDirectoryPage: React.FC = () => {
     return () => abortRef.current?.abort();
   }, [loadTeams]);
 
+  const handleCompareTeam = (teamId: string) => {
+    const prev = preservedStateRef.current;
+    if (
+      prev.compareMode === 'teams' &&
+      prev.compareLeftId &&
+      prev.compareLeftId.toLowerCase() !== teamId.toLowerCase()
+    ) {
+      const left = prev.compareLeftId;
+      updatePreservedState({ compareRightId: teamId });
+      navigateWithTransition(
+        `/compare?mode=teams&a=${encodeURIComponent(left)}&b=${encodeURIComponent(teamId)}`,
+      );
+    } else {
+      updatePreservedState({ compareMode: 'teams', compareLeftId: teamId, compareRightId: '' });
+      navigateWithTransition(`/compare?mode=teams&a=${encodeURIComponent(teamId)}`);
+    }
+  };
+
   const items = pageData?.items ?? [];
   const total = pageData?.total ?? 0;
 
@@ -97,24 +119,24 @@ export const TeamsDirectoryPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to="/players"
-              className="flex items-center gap-1.5 border border-white/15 bg-[#050408] px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] text-[#A4A0AC] transition-colors hover:border-[#8429E8] hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/15 bg-[#050408] px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] text-[#A4A0AC] transition-colors hover:border-[#8429E8] hover:text-white"
             >
               <Users className="h-3.5 w-3.5" />
               Players
             </Link>
             <Link
               to="/leaderboards"
-              className="border border-white/15 bg-[#050408] px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] text-[#A4A0AC] transition-colors hover:border-[#8429E8] hover:text-white"
+              className="inline-flex min-h-[44px] items-center border border-white/15 bg-[#050408] px-3.5 py-2 font-mono text-xs uppercase tracking-[0.14em] text-[#A4A0AC] transition-colors hover:border-[#8429E8] hover:text-white"
             >
               Dominion Stage
             </Link>
-            <div className="border border-white/10 bg-[#050408] px-3.5 py-2 font-mono text-xs text-[#D4D0DE] tabular-nums">
-              Total Teams: <strong className="text-white">{total}</strong>
+            <div className="flex min-h-[44px] items-center border border-white/10 bg-[#050408] px-3.5 py-2 font-mono text-xs text-[#D4D0DE] tabular-nums">
+              Total Teams: <strong className="ml-1.5 text-white">{total}</strong>
             </div>
             <button
               type="button"
               onClick={() => void loadTeams(true)}
-              className="flex items-center gap-2 border border-white/15 bg-black px-3.5 py-2 font-mono text-xs uppercase tracking-[0.16em] text-[#D4D0DE] transition-colors hover:border-[#8429E8] hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-black px-3.5 py-2 font-mono text-xs uppercase tracking-[0.16em] text-[#D4D0DE] transition-colors hover:border-[#8429E8] hover:text-white"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Refresh
@@ -153,7 +175,7 @@ export const TeamsDirectoryPage: React.FC = () => {
               setIncludeArchived((v) => !v);
             }}
             aria-pressed={includeArchived}
-            className={`inline-flex items-center justify-center gap-2 border px-4 py-3 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
+            className={`inline-flex min-h-[44px] items-center justify-center gap-2 border px-4 py-3 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
               includeArchived
                 ? 'border-[#8429E8] bg-[#8429E8]/20 text-white'
                 : 'border-white/15 bg-[#050408] text-[#8E8B98] hover:text-white'
@@ -263,17 +285,18 @@ export const TeamsDirectoryPage: React.FC = () => {
                   <div className="flex items-center justify-between border-t border-white/[0.06] pt-3">
                     <Link
                       to={`/teams/${encodeURIComponent(team.id)}`}
-                      className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#D4D0DE] hover:text-white"
+                      className="inline-flex min-h-[44px] items-center font-mono text-[10px] uppercase tracking-[0.14em] text-[#D4D0DE] hover:text-white"
                     >
                       Inspect Formation
                     </Link>
-                    <Link
-                      to={`/compare?mode=teams&a=${encodeURIComponent(team.id)}`}
-                      className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[#8E8B98] hover:text-[#C084FC]"
+                    <button
+                      type="button"
+                      onClick={() => handleCompareTeam(team.id)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#8E8B98] hover:text-[#C084FC]"
                     >
-                      <GitCompare className="h-3 w-3" />
+                      <GitCompare className="h-3.5 w-3.5" />
                       Compare
-                    </Link>
+                    </button>
                   </div>
                 </div>
               );
@@ -282,7 +305,7 @@ export const TeamsDirectoryPage: React.FC = () => {
         )}
 
         {total > PAGE_LIMIT && (
-          <div className="flex items-center justify-between border-t border-white/10 pt-4 font-mono text-xs text-[#8E8B98]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4 font-mono text-xs text-[#8E8B98]">
             <span>
               Showing {offset + 1}–{Math.min(total, offset + items.length)} of{' '}
               {total}
@@ -292,7 +315,7 @@ export const TeamsDirectoryPage: React.FC = () => {
                 type="button"
                 disabled={offset === 0}
                 onClick={() => setOffset(Math.max(0, offset - PAGE_LIMIT))}
-                className="border border-white/15 px-3 py-1.5 uppercase tracking-wider disabled:opacity-35"
+                className="min-h-[44px] border border-white/15 px-4 py-1.5 uppercase tracking-wider disabled:opacity-35"
               >
                 Prev
               </button>
@@ -300,7 +323,7 @@ export const TeamsDirectoryPage: React.FC = () => {
                 type="button"
                 disabled={offset + PAGE_LIMIT >= total}
                 onClick={() => setOffset(offset + PAGE_LIMIT)}
-                className="border border-white/15 px-3 py-1.5 uppercase tracking-wider disabled:opacity-35"
+                className="min-h-[44px] border border-white/15 px-4 py-1.5 uppercase tracking-wider disabled:opacity-35"
               >
                 Next
               </button>

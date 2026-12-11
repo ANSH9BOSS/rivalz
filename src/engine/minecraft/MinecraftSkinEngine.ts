@@ -214,6 +214,29 @@ export function createFallbackSkinCanvas(seedKey: string): HTMLCanvasElement {
   return canvas;
 }
 
+let SHARED_CONTACT_SHADOW_TEX: THREE.CanvasTexture | null = null;
+
+export function getSharedContactShadowTexture(): THREE.CanvasTexture {
+  if (SHARED_CONTACT_SHADOW_TEX) return SHARED_CONTACT_SHADOW_TEX;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 4, half, half, half);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.85)');
+  grad.addColorStop(0.5, 'rgba(0, 0, 0, 0.38)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  SHARED_CONTACT_SHADOW_TEX = tex;
+  return tex;
+}
+
 export function createFallbackSkinTexture(seedKey: string): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(createFallbackSkinCanvas(seedKey));
   return configureMinecraftTexture(tex) as THREE.CanvasTexture;

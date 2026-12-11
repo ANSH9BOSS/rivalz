@@ -54,7 +54,7 @@ export const DragonEggChapterHud: React.FC<DragonEggChapterHudProps> = ({
   const isOffCenter = Math.abs(roundedYaw) > 2;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between px-5 sm:px-8 lg:px-14 pt-20 pb-6 sm:pb-8">
+    <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between px-5 sm:px-8 lg:px-14 pt-[calc(64px+var(--safe-top))] sm:pt-20 pb-[max(1rem,var(--safe-bottom))] sm:pb-8">
       {/* Upper Editorial Header — Clean Typography Reveal */}
       <header
         className="max-w-lg will-change-transform transition-opacity duration-200"

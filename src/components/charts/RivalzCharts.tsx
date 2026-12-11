@@ -305,6 +305,7 @@ export interface ComparativeBarItem {
   value: number;
   formattedValue: string;
   subLabel?: string;
+  iconUrl?: string;
 }
 
 export const ComparativeBarChart: React.FC<{
@@ -330,8 +331,17 @@ export const ComparativeBarChart: React.FC<{
             return (
               <div key={item.id}>
                 <div className="flex items-baseline justify-between gap-2 text-xs">
-                  <span className="truncate font-semibold text-zinc-200">
-                    {item.label}
+                  <span className="flex min-w-0 items-center gap-2 truncate font-semibold text-zinc-200">
+                    {item.iconUrl && (
+                      <img
+                        src={item.iconUrl}
+                        alt=""
+                        loading="lazy"
+                        className="h-4 w-4 shrink-0"
+                        style={{ imageRendering: 'pixelated' }}
+                      />
+                    )}
+                    <span className="truncate">{item.label}</span>
                   </span>
                   <span className="shrink-0 font-mono text-zinc-300">
                     {item.formattedValue}

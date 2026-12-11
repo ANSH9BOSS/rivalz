@@ -62,7 +62,7 @@ const PixelXpOrbIcon: React.FC<{ pulseKey: number }> = ({ pulseKey }) => (
   <svg
     key={pulseKey}
     viewBox="0 0 8 8"
-    className="w-4 h-4 pixel-art shrink-0 animate-pulse"
+    className="w-4 h-4 pixel-art shrink-0 transition-transform duration-150"
     shapeRendering="crispEdges"
     aria-hidden="true"
   >

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ChevronLeft,
@@ -9,7 +9,6 @@ import {
   VolumeX,
 } from 'lucide-react';
 import gsap from 'gsap';
-import * as THREE from 'three';
 import { BRAND_CONFIG } from '../config/brand';
 import { CONCEPT_LIST } from '../design-system/themes/concepts';
 import { useAudio } from '../engine/audio/AudioContext';
@@ -30,11 +29,16 @@ import {
   computeHeroTimelineState,
   type HeroTimelineState,
 } from '../scenes/hero/heroTimelineConfig';
-import { RivalzHeroLogoScene } from '../scenes/hero/RivalzHeroLogoScene';
 import { MaskedSlideText } from '../components/corrupted/corruptions/MaskedSlideText';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
 import { Button } from '../components/ui/Button';
 import { ArrowDiagonalIcon } from '../components/ui/Icons';
+
+const RivalzHeroLogoSceneLazy = React.lazy(() =>
+  import('../scenes/hero/RivalzHeroLogoScene').then((m) => ({
+    default: m.RivalzHeroLogoScene,
+  })),
+);
 
 const CONCEPT_DESCRIPTIONS: Record<string, string> = {
   corrupted:
@@ -97,6 +101,7 @@ export const HomePage: React.FC<{
   const lastCaptionTextRef = useRef('BUILT FOR RIVALS.');
   const lastConceptInteractiveRef = useRef(false);
   const lastJoiningInteractiveRef = useRef(false);
+  const conceptSwipeRef = useRef<{ x: number; y: number } | null>(null);
 
   const handleSceneReady = useCallback(() => {
     setHeroReady(true);
@@ -352,7 +357,7 @@ export const HomePage: React.FC<{
         </div>
 
         {/* Single Persistent Sticky WebGL & Editorial Viewport Stage */}
-        <div className="sticky top-0 h-[100svh] min-h-[600px] w-full overflow-hidden bg-[#050507]">
+        <div className="sticky top-0 h-[100svh] min-h-[480px] md:min-h-[600px] w-full overflow-hidden bg-[#050507]">
           {/* Subtle Atmospheric Film Grain */}
           <div
             aria-hidden="true"
@@ -365,23 +370,25 @@ export const HomePage: React.FC<{
               heroUiRetracting ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
             }`}
           >
-            <RivalzHeroLogoScene
-              pointerRef={pointerRef}
-              externalScrollProgressRef={heroScrollProgressRef}
-              freezeTimeline={heroUiRetracting || menuOpen}
-              activeConceptIndex={activeConceptIndex}
-              conceptFloatRef={conceptFloatRef}
-              onSelectConcept={selectConcept}
-              onOpenActiveConcept={(conceptId) => {
-                if (!conceptInteractive) return;
-                navigateWithTransition(`/concepts/${conceptId}`, {
-                  realmCameraHint: conceptId,
-                  sharedLogoId: conceptId,
-                });
-              }}
-              onTimelineFrame={handleTimelineFrame}
-              onSceneReady={handleSceneReady}
-            />
+            <Suspense fallback={null}>
+              <RivalzHeroLogoSceneLazy
+                pointerRef={pointerRef}
+                externalScrollProgressRef={heroScrollProgressRef}
+                freezeTimeline={heroUiRetracting || menuOpen}
+                activeConceptIndex={activeConceptIndex}
+                conceptFloatRef={conceptFloatRef}
+                onSelectConcept={selectConcept}
+                onOpenActiveConcept={(conceptId) => {
+                  if (!conceptInteractive) return;
+                  navigateWithTransition(`/concepts/${conceptId}`, {
+                    realmCameraHint: conceptId,
+                    sharedLogoId: conceptId,
+                  });
+                }}
+                onTimelineFrame={handleTimelineFrame}
+                onSceneReady={handleSceneReady}
+              />
+            </Suspense>
           </div>
 
           {/* Persistent Left Direct Sequence Navigator (01 Identity .. 04 Join) */}
@@ -427,7 +434,7 @@ export const HomePage: React.FC<{
           {/* Compact Top Sequence Strip for Mobile Viewports */}
           <nav
             aria-label="Mobile hero sequence selector"
-            className={`md:hidden absolute top-[62px] left-1/2 -translate-x-1/2 z-30 flex items-center gap-4 px-3 py-1 border-b border-white/10 transition-opacity duration-300 ${
+            className={`md:hidden absolute top-[calc(58px+var(--safe-top))] left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-3 py-1 border-b border-white/10 transition-opacity duration-300 ${
               overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
@@ -440,7 +447,7 @@ export const HomePage: React.FC<{
                   onClick={() => scrollToSequence(seq.targetProgress)}
                   aria-label={`Jump to mobile sequence ${seq.chapter}: ${seq.label}`}
                   aria-current={isActive ? 'step' : undefined}
-                  className={`font-mono-tech text-[10px] tracking-[0.14em] uppercase py-1 px-1 transition-colors ${
+                  className={`min-h-[44px] min-w-[44px] font-mono-tech text-[10px] tracking-[0.14em] uppercase py-1 px-1.5 transition-colors ${
                     isActive ? 'text-[#F5F2F8] border-b border-[#932EFF]' : 'text-[#A8A3B5]/75'
                   }`}
                 >
@@ -490,6 +497,22 @@ export const HomePage: React.FC<{
           {/* SEQUENCE 03 — INTERACTIVE CONCEPT EXHIBITION OVERLAY */}
           <div
             ref={conceptPanelRef}
+            onTouchStart={(e) => {
+              if (!conceptInteractive || e.touches.length !== 1) return;
+              conceptSwipeRef.current = {
+                x: e.touches[0].clientX,
+                y: e.touches[0].clientY,
+              };
+            }}
+            onTouchEnd={(e) => {
+              if (!conceptInteractive || !conceptSwipeRef.current) return;
+              const dx = e.changedTouches[0].clientX - conceptSwipeRef.current.x;
+              const dy = e.changedTouches[0].clientY - conceptSwipeRef.current.y;
+              conceptSwipeRef.current = null;
+              if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy)) {
+                selectConcept(activeConceptIndex + (dx < 0 ? 1 : -1));
+              }
+            }}
             className={`absolute z-30 left-5 right-5 bottom-16 md:bottom-auto md:right-auto md:left-40 lg:left-48 md:top-1/2 md:-translate-y-1/2 max-w-[385px] will-change-transform ${
               conceptInteractive ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
@@ -539,7 +562,7 @@ export const HomePage: React.FC<{
                   type="button"
                   onClick={() => selectConcept(activeConceptIndex - 1)}
                   aria-label="Previous concept"
-                  className="px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
                 >
                   <ChevronLeft size={14} />
                 </button>
@@ -553,7 +576,7 @@ export const HomePage: React.FC<{
                       onClick={() => selectConcept(idx)}
                       aria-label={`Select ${c.name}`}
                       aria-pressed={selected}
-                      className={`px-2.5 py-2 font-mono-tech text-[11px] tracking-[0.1em] transition-colors rivalz-focus ${
+                      className={`min-h-[44px] min-w-[38px] px-2.5 py-2 font-mono-tech text-[11px] tracking-[0.1em] transition-colors rivalz-focus ${
                         selected ? 'text-[#F5F2F8] bg-white/[0.06]' : 'text-[#8E8899] hover:text-[#F5F2F8]'
                       }`}
                       style={selected ? { borderBottom: `2px solid ${cLight.accent}` } : undefined}
@@ -566,7 +589,7 @@ export const HomePage: React.FC<{
                   type="button"
                   onClick={() => selectConcept(activeConceptIndex + 1)}
                   aria-label="Next concept"
-                  className="px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
                 >
                   <ChevronRight size={14} />
                 </button>
@@ -584,7 +607,7 @@ export const HomePage: React.FC<{
                 }
                 data-cursor="explore"
                 data-cursor-label={`Explore ${activeConceptTheme.name}`}
-                className="group inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[#050507] transition-colors rivalz-focus"
+                className="group min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[#050507] transition-colors rivalz-focus"
                 style={{ backgroundColor: activeConceptLighting.accent }}
               >
                 <span>Explore Concept</span>
@@ -693,7 +716,7 @@ export const HomePage: React.FC<{
 
           {/* Bottom Left Optional Hero Ambient Audio Toggle (Default OFF) */}
           <div
-            className={`absolute bottom-4 left-4 md:left-6 z-30 transition-opacity duration-500 ${
+            className={`absolute bottom-[max(1rem,var(--safe-bottom))] left-4 md:left-6 z-30 transition-opacity duration-500 ${
               overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
@@ -703,7 +726,7 @@ export const HomePage: React.FC<{
               aria-pressed={heroAudioEnabled}
               data-cursor="button-hover"
               aria-label={heroAudioEnabled ? 'Mute ambient hero sound' : 'Enable ambient hero sound'}
-              className="inline-flex items-center gap-2 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.08em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
+              className="inline-flex items-center gap-2 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.08em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[44px] min-w-[44px] rivalz-focus"
             >
               {heroAudioEnabled ? (
                 <Volume2 size={13} className="text-[#932EFF]" />
@@ -716,7 +739,7 @@ export const HomePage: React.FC<{
 
           {/* Bottom Right Direct Sequence Jump (Concepts / Join) */}
           <div
-            className={`absolute bottom-4 right-4 md:right-8 z-30 transition-opacity duration-500 ${
+            className={`absolute bottom-[max(1rem,var(--safe-bottom))] right-4 md:right-8 z-30 transition-opacity duration-500 ${
               overlayReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
@@ -725,7 +748,7 @@ export const HomePage: React.FC<{
               onClick={() => scrollToSequence(quickJumpTarget)}
               data-cursor="clickable"
               aria-label={`Jump directly to ${quickJumpLabel}`}
-              className="inline-flex items-center gap-1.5 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.12em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[36px] rivalz-focus"
+              className="inline-flex items-center gap-1.5 py-1.5 px-2 text-[11px] font-mono-tech tracking-[0.12em] uppercase text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors min-h-[44px] min-w-[44px] rivalz-focus"
             >
               <span>{quickJumpLabel}</span>
               <ArrowDown size={12} />

@@ -5,6 +5,8 @@
  * per OpenAPI 3.0.3 contract (/api/v1/*). Never references internal/ingest/bridge routes.
  */
 
+import { clampPagination, sanitizeIdentifier } from '../utils/security';
+
 const rawApiBase =
   typeof import.meta !== 'undefined' &&
   import.meta.env &&
@@ -74,8 +76,10 @@ export const RIVALZ_API_PATHS = {
   integrationCapabilities: '/api/v1/integrations/capabilities',
   competitiveDivisions: '/api/v1/competitive/divisions',
   competitivePolicy: '/api/v1/competitive/policy',
-  statisticsRegistry: (limit = 100, offset = 0) =>
-    `/api/v1/statistics/registry?limit=${limit}&offset=${offset}`,
+  statisticsRegistry: (limit = 100, offset = 0) => {
+    const p = clampPagination(limit, offset, 250, 100);
+    return `/api/v1/statistics/registry?limit=${p.limit}&offset=${p.offset}`;
+  },
 
   leaderboards: {
     ranked: '/api/v1/leaderboards/ranked',
@@ -86,47 +90,57 @@ export const RIVALZ_API_PATHS = {
   },
 
   players: (search = '', limit = 50, offset = 0) => {
+    const p = clampPagination(limit, offset, 100, 50);
     const params = new URLSearchParams();
-    if (search.trim()) params.set('search', search.trim());
-    params.set('limit', String(limit));
-    params.set('offset', String(offset));
+    const cleanedSearch = search.trim().slice(0, 32);
+    if (cleanedSearch) params.set('search', cleanedSearch);
+    params.set('limit', String(p.limit));
+    params.set('offset', String(p.offset));
     return `/api/v1/players?${params.toString()}`;
   },
   playerProfile: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}`,
-  playerStatistics: (uuid: string, limit = 500, offset = 0) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/statistics?limit=${limit}&offset=${offset}`,
-  playerCombat: (uuid: string, limit = 25, offset = 0) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/combat?limit=${limit}&offset=${offset}`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}`,
+  playerStatistics: (uuid: string, limit = 500, offset = 0) => {
+    const p = clampPagination(limit, offset, 500, 500);
+    return `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/statistics?limit=${p.limit}&offset=${p.offset}`;
+  },
+  playerCombat: (uuid: string, limit = 25, offset = 0) => {
+    const p = clampPagination(limit, offset, 100, 25);
+    return `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/combat?limit=${p.limit}&offset=${p.offset}`;
+  },
   playerPlaytime: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/playtime`,
-  playerAdvancements: (uuid: string, limit = 200, offset = 0) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/advancements?limit=${limit}&offset=${offset}`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/playtime`,
+  playerAdvancements: (uuid: string, limit = 200, offset = 0) => {
+    const p = clampPagination(limit, offset, 500, 200);
+    return `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/advancements?limit=${p.limit}&offset=${p.offset}`;
+  },
   playerRankHistory: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/rank-history`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/rank-history`,
   playerEloHistory: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/elo-history`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/elo-history`,
   playerTeamHistory: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/team-history`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/team-history`,
   playerRecords: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/records`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/records`,
   playerAnalytics: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/analytics`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/analytics`,
   playerCompetitive: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/competitive`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/competitive`,
   playerRivalries: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/rivalries`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/rivalries`,
   playerSkin: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/skin`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/skin`,
   playerSkinTexture: (uuid: string) =>
-    `/api/v1/players/${encodeURIComponent(uuid)}/skin/texture.png`,
+    `/api/v1/players/${encodeURIComponent(sanitizeIdentifier(uuid) || uuid)}/skin/texture.png`,
 
   teams: (search = '', includeArchived = true, limit = 50, offset = 0) => {
+    const p = clampPagination(limit, offset, 100, 50);
     const params = new URLSearchParams();
-    if (search.trim()) params.set('search', search.trim());
-    params.set('includeArchived', String(includeArchived));
-    params.set('limit', String(limit));
-    params.set('offset', String(offset));
+    const cleanedSearch = search.trim().slice(0, 40);
+    if (cleanedSearch) params.set('search', cleanedSearch);
+    params.set('includeArchived', String(Boolean(includeArchived)));
+    params.set('limit', String(p.limit));
+    params.set('offset', String(p.offset));
     return `/api/v1/teams?${params.toString()}`;
   },
   teamProfile: (teamId: string) =>

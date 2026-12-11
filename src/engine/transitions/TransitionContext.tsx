@@ -434,7 +434,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       const targetPath = normalizeTargetPath(to);
       const currentFullPath = `${location.pathname}${location.search}${location.hash}`;
 
-      if (to === currentFullPath || targetPath === location.pathname) {
+      if (to === currentFullPath) {
         opts?.closeMenu?.();
         if (targetPath === '/') {
           updatePreservedState({ homeScrollY: 0, homeScrollProgress: 0 });
@@ -448,6 +448,12 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
           top: 0,
           behavior: capabilities.reducedMotion ? 'auto' : 'smooth',
         });
+        return;
+      }
+
+      if (targetPath === location.pathname && to !== currentFullPath) {
+        opts?.closeMenu?.();
+        navigate(to);
         return;
       }
 

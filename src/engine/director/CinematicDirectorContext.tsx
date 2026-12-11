@@ -18,6 +18,9 @@ export interface PreservedSceneState {
   leaderboardScrollIndex: number;
   leaderboardSelectedKey: string | null;
   teamRosterViewMode: '3d' | 'roster';
+  compareMode: 'players' | 'teams';
+  compareLeftId: string;
+  compareRightId: string;
 }
 
 const DEFAULT_PRESERVED_STATE: PreservedSceneState = {
@@ -36,6 +39,9 @@ const DEFAULT_PRESERVED_STATE: PreservedSceneState = {
   leaderboardScrollIndex: 0,
   leaderboardSelectedKey: null,
   teamRosterViewMode: '3d',
+  compareMode: 'players',
+  compareLeftId: '',
+  compareRightId: '',
 };
 
 interface CinematicDirectorContextValue {

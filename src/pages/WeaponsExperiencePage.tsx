@@ -77,13 +77,19 @@ export const WeaponsExperiencePage: React.FC = () => {
 
   const dragRef = useRef<{
     active: boolean;
+    startX: number;
+    startY: number;
     lastX: number;
     movedPx: number;
+    axisLocked: 'none' | 'horizontal' | 'vertical';
     startWeaponId: string;
   }>({
     active: false,
+    startX: 0,
+    startY: 0,
     lastX: 0,
     movedPx: 0,
+    axisLocked: 'none',
     startWeaponId: WEAPONS_SMP_REGISTRY[0].id,
   });
   const lastWheelStepAtRef = useRef(0);
@@ -295,6 +301,22 @@ export const WeaponsExperiencePage: React.FC = () => {
     setPointerNdc({ x: nx, y: ny });
 
     if (dragRef.current.active && director.inspectionTarget < 0.5) {
+      if (dragRef.current.axisLocked === 'none') {
+        const dxTotal = Math.abs(e.clientX - dragRef.current.startX);
+        const dyTotal = Math.abs(e.clientY - dragRef.current.startY);
+        if (dyTotal > dxTotal + 8) {
+          dragRef.current.axisLocked = 'vertical';
+          dragRef.current.active = false;
+          director.setDragging(false);
+          archiveEngine.endDrag();
+          clearTransientIfSource('weapons-archive-drag');
+          return;
+        }
+        if (dxTotal > dyTotal + 4) {
+          dragRef.current.axisLocked = 'horizontal';
+        }
+      }
+      if (dragRef.current.axisLocked === 'vertical') return;
       const dx = e.clientX - dragRef.current.lastX;
       dragRef.current.lastX = e.clientX;
       dragRef.current.movedPx += Math.abs(dx);
@@ -312,8 +334,11 @@ export const WeaponsExperiencePage: React.FC = () => {
 
     dragRef.current = {
       active: true,
+      startX: e.clientX,
+      startY: e.clientY,
       lastX: e.clientX,
       movedPx: 0,
+      axisLocked: e.pointerType === 'mouse' ? 'horizontal' : 'none',
       startWeaponId: activeWeaponId,
     };
     director.setDragging(true);
@@ -330,6 +355,7 @@ export const WeaponsExperiencePage: React.FC = () => {
   const handleStagePointerUp = () => {
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
+    dragRef.current.axisLocked = 'none';
     director.setDragging(false);
     archiveEngine.endDrag();
     clearTransientIfSource('weapons-archive-drag');
@@ -387,7 +413,7 @@ export const WeaponsExperiencePage: React.FC = () => {
       onDoubleClick={() => {
         if (inInspection) handleResetInspect();
       }}
-      className="relative w-full h-[100dvh] min-h-[560px] overflow-hidden bg-[#000000] text-[#FFFFFF] select-none"
+      className="relative w-full h-[100dvh] min-h-[460px] sm:min-h-[560px] overflow-hidden touch-pan-y bg-[#000000] text-[#FFFFFF] select-none"
     >
       {/* Persistent Single-Stage ARSENAL X 3D WebGL Viewport */}
       <div className="absolute inset-0 z-0">
@@ -405,7 +431,7 @@ export const WeaponsExperiencePage: React.FC = () => {
       </div>
 
       {/* Minimal Architectural Header Row Below Global TopNav */}
-      <div className="absolute top-[80px] inset-x-0 z-20 px-5 md:px-10 flex items-center justify-between pointer-events-none">
+      <div className="absolute top-[calc(64px+var(--safe-top))] md:top-[80px] inset-x-0 z-20 px-5 md:px-10 flex items-center justify-between pointer-events-none">
         <div className="flex items-center gap-3">
           <div data-shared-target="weapons" className="shrink-0">
             <ConceptMark id="weapons" sizeClassName="w-6 h-6" />
@@ -413,7 +439,7 @@ export const WeaponsExperiencePage: React.FC = () => {
           <span className="text-[11px] font-mono-tech uppercase tracking-[0.28em] text-[#A29DAA]">
             WEAPONS SMP
           </span>
-          <span className="text-[11px] font-mono-tech uppercase tracking-[0.22em] text-[#E0A45B]">
+          <span className="hidden sm:inline text-[11px] font-mono-tech uppercase tracking-[0.22em] text-[#E0A45B]">
             ARSENAL X
           </span>
         </div>
@@ -422,7 +448,7 @@ export const WeaponsExperiencePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setDirectoryOpen(true)}
-            className="pointer-events-auto flex items-center gap-2 px-3.5 py-2 bg-[#070709]/92 border border-white/15 hover:border-white/40 text-[11px] font-mono-tech uppercase tracking-[0.2em] text-[#ECE9F2] transition-colors cursor-pointer"
+            className="pointer-events-auto flex min-h-[44px] items-center gap-2 px-3.5 py-2 bg-[#070709]/92 border border-white/15 hover:border-white/40 text-[11px] font-mono-tech uppercase tracking-[0.2em] text-[#ECE9F2] transition-colors cursor-pointer"
           >
             <List className="w-3.5 h-3.5" style={{ color: accentHex }} />
             <span>Index</span>
@@ -432,14 +458,14 @@ export const WeaponsExperiencePage: React.FC = () => {
 
       {/* Subtle Arrival Skip / Enter Trigger */}
       {inArrival && (
-        <div className="absolute bottom-8 inset-x-0 z-20 flex justify-center pointer-events-none">
+        <div className="absolute bottom-[max(2rem,var(--safe-bottom))] inset-x-0 z-20 flex justify-center pointer-events-none">
           <button
             type="button"
             onClick={() => {
               director.skipArrival();
               setExperienceState('ARCHIVE');
             }}
-            className="pointer-events-auto px-5 py-2 border border-white/18 bg-[#000000]/80 hover:border-white/50 text-[10px] font-mono-tech uppercase tracking-[0.28em] text-[#C8C3D0] transition-colors cursor-pointer"
+            className="pointer-events-auto min-h-[44px] px-5 py-2 border border-white/18 bg-[#000000]/80 hover:border-white/50 text-[10px] font-mono-tech uppercase tracking-[0.28em] text-[#C8C3D0] transition-colors cursor-pointer"
           >
             Skip Arrival
           </button>
@@ -448,7 +474,7 @@ export const WeaponsExperiencePage: React.FC = () => {
 
       {/* Minimal Bottom Exhibition HUD (Archive + Inspection + Transformation) */}
       {!inArrival && (
-        <div className="absolute bottom-6 inset-x-0 z-20 px-5 md:px-10 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pointer-events-none">
+        <div className="absolute bottom-[max(1rem,var(--safe-bottom))] inset-x-0 z-20 px-5 md:px-10 flex flex-col gap-3.5 sm:flex-row sm:items-end sm:justify-between pointer-events-none">
           {/* Bottom-Left: Weapon Name + Counter */}
           <div className="space-y-1">
             <div className="flex items-center gap-3 text-[11px] font-mono-tech uppercase tracking-[0.22em] text-[#8E8999]">
@@ -478,7 +504,7 @@ export const WeaponsExperiencePage: React.FC = () => {
                   aria-label="Previous weapon"
                   data-cursor="weapon-selection"
                   data-cursor-accent={accentHex}
-                  className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer rivalz-focus"
+                  className="flex min-h-[44px] items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer rivalz-focus"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                   <span>Prev</span>
@@ -490,7 +516,7 @@ export const WeaponsExperiencePage: React.FC = () => {
                   aria-label="Next weapon"
                   data-cursor="weapon-selection"
                   data-cursor-accent={accentHex}
-                  className="flex items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer rivalz-focus"
+                  className="flex min-h-[44px] items-center gap-1.5 px-3.5 py-2.5 text-[11px] font-mono-tech uppercase tracking-[0.18em] text-[#D8D4E2] hover:bg-white/[0.06] hover:text-[#FFFFFF] transition-colors cursor-pointer rivalz-focus"
                 >
                   <span>Next</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -541,7 +567,7 @@ export const WeaponsExperiencePage: React.FC = () => {
                   aria-label="Zoom out"
                   data-cursor="zoom"
                   data-cursor-accent={accentHex}
-                  className="px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
+                  className="min-h-[36px] min-w-[36px] px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
                 >
                   −
                 </button>
@@ -551,7 +577,7 @@ export const WeaponsExperiencePage: React.FC = () => {
                   aria-label="Zoom in"
                   data-cursor="zoom"
                   data-cursor-accent={accentHex}
-                  className="px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
+                  className="min-h-[36px] min-w-[36px] px-2 py-1 text-xs font-mono-tech text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
                 >
                   +
                 </button>
@@ -561,7 +587,7 @@ export const WeaponsExperiencePage: React.FC = () => {
                   aria-label="Reset camera and deconstruction"
                   data-cursor="model-rotation"
                   data-cursor-accent={accentHex}
-                  className="flex items-center gap-1 px-2 py-1 text-[10px] font-mono-tech uppercase tracking-[0.14em] text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
+                  className="flex min-h-[36px] items-center gap-1 px-2 py-1 text-[10px] font-mono-tech uppercase tracking-[0.14em] text-[#C8C3D0] hover:text-[#FFFFFF] cursor-pointer rivalz-focus"
                 >
                   <RotateCcw className="w-3 h-3" />
                   <span className="hidden md:inline">Reset</span>
@@ -575,7 +601,7 @@ export const WeaponsExperiencePage: React.FC = () => {
             <button
               type="button"
               onClick={toggleInspection}
-              className="flex items-center gap-2 px-4 py-2.5 border text-[11px] font-mono-tech uppercase tracking-[0.18em] transition-colors cursor-pointer"
+              className="flex min-h-[44px] items-center gap-2 px-4 py-2.5 border text-[11px] font-mono-tech uppercase tracking-[0.18em] transition-colors cursor-pointer"
               style={
                 inInspection
                   ? {
@@ -607,7 +633,7 @@ export const WeaponsExperiencePage: React.FC = () => {
               type="button"
               onClick={() => setInfoOpen((o) => !o)}
               aria-expanded={infoOpen}
-              className={`flex items-center gap-2 px-4 py-2.5 border text-[11px] font-mono-tech uppercase tracking-[0.18em] transition-colors cursor-pointer ${
+              className={`flex min-h-[44px] items-center gap-2 px-4 py-2.5 border text-[11px] font-mono-tech uppercase tracking-[0.18em] transition-colors cursor-pointer ${
                 infoOpen
                   ? 'border-[#FFFFFF] bg-white/12 text-[#FFFFFF]'
                   : 'border-white/20 bg-[#070709]/92 text-[#D8D4E2] hover:border-white/45 hover:text-[#FFFFFF]'

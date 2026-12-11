@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ArrowLeft, ArrowUpRight, Users, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, GitCompare, Users, X } from 'lucide-react';
 import type {
   LeaderboardCategory,
   RankedSlotEntry,
@@ -32,6 +32,7 @@ interface QuickProfileOverlayProps {
   onOpenFullRoster?: () => void;
   onClose: () => void;
   onInspectFullProfile: (path: string, label: string) => void;
+  onCompareTarget?: (kind: 'players' | 'teams', id: string) => void;
 }
 
 export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
@@ -46,6 +47,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
   onOpenFullRoster,
   onClose,
   onInspectFullProfile,
+  onCompareTarget,
 }) => {
   const rankAccent =
     category === 'playtime'
@@ -347,28 +349,33 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           </div>
         )}
 
-        <div className="mt-5 flex items-center gap-3 border-t border-white/[0.08] pt-4">
+        <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-white/[0.08] pt-4">
           <button
             type="button"
             onClick={() =>
               onInspectFullProfile(`/players/${encodeURIComponent(p.uuid)}`, p.username)
             }
-            className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+            className="flex min-h-[44px] flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
           >
             <span>Open Player Profile</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() =>
-              onInspectFullProfile(
-                `/compare?mode=players&a=${encodeURIComponent(p.uuid)}`,
-                `Compare ${p.username}`,
-              )
-            }
-            className="px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98] transition hover:text-white"
+            onClick={() => {
+              if (onCompareTarget) {
+                onCompareTarget('players', p.uuid);
+              } else {
+                onInspectFullProfile(
+                  `/compare?mode=players&a=${encodeURIComponent(p.uuid)}`,
+                  `Compare ${p.username}`,
+                );
+              }
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/15 px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#C8C4D0] transition hover:border-[#8429E8] hover:text-white"
           >
-            Compare
+            <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+            <span>Compare</span>
           </button>
         </div>
       </aside>
@@ -508,7 +515,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           </div>
         </dl>
 
-        <div className="mt-5 flex items-center gap-3 border-t border-white/[0.08] pt-4">
+        <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-white/[0.08] pt-4">
           <button
             type="button"
             onClick={() =>
@@ -517,22 +524,27 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
                 focusedMember.username,
               )
             }
-            className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+            className="flex min-h-[44px] flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
           >
             <span>Open Player Profile</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() =>
-              onInspectFullProfile(
-                `/compare?mode=players&a=${encodeURIComponent(focusedMember.uuid)}`,
-                `Compare ${focusedMember.username}`,
-              )
-            }
-            className="px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98] transition hover:text-white"
+            onClick={() => {
+              if (onCompareTarget) {
+                onCompareTarget('players', focusedMember.uuid);
+              } else {
+                onInspectFullProfile(
+                  `/compare?mode=players&a=${encodeURIComponent(focusedMember.uuid)}`,
+                  `Compare ${focusedMember.username}`,
+                );
+              }
+            }}
+            className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/15 px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#C8C4D0] transition hover:border-[#8429E8] hover:text-white"
           >
-            Compare
+            <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+            <span>Compare</span>
           </button>
         </div>
       </aside>
@@ -752,7 +764,7 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
           <button
             type="button"
             onClick={onOpenFullRoster}
-            className="inline-flex items-center gap-1.5 border border-white/20 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+            className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/20 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
           >
             <Users className="h-3 w-3 text-[#A855F7]" />
             <span>Full Roster ({totalMembers})</span>
@@ -760,10 +772,27 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
         )}
         <button
           type="button"
+          onClick={() => {
+            if (onCompareTarget) {
+              onCompareTarget('teams', t.teamId);
+            } else {
+              onInspectFullProfile(
+                `/compare?mode=teams&a=${encodeURIComponent(t.teamId)}`,
+                `Compare ${t.name}`,
+              );
+            }
+          }}
+          className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/15 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#C8C4D0] transition hover:border-[#8429E8] hover:text-white"
+        >
+          <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+          <span>Compare</span>
+        </button>
+        <button
+          type="button"
           onClick={() =>
             onInspectFullProfile(`/teams/${encodeURIComponent(t.teamId)}`, t.name)
           }
-          className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+          className="flex min-h-[44px] flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
         >
           <span>Full Team Page</span>
           <ArrowUpRight className="h-3.5 w-3.5" />

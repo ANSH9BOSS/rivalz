@@ -17,8 +17,9 @@ interface TopNavProps {
 const DESKTOP_LINKS = [
   { path: '/concepts', label: 'Concepts' },
   { path: '/recipes', label: 'Recipes' },
-  { path: '/rules', label: 'Rules' },
   { path: '/leaderboards', label: 'Leaderboards' },
+  { path: '/compare', label: 'Compare' },
+  { path: '/rules', label: 'Rules' },
 ];
 
 export const TopNav: React.FC<TopNavProps> = ({
@@ -243,7 +244,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           setFocusedWithin(false);
         }
       }}
-      className={`fixed top-0 inset-x-0 z-40 h-[72px] transition-[transform,opacity,background-color,border-color] ${
+      className={`fixed top-0 inset-x-0 z-40 h-[calc(56px+var(--safe-top))] sm:h-[calc(72px+var(--safe-top))] pt-[var(--safe-top)] transition-[transform,opacity,background-color,border-color] ${
         capabilities.reducedMotion ? 'duration-0' : 'duration-300 ease-out'
       } ${
         shouldHide
@@ -255,7 +256,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           : 'bg-gradient-to-b from-[#08070B]/75 via-[#08070B]/28 to-transparent border-b border-transparent'
       }`}
     >
-      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between px-5 md:px-10 gap-6">
+      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between px-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] md:px-10 gap-4 sm:gap-6">
         {/* Left: Official Rivalz SMP Logo with subtle pointer response */}
         <Link
           to="/"
@@ -340,7 +341,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             data-cursor="navigation"
             data-cursor-label="Search"
             aria-label="Search players and teams"
-            className="inline-flex items-center gap-1.5 py-2 px-1 text-sm font-medium text-[#E8E6F0]/85 hover:text-[#FFFFFF] transition-colors whitespace-nowrap min-h-[40px] rivalz-focus"
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-2 text-sm font-medium text-[#E8E6F0]/85 hover:text-[#FFFFFF] transition-colors whitespace-nowrap min-h-[44px] min-w-[44px] rivalz-focus"
           >
             <Search size={15} />
             <span className="hidden sm:inline">Search</span>
@@ -357,7 +358,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             data-cursor-label="Menu"
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
-            className="inline-flex items-center gap-2.5 py-2 px-1 text-sm font-medium text-[#FFFFFF] hover:text-[#A4A0AC] transition-colors whitespace-nowrap min-h-[40px] rivalz-focus"
+            className="inline-flex items-center justify-center gap-2.5 py-2 px-2 text-sm font-medium text-[#FFFFFF] hover:text-[#A4A0AC] transition-colors whitespace-nowrap min-h-[44px] min-w-[44px] rivalz-focus"
           >
             <span className="flex flex-col gap-1 w-4" aria-hidden="true">
               <span

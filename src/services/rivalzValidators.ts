@@ -26,6 +26,7 @@ import type {
   RegisteredPlayersPage,
   RegisteredTeamsPage,
   RivalryRecord,
+  RivalzWsEvent,
   TeamBannerSpec,
   TeamProfileFull,
   VerifiedPersonalRecord,
@@ -762,7 +763,7 @@ export function validateRegisteredTeamsPage(
   };
 }
 
-function validateEncounterSummary(raw: unknown): CombatEncounterSummary | null {
+export function validateEncounterSummary(raw: unknown): CombatEncounterSummary | null {
   if (!isRecord(raw)) return null;
   const id = sanitizeIdentifier(raw.id ?? raw.encounterId);
   if (!id) return null;
@@ -2000,4 +2001,151 @@ export function validateSearchResultsFromPages(
   }));
 
   return { query, players, teams };
+}
+
+export function validateWsEvent(raw: unknown): RivalzWsEvent | null {
+  if (!isRecord(raw) || typeof raw.type !== 'string') return null;
+  const type = raw.type.trim();
+  const rev = asNumOrNull(raw.revision);
+
+  if (type === 'WELCOME') {
+    const revsRaw = isRecord(raw.revisions) ? raw.revisions : {};
+    const revisions: Record<string, number> = {};
+    for (const [ch, val] of Object.entries(revsRaw).slice(0, 16)) {
+      const cleanCh = sanitizeIdentifier(ch);
+      if (cleanCh && typeof val === 'number' && Number.isFinite(val)) {
+        revisions[cleanCh] = val;
+      }
+    }
+    return {
+      type: 'WELCOME',
+      streamId: asStrOrNull(raw.streamId, 64) ?? undefined,
+      reconcileViaRest: typeof raw.reconcileViaRest === 'boolean' ? raw.reconcileViaRest : undefined,
+      clientId: asStrOrNull(raw.clientId, 64) ?? undefined,
+      defaultChannels: Array.isArray(raw.defaultChannels)
+        ? raw.defaultChannels
+            .slice(0, 16)
+            .map((c) => sanitizeDisplayText(c, '', 32))
+            .filter(Boolean)
+        : undefined,
+      revisions,
+      timestamp: asStrOrNull(raw.timestamp, 64) ?? undefined,
+      revision: rev ?? undefined,
+    };
+  }
+
+  if (rev === null) return null;
+
+  if (type === 'hello') {
+    return {
+      type: 'hello',
+      revision: rev,
+      serverTimeIso: sanitizeDisplayText(raw.serverTimeIso, new Date().toISOString(), 64),
+    };
+  }
+
+  if (!isRecord(raw.payload)) return null;
+  const p = raw.payload;
+
+  switch (type) {
+    case 'server_status': {
+      const telemetry = validateServerTelemetry(p);
+      return telemetry ? { type: 'server_status', revision: rev, payload: telemetry } : null;
+    }
+    case 'player_presence': {
+      const uuid = sanitizeIdentifier(p.uuid);
+      const username = sanitizeDisplayText(p.username, '', 24);
+      if (!uuid || !username) return null;
+      return {
+        type: 'player_presence',
+        revision: rev,
+        payload: {
+          uuid,
+          username,
+          online: asBool(p.online, false),
+          lastSeenIso: sanitizeDisplayText(p.lastSeenIso ?? p.timestamp, '', 64),
+        },
+      };
+    }
+    case 'ranked_update': {
+      const uuid = sanitizeIdentifier(p.uuid);
+      const username = sanitizeDisplayText(p.username, '', 24);
+      const toPosition = asNumOrNull(p.toPosition);
+      if (!uuid || !username || toPosition === null) return null;
+      return {
+        type: 'ranked_update',
+        revision: rev,
+        payload: {
+          uuid,
+          username,
+          fromPosition: asNumOrNull(p.fromPosition),
+          toPosition,
+        },
+      };
+    }
+    case 'elo_update': {
+      const uuid = sanitizeIdentifier(p.uuid);
+      const newElo = asNumOrNull(p.newElo);
+      const delta = asNumOrNull(p.delta);
+      if (!uuid || newElo === null || delta === null) return null;
+      return {
+        type: 'elo_update',
+        revision: rev,
+        payload: {
+          uuid,
+          newElo,
+          delta,
+          division: validateDivision(p.division),
+        },
+      };
+    }
+    case 'team_elo_update': {
+      const teamId = sanitizeIdentifier(p.teamId);
+      const newTeamElo = asNumOrNull(p.newTeamElo);
+      const delta = asNumOrNull(p.delta);
+      if (!teamId || newTeamElo === null || delta === null) return null;
+      return {
+        type: 'team_elo_update',
+        revision: rev,
+        payload: {
+          teamId,
+          newTeamElo,
+          delta,
+          division: validateDivision(p.division),
+        },
+      };
+    }
+    case 'team_membership': {
+      const teamId = sanitizeIdentifier(p.teamId);
+      const uuid = sanitizeIdentifier(p.uuid);
+      const action = sanitizeDisplayText(p.action, '', 24);
+      if (!teamId || !uuid || !action) return null;
+      return {
+        type: 'team_membership',
+        revision: rev,
+        payload: { teamId, uuid, action },
+      };
+    }
+    case 'encounter_recorded': {
+      const summary = validateEncounterSummary(p);
+      return summary ? { type: 'encounter_recorded', revision: rev, payload: summary } : null;
+    }
+    case 'stats_update': {
+      const uuid = sanitizeIdentifier(p.uuid);
+      if (!uuid) return null;
+      const statKeys = Array.isArray(p.statKeys)
+        ? p.statKeys
+            .slice(0, 32)
+            .map((k) => sanitizeDisplayText(k, '', 96))
+            .filter(Boolean)
+        : [];
+      return {
+        type: 'stats_update',
+        revision: rev,
+        payload: { uuid, statKeys },
+      };
+    }
+    default:
+      return null;
+  }
 }

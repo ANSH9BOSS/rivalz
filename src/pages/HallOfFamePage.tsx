@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, MinusCircle, Trophy } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, GitCompare, MinusCircle } from 'lucide-react';
 import type { ApiMeta, HallOfFameBundle, HallOfFameEntry } from '../types/rivalzCore';
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import { BackendStateNotice } from '../components/common/BackendStateNotice';
+import { ConceptMark } from '../components/brand/ConceptMark';
 import { MinecraftBannerView } from '../components/minecraft/MinecraftBannerView';
 import { MinecraftHeadAvatar } from '../components/minecraft/MinecraftHeadAvatar';
 import { PlayerCharacter3DCanvas } from '../components/minecraft/PlayerCharacter3DCanvas';
+import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { formatIsoDateShort } from '../utils/security';
 
 export const HallOfFamePage: React.FC = () => {
   const { navigateWithTransition } = useRouteTransition();
+  const { preservedStateRef, updatePreservedState } = useCinematicDirector();
   const [bundle, setBundle] = useState<HallOfFameBundle>({
     entries: [],
     emptyCategories: [],
@@ -48,6 +51,24 @@ export const HallOfFamePage: React.FC = () => {
     return () => ctrl.abort();
   }, [loadHall]);
 
+  const handleCompareTarget = (kind: 'players' | 'teams', id: string) => {
+    const prev = preservedStateRef.current;
+    if (
+      prev.compareMode === kind &&
+      prev.compareLeftId &&
+      prev.compareLeftId.toLowerCase() !== id.toLowerCase()
+    ) {
+      const left = prev.compareLeftId;
+      updatePreservedState({ compareRightId: id });
+      navigateWithTransition(
+        `/compare?mode=${kind}&a=${encodeURIComponent(left)}&b=${encodeURIComponent(id)}`,
+      );
+    } else {
+      updatePreservedState({ compareMode: kind, compareLeftId: id, compareRightId: '' });
+      navigateWithTransition(`/compare?mode=${kind}&a=${encodeURIComponent(id)}`);
+    }
+  };
+
   const featured: HallOfFameEntry | null =
     bundle.entries[selectedIndex] ?? bundle.entries[0] ?? null;
 
@@ -58,7 +79,7 @@ export const HallOfFamePage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigateWithTransition('/leaderboards')}
-            className="mb-3 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.18em] text-[#8E8B98] transition-colors hover:text-white"
+            className="mb-3 inline-flex min-h-[44px] items-center gap-2 font-mono text-xs uppercase tracking-[0.18em] text-[#8E8B98] transition-colors hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Dominion
@@ -67,7 +88,7 @@ export const HallOfFamePage: React.FC = () => {
             Rivalz Core · Verified Historical Archive
           </p>
           <h1 className="mt-1.5 flex items-center gap-3 font-display text-4xl font-bold uppercase tracking-tight text-white sm:text-5xl">
-            <Trophy className="h-8 w-8 text-[#F2BC45]" />
+            <ConceptMark id="ranked" sizeClassName="w-9 h-9 shrink-0" />
             Hall of Fame &amp; Records
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-[#8E8B98]">
@@ -86,12 +107,6 @@ export const HallOfFamePage: React.FC = () => {
         {/* Featured 3D / Banner Spotlight for selected verified holder */}
         {featured && (
           <section className="relative overflow-hidden border border-white/10 bg-[#040308] p-6 sm:p-8">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute right-6 bottom-2 select-none font-display text-[96px] leading-none font-bold uppercase tracking-tighter text-white/[0.03] sm:text-[140px]"
-            >
-              RECORD
-            </div>
 
             <div className="relative z-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               <div className="lg:col-span-5">
@@ -148,10 +163,23 @@ export const HallOfFamePage: React.FC = () => {
                           : `/players/${encodeURIComponent(featured.holderId)}`,
                       )
                     }
-                    className="inline-flex items-center gap-2 border border-[#F2BC45]/50 bg-[#F2BC45]/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition-colors hover:bg-[#F2BC45]/20"
+                    className="inline-flex min-h-[44px] items-center gap-2 border border-[#F2BC45]/50 bg-[#F2BC45]/10 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition-colors hover:bg-[#F2BC45]/20"
                   >
                     Open Full Profile
                     <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCompareTarget(
+                        featured.holderKind === 'team' ? 'teams' : 'players',
+                        featured.holderId,
+                      )
+                    }
+                    className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#08070B] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-[#D4D0DE] transition-colors hover:border-[#8429E8] hover:text-white"
+                  >
+                    <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+                    Compare
                   </button>
                   {featured.source && (
                     <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
@@ -211,7 +239,7 @@ export const HallOfFamePage: React.FC = () => {
                     ) : null}
                   </div>
 
-                  <div className="flex items-end justify-between border-t border-white/10 pt-4">
+                  <div className="flex flex-wrap items-end justify-between gap-3 border-t border-white/10 pt-4">
                     <div>
                       <div className="font-mono text-2xl font-extrabold text-white tabular-nums">
                         {entry.metricValueFormatted}
@@ -223,17 +251,33 @@ export const HallOfFamePage: React.FC = () => {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigateWithTransition(targetPath);
-                      }}
-                      className="flex items-center gap-1 border border-[#8429E8]/40 bg-[#8429E8]/15 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#8429E8]/30"
-                    >
-                      Inspect
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleCompareTarget(
+                            entry.holderKind === 'team' ? 'teams' : 'players',
+                            entry.holderId,
+                          );
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1 border border-white/15 bg-[#09080E] px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#C8C4D0] transition-colors hover:border-[#8429E8] hover:text-white"
+                      >
+                        <GitCompare className="h-3.5 w-3.5 text-[#A855F7]" />
+                        Compare
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigateWithTransition(targetPath);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-1 border border-[#8429E8]/40 bg-[#8429E8]/15 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#8429E8]/30"
+                      >
+                        Inspect
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </article>
               );

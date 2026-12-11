@@ -437,19 +437,19 @@ export const RecipesExperiencePage: React.FC = () => {
 
       {/* Mobile Header Strip showing Active Recipe + Prev/Next */}
       {!isInspecting && (
-        <div className="md:hidden fixed top-[76px] inset-x-3 z-20 flex items-center justify-between gap-2 border border-white/[0.1] bg-[#060509] px-3 py-2">
+        <div className="md:hidden fixed top-[calc(64px+var(--safe-top))] inset-x-3 z-20 flex items-center justify-between gap-2 border border-white/[0.1] bg-[#060509] px-2 py-1.5">
           <button
             type="button"
             onClick={() => stepRecipe(-1)}
             aria-label="Previous recipe"
-            className="p-1.5 text-[#A4A0AC] hover:text-white"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center text-[#A4A0AC] hover:text-white"
           >
             <ChevronLeft size={16} />
           </button>
           <button
             type="button"
             onClick={() => setMobileDrawerOpen(true)}
-            className="flex min-w-0 flex-1 items-center justify-center gap-2 text-center"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-2 text-center"
           >
             <MinecraftItemIcon itemId={activeRecipe.outputId} size={20} />
             <span className="truncate font-display text-sm font-bold text-white">
@@ -463,7 +463,7 @@ export const RecipesExperiencePage: React.FC = () => {
             type="button"
             onClick={() => stepRecipe(1)}
             aria-label="Next recipe"
-            className="p-1.5 text-[#A4A0AC] hover:text-white"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center text-[#A4A0AC] hover:text-white"
           >
             <ChevronRight size={16} />
           </button>
@@ -489,14 +489,14 @@ export const RecipesExperiencePage: React.FC = () => {
       )}
 
       {/* Bottom Minimal Action Dock */}
-      <div className="fixed bottom-4 inset-x-3 md:inset-x-6 z-20 flex items-center justify-center pointer-events-none">
+      <div className="fixed bottom-[max(0.75rem,var(--safe-bottom))] inset-x-3 md:inset-x-6 z-20 flex items-center justify-center pointer-events-none">
         <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 border border-white/[0.12] bg-[#060509] px-2.5 py-2">
           {!isInspecting ? (
             <>
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(true)}
-                className="md:hidden inline-flex items-center gap-1.5 border border-white/[0.12] px-2.5 py-1.5 text-xs font-medium text-[#E8E6F0] hover:border-[#8429E8] hover:text-white transition-colors rivalz-focus"
+                className="md:hidden inline-flex min-h-[44px] items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#E8E6F0] hover:border-[#8429E8] hover:text-white transition-colors rivalz-focus"
               >
                 <ListFilter size={13} />
                 <span>Recipes</span>
@@ -506,7 +506,7 @@ export const RecipesExperiencePage: React.FC = () => {
                 type="button"
                 onClick={handleCraftPreview}
                 disabled={isCraftingNow}
-                className="inline-flex items-center gap-1.5 bg-[#8429E8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9333EA] disabled:opacity-50 transition-colors rivalz-focus"
+                className="inline-flex min-h-[44px] items-center gap-1.5 bg-[#8429E8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9333EA] disabled:opacity-50 transition-colors rivalz-focus"
               >
                 <Play size={12} fill="currentColor" />
                 <span>{phase === 'CRAFTED' ? 'Replay' : 'Craft Preview'}</span>
@@ -515,7 +515,7 @@ export const RecipesExperiencePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleReset}
-                className="inline-flex items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#DFDCE8] hover:border-white/35 hover:text-white transition-colors rivalz-focus"
+                className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#DFDCE8] hover:border-white/35 hover:text-white transition-colors rivalz-focus"
               >
                 <RotateCcw size={12} />
                 <span>Reset</span>
@@ -525,7 +525,7 @@ export const RecipesExperiencePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleToggleInspect}
-                  className="inline-flex items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#DFDCE8] hover:border-[#8429E8] hover:text-white transition-colors rivalz-focus"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#DFDCE8] hover:border-[#8429E8] hover:text-white transition-colors rivalz-focus"
                 >
                   <Eye size={13} />
                   <span>Inspect</span>
@@ -538,7 +538,7 @@ export const RecipesExperiencePage: React.FC = () => {
                   playSfx('click');
                   setShowOriginalModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#A4A0AC] hover:border-white/30 hover:text-white transition-colors rivalz-focus"
+                className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#A4A0AC] hover:border-white/30 hover:text-white transition-colors rivalz-focus"
               >
                 <Grid3X3 size={13} />
                 <span className="hidden sm:inline">Original Recipe</span>
@@ -551,7 +551,7 @@ export const RecipesExperiencePage: React.FC = () => {
                 type="button"
                 onClick={() => setInspectZoomDelta((d) => (d < 0 ? d - 1 : -1))}
                 aria-label="Zoom out"
-                className="inline-flex items-center gap-1 border border-white/[0.12] px-2.5 py-1.5 text-xs text-[#E8E6F0] hover:border-[#8429E8]"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 border border-white/[0.12] px-2.5 py-1.5 text-xs text-[#E8E6F0] hover:border-[#8429E8]"
               >
                 <Minimize2 size={12} />
               </button>
@@ -559,14 +559,14 @@ export const RecipesExperiencePage: React.FC = () => {
                 type="button"
                 onClick={() => setInspectZoomDelta((d) => (d > 0 ? d + 1 : 1))}
                 aria-label="Zoom in"
-                className="inline-flex items-center gap-1 border border-white/[0.12] px-2.5 py-1.5 text-xs text-[#E8E6F0] hover:border-[#8429E8]"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 border border-white/[0.12] px-2.5 py-1.5 text-xs text-[#E8E6F0] hover:border-[#8429E8]"
               >
                 <Maximize2 size={12} />
               </button>
               <button
                 type="button"
                 onClick={() => setInspectResetNonce((n) => n + 1)}
-                className="inline-flex items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#DFDCE8] hover:border-white/35 hover:text-white"
+                className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/[0.12] px-3 py-1.5 text-xs font-medium text-[#DFDCE8] hover:border-white/35 hover:text-white"
               >
                 <RotateCcw size={12} />
                 <span>Reset View</span>
@@ -574,7 +574,7 @@ export const RecipesExperiencePage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleToggleInspect}
-                className="inline-flex items-center gap-1.5 bg-[#8429E8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9333EA]"
+                className="inline-flex min-h-[44px] items-center gap-1.5 bg-[#8429E8] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9333EA]"
               >
                 <span>Back to Table</span>
               </button>
@@ -589,7 +589,7 @@ export const RecipesExperiencePage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Select custom recipe"
-          className="md:hidden fixed inset-0 z-50 flex flex-col bg-black/95 p-4 pt-6"
+          className="md:hidden fixed inset-0 z-50 flex flex-col bg-black/95 p-4 pt-[calc(1rem+var(--safe-top))] pb-[max(1rem,var(--safe-bottom))]"
         >
           <div className="flex items-center justify-between border-b border-white/[0.1] pb-3">
             <span className="font-mono-tech text-xs uppercase tracking-[0.16em] text-[#A855F7]">
@@ -599,7 +599,7 @@ export const RecipesExperiencePage: React.FC = () => {
               type="button"
               onClick={() => setMobileDrawerOpen(false)}
               aria-label="Close recipe list"
-              className="border border-white/15 p-1.5 text-white"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center border border-white/15 p-1.5 text-white"
             >
               <X size={16} />
             </button>

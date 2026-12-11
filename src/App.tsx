@@ -102,6 +102,16 @@ const ServerStatusPage = React.lazy(() =>
     default: m.ServerStatusPage,
   })),
 );
+const ActivityCenterPage = React.lazy(() =>
+  import('./pages/ActivityCenterPage').then((m) => ({
+    default: m.ActivityCenterPage,
+  })),
+);
+const NotFoundPage = React.lazy(() =>
+  import('./pages/NotFoundPage').then((m) => ({
+    default: m.NotFoundPage,
+  })),
+);
 import { setRouteSeo } from './utils/seo';
 
 const RouteFallback: React.FC = () => (
@@ -235,10 +245,11 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             <Route path="/teams/:teamId" element={<TeamProfilePage />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/hall-of-fame" element={<HallOfFamePage />} />
+            <Route path="/activity" element={<ActivityCenterPage />} />
             <Route path="/status" element={<ServerStatusPage />} />
             <Route path="/staff" element={<Navigate to="/" replace />} />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </RouteTransitionShell>
       </Suspense>

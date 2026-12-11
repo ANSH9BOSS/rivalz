@@ -4,6 +4,7 @@ import {
   isDevFixturesAllowed,
 } from './rivalzContractConfig';
 import { rivalzApiClient } from './rivalzApiClient';
+import { validateWsEvent } from './rivalzValidators';
 
 export type WsConnectionState =
   | 'disconnected'
@@ -15,11 +16,29 @@ export type WsConnectionState =
 type WsEventListener = (event: RivalzWsEvent) => void;
 type WsStateListener = (state: WsConnectionState, revision: number) => void;
 
+const MAX_RECONNECT_ATTEMPTS = 12;
+const MAX_SEEN_EVENT_KEYS = 500;
+
+function isSafeWsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'wss:') return true;
+    const isLocal =
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]';
+    return isLocal && parsed.protocol === 'ws:';
+  } catch {
+    return false;
+  }
+}
+
 class RivalzWebSocketClient {
   private ws: WebSocket | null = null;
   private state: WsConnectionState = 'disconnected';
   private revision = 0;
   private readonly channelRevisions = new Map<string, number>();
+  private readonly seenEventKeys = new Set<string>();
   private reconnectAttempts = 0;
   private reconnectTimer: number | null = null;
   private subscriberCount = 0;
@@ -55,6 +74,7 @@ class RivalzWebSocketClient {
   private retain(): void {
     this.subscriberCount += 1;
     if (this.subscriberCount === 1) {
+      this.reconnectAttempts = 0;
       this.connect();
     }
   }
@@ -64,6 +84,28 @@ class RivalzWebSocketClient {
     if (this.subscriberCount === 0) {
       this.disconnect();
     }
+  }
+
+  private markAndCheckDuplicate(event: RivalzWsEvent): boolean {
+    if (event.type === 'WELCOME' || event.type === 'hello') return false;
+    const rev = typeof event.revision === 'number' ? event.revision : 0;
+    let entityPart = '';
+    if ('payload' in event && event.payload && typeof event.payload === 'object') {
+      const p = event.payload as Record<string, unknown>;
+      entityPart = String(p.uuid ?? p.teamId ?? p.id ?? p.serverId ?? '');
+    }
+    const key = `${event.type}:${rev}:${entityPart}`;
+    if (this.seenEventKeys.has(key)) {
+      return true;
+    }
+    this.seenEventKeys.add(key);
+    if (this.seenEventKeys.size > MAX_SEEN_EVENT_KEYS) {
+      const oldest = this.seenEventKeys.values().next().value;
+      if (oldest !== undefined) {
+        this.seenEventKeys.delete(oldest);
+      }
+    }
+    return false;
   }
 
   public connect(): void {
@@ -76,6 +118,7 @@ class RivalzWebSocketClient {
     if (
       typeof window === 'undefined' ||
       typeof WebSocket === 'undefined' ||
+      !isSafeWsUrl(RIVALZ_CORE_CONFIG.wsUrl) ||
       this.ws?.readyState === WebSocket.OPEN ||
       this.ws?.readyState === WebSocket.CONNECTING
     ) {
@@ -96,16 +139,14 @@ class RivalzWebSocketClient {
 
       socket.onmessage = (msg) => {
         try {
-          const parsed = JSON.parse(String(msg.data)) as Record<string, unknown>;
-          if (!parsed || typeof parsed.type !== 'string') return;
+          if (typeof msg.data !== 'string' || msg.data.length > 65_536) return;
+          const parsed: unknown = JSON.parse(msg.data);
+          const validated = validateWsEvent(parsed);
+          if (!validated) return;
 
-          if (parsed.type === 'WELCOME') {
-            const revs =
-              parsed.revisions && typeof parsed.revisions === 'object'
-                ? (parsed.revisions as Record<string, unknown>)
-                : {};
+          if (validated.type === 'WELCOME') {
             let maxRev = this.revision;
-            for (const [channel, val] of Object.entries(revs)) {
+            for (const [channel, val] of Object.entries(validated.revisions ?? {})) {
               if (typeof val === 'number' && Number.isFinite(val)) {
                 this.channelRevisions.set(channel, val);
                 if (val > maxRev) maxRev = val;
@@ -113,28 +154,29 @@ class RivalzWebSocketClient {
             }
             this.revision = maxRev;
             this.setState('connected');
-            this.emit(parsed as unknown as RivalzWsEvent);
+            this.emit(validated);
             return;
           }
 
-          if (typeof parsed.revision === 'number' && Number.isFinite(parsed.revision)) {
-            if (this.revision > 0 && parsed.revision > this.revision + 1) {
+          if (typeof validated.revision === 'number' && Number.isFinite(validated.revision)) {
+            if (this.revision > 0 && validated.revision > this.revision + 1) {
               const expected = this.revision + 1;
-              this.revision = parsed.revision;
+              this.revision = validated.revision;
               rivalzApiClient.invalidateCache();
               this.emit({
                 type: 'revision_gap',
-                revision: parsed.revision,
+                revision: validated.revision,
                 expectedRevision: expected,
               });
-            } else if (parsed.revision <= this.revision && parsed.type !== 'hello') {
+            } else if (validated.revision <= this.revision && validated.type !== 'hello') {
               return;
             } else {
-              this.revision = parsed.revision;
+              this.revision = validated.revision;
             }
           }
 
-          this.emit(parsed as unknown as RivalzWsEvent);
+          if (this.markAndCheckDuplicate(validated)) return;
+          this.emit(validated);
         } catch {
           // Ignore malformed WS payloads
         }
@@ -159,12 +201,15 @@ class RivalzWebSocketClient {
 
   private scheduleReconnect(): void {
     if (this.subscriberCount === 0 || isDevFixturesAllowed()) return;
+    if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+      this.setState('disconnected');
+      return;
+    }
     this.reconnectAttempts += 1;
     this.setState('reconnecting');
-    const delayMs = Math.min(
-      30_000,
-      1000 * Math.pow(2, Math.min(5, this.reconnectAttempts - 1)),
-    );
+    const baseDelay = 1000 * Math.pow(2, Math.min(5, this.reconnectAttempts - 1));
+    const jitter = Math.floor(Math.random() * 450);
+    const delayMs = Math.min(30_000, baseDelay + jitter);
     this.clearReconnectTimer();
     this.reconnectTimer = window.setTimeout(() => {
       if (this.subscriberCount > 0) {
@@ -182,6 +227,7 @@ class RivalzWebSocketClient {
 
   public disconnect(): void {
     this.clearReconnectTimer();
+    this.reconnectAttempts = 0;
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.close();

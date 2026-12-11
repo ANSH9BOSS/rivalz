@@ -22,6 +22,8 @@ interface PublicLayoutProps {
 const FOOTER_LINKS = [
   { path: '/concepts', label: 'Concepts' },
   { path: '/leaderboards', label: 'Leaderboards' },
+  { path: '/compare', label: 'Compare' },
+  { path: '/activity', label: 'Activity' },
   { path: '/hall-of-fame', label: 'Hall of Fame' },
   { path: '/status', label: 'Status' },
   { path: '/rules', label: 'Rules' },
@@ -61,7 +63,13 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   }, []);
 
   useEffect(() => {
-    if (capabilities.reducedMotion || menuOpen) {
+    // Keep native iOS/Android momentum scroll intact on touch/mobile viewports
+    if (
+      capabilities.reducedMotion ||
+      capabilities.isTouchDevice ||
+      capabilities.isMobileViewport ||
+      menuOpen
+    ) {
       if (lenisRef.current) {
         lenisRef.current.destroy();
         lenisRef.current = null;
@@ -88,7 +96,12 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       lenis.destroy();
       lenisRef.current = null;
     };
-  }, [capabilities.reducedMotion, menuOpen]);
+  }, [
+    capabilities.reducedMotion,
+    capabilities.isTouchDevice,
+    capabilities.isMobileViewport,
+    menuOpen,
+  ]);
 
   const handleLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -110,7 +123,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   return (
     <div
       data-concept={conceptAttribute}
-      className="relative min-h-screen flex flex-col bg-[#08070B] text-[#F4F2F7]"
+      className="relative min-h-screen flex flex-col overflow-x-clip bg-[#08070B] text-[#F4F2F7]"
     >
       <BackgroundEngine accentHex={accentHex} showHalftone={false} />
 
@@ -140,7 +153,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         {children}
       </main>
 
-      <footer className="relative z-10 border-t border-white/[0.08] bg-[#08070B]">
+      <footer className="relative z-10 border-t border-white/[0.08] bg-[#08070B] pb-[var(--safe-bottom)]">
         <div className="mx-auto max-w-[1360px] px-5 py-12 md:px-10 md:py-16">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-8 pb-10 border-b border-white/[0.08]">
             <div className="space-y-2.5">
@@ -156,7 +169,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                 onClick={() => void copyIp()}
                 data-cursor="copy"
                 data-cursor-label="Copy IP"
-                className={`font-mono-tech text-xs border-b py-1 transition-colors rivalz-focus ${
+                className={`font-mono-tech text-xs border-b py-2 min-h-[44px] inline-flex items-center transition-colors rivalz-focus ${
                   copied
                     ? 'text-[#A855F7] border-[#A855F7]'
                     : 'text-[#A4A0AC] hover:text-[#F4F2F7] border-white/15 hover:border-[#8429E8]'
@@ -171,7 +184,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
           <div className="mt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#726E7C]">
             <nav
               aria-label="Footer navigation"
-              className="flex flex-wrap items-center gap-x-7 gap-y-2"
+              className="flex flex-wrap items-center gap-x-6 gap-y-1"
             >
               {FOOTER_LINKS.map((item) => (
                 <Link
@@ -179,7 +192,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   to={item.path}
                   onMouseEnter={() => prefetchRoute(item.path)}
                   onClick={(e) => handleLinkClick(e, item.path)}
-                  className="hover:text-[#F4F2F7] transition-colors whitespace-nowrap rivalz-focus"
+                  className="inline-flex min-h-[40px] items-center hover:text-[#F4F2F7] transition-colors whitespace-nowrap rivalz-focus"
                 >
                   {item.label}
                 </Link>

@@ -120,6 +120,13 @@ export const PUBLIC_ROUTES: RouteDefinition[] = [
     showInMenu: true,
   },
   {
+    path: '/activity',
+    label: 'Live Activity',
+    description: 'Real-time Rivalz Core WebSocket telemetry and server event stream',
+    transition: 'competitive',
+    showInMenu: true,
+  },
+  {
     path: '/status',
     label: 'Server Status',
     description: 'Real-time Rivalz Core server telemetry and TPS diagnostics',

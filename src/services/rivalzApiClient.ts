@@ -1,6 +1,7 @@
 import type {
   ApiResult,
   CombatEncounterDetail,
+  CombatEncounterSummary,
   CompetitiveConfigSnapshot,
   CompetitivePolicySnapshot,
   GlobalSearchResults,
@@ -23,6 +24,7 @@ import type {
   TeamMemberProfileRef,
   TeamProfileFull,
 } from '../types/rivalzCore';
+import { clampPagination, sanitizeIdentifier } from '../utils/security';
 import {
   RIVALZ_API_PATHS,
   RIVALZ_CORE_CONFIG,
@@ -33,6 +35,7 @@ import {
   assembleTeamProfileFromEndpoints,
   validateCompetitiveConfig,
   validateCompetitivePolicy,
+  validateEncounterSummary,
   validateHallOfFameBundle,
   validateIntegrationCapabilities,
   validateLeaderboardPlayersEnvelope,
@@ -73,6 +76,7 @@ class RivalzApiClient {
   private readonly cache = new Map<string, CacheEntry<unknown>>();
   private readonly inFlight = new Map<string, Promise<ApiResult<unknown>>>();
   private lastKnownRevision = 0;
+  private rateLimitedUntilMs = 0;
 
   public getLastRevision(): number {
     return this.lastKnownRevision;
@@ -88,6 +92,54 @@ class RivalzApiClient {
         this.cache.delete(key);
       }
     }
+  }
+
+  private raceWithAbortSignal<T>(
+    sharedPromise: Promise<ApiResult<T>>,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<T>> {
+    if (!signal) return sharedPromise;
+    if (signal.aborted) {
+      return Promise.resolve({
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Aborted',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      });
+    }
+    return new Promise<ApiResult<T>>((resolve, reject) => {
+      const onAbort = () => {
+        resolve({
+          ok: false,
+          status: 'unavailable',
+          data: null,
+          errorMessage: 'Aborted',
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'unavailable',
+          ),
+        });
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      sharedPromise.then(
+        (res) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(res);
+        },
+        (err) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        },
+      );
+    });
   }
 
   private async getDevFixturesModule() {
@@ -119,6 +171,16 @@ class RivalzApiClient {
     data: unknown;
     errorMessage: string | null;
   }> {
+    const cooldownRemaining = this.rateLimitedUntilMs - Date.now();
+    if (cooldownRemaining > 0) {
+      return {
+        ok: false,
+        status: 429,
+        data: null,
+        errorMessage: `Rate limited by Rivalz Core API. Retry in ${Math.ceil(cooldownRemaining / 1000)}s.`,
+      };
+    }
+
     const url = `${RIVALZ_CORE_CONFIG.apiBaseUrl}${path}`;
     let lastError = 'Rivalz Core API is currently unavailable.';
     let lastStatus = 0;
@@ -158,10 +220,15 @@ class RivalzApiClient {
         }
 
         if (response.status === 429) {
-          lastError = 'Rate limited by Rivalz Core API. Retrying shortly.';
-          retryDelayMs =
+          const retryMs =
             parseRetryAfterMs(response.headers.get('Retry-After')) ??
             700 * Math.pow(2, attempt);
+          this.rateLimitedUntilMs = Math.max(
+            this.rateLimitedUntilMs,
+            Date.now() + retryMs,
+          );
+          lastError = 'Rate limited by Rivalz Core API. Retrying shortly.';
+          retryDelayMs = retryMs;
         } else if (!response.ok) {
           lastError = `Backend responded with HTTP ${response.status}.`;
           if (response.status >= 400 && response.status < 500) {
@@ -281,45 +348,30 @@ class RivalzApiClient {
       };
     }
 
-    if (!options?.signal) {
-      const existing = this.inFlight.get(cacheKey) as
-        | Promise<ApiResult<T>>
-        | undefined;
-      if (existing) return existing;
+    if (options?.signal?.aborted) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Aborted',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
+    const existing = this.inFlight.get(cacheKey) as
+      | Promise<ApiResult<T>>
+      | undefined;
+    if (existing) {
+      return this.raceWithAbortSignal(existing, options?.signal);
     }
 
     const runRequest = async (): Promise<ApiResult<T>> => {
-      if (options?.signal?.aborted) {
-        return {
-          ok: false,
-          status: 'unavailable',
-          data: null,
-          errorMessage: 'Aborted',
-          meta: this.makeMeta(
-            this.lastKnownRevision,
-            new Date().toISOString(),
-            false,
-            'unavailable',
-          ),
-        };
-      }
-
-      const res = await this.fetchRawJson(path, options?.signal);
-
-      if (options?.signal?.aborted) {
-        return {
-          ok: false,
-          status: 'unavailable',
-          data: null,
-          errorMessage: 'Aborted',
-          meta: this.makeMeta(
-            this.lastKnownRevision,
-            new Date().toISOString(),
-            false,
-            'unavailable',
-          ),
-        };
-      }
+      const res = await this.fetchRawJson(path);
 
       if (res.status === 404) {
         return {
@@ -393,17 +445,12 @@ class RivalzApiClient {
       };
     };
 
-    const promise = runRequest().finally(() => {
-      if (!options?.signal) {
-        this.inFlight.delete(cacheKey);
-      }
+    const sharedPromise = runRequest().finally(() => {
+      this.inFlight.delete(cacheKey);
     });
 
-    if (!options?.signal) {
-      this.inFlight.set(cacheKey, promise as Promise<ApiResult<unknown>>);
-    }
-
-    return promise;
+    this.inFlight.set(cacheKey, sharedPromise as Promise<ApiResult<unknown>>);
+    return this.raceWithAbortSignal(sharedPromise, options?.signal);
   }
 
   public async getServerStatus(
@@ -677,9 +724,10 @@ class RivalzApiClient {
     signal?: AbortSignal,
     bypassCache = false,
   ): Promise<ApiResult<RegisteredPlayersPage>> {
+    const p = clampPagination(limit, offset, 100, 50);
     return this.fetchWithRetry(
-      `players:${search.toLowerCase()}:${limit}:${offset}`,
-      RIVALZ_API_PATHS.players(search, limit, offset),
+      `players:${search.trim().toLowerCase()}:${p.limit}:${p.offset}`,
+      RIVALZ_API_PATHS.players(search, p.limit, p.offset),
       validateRegisteredPlayersPage,
       { signal, bypassCache },
     );
@@ -693,9 +741,10 @@ class RivalzApiClient {
     signal?: AbortSignal,
     bypassCache = false,
   ): Promise<ApiResult<RegisteredTeamsPage>> {
+    const p = clampPagination(limit, offset, 100, 50);
     return this.fetchWithRetry(
-      `teams:${search.toLowerCase()}:${includeArchived}:${limit}:${offset}`,
-      RIVALZ_API_PATHS.teams(search, includeArchived, limit, offset),
+      `teams:${search.trim().toLowerCase()}:${Boolean(includeArchived)}:${p.limit}:${p.offset}`,
+      RIVALZ_API_PATHS.teams(search, includeArchived, p.limit, p.offset),
       validateRegisteredTeamsPage,
       { signal, bypassCache },
     );
@@ -1304,10 +1353,27 @@ class RivalzApiClient {
     rightId: string,
     signal?: AbortSignal,
   ): Promise<ApiResult<PlayerComparisonBundle>> {
+    const cleanLeft = sanitizeIdentifier(leftId);
+    const cleanRight = sanitizeIdentifier(rightId);
+    if (!cleanLeft || !cleanRight || cleanLeft.toLowerCase() === cleanRight.toLowerCase()) {
+      return {
+        ok: false,
+        status: 'error',
+        data: null,
+        errorMessage: 'Select two distinct valid players to compare.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
     if (import.meta.env.DEV && isDevFixturesAllowed()) {
       const m = await this.getDevFixturesModule();
       if (m) {
-        const fixture = m.getFixturePlayerComparison(leftId, rightId);
+        const fixture = m.getFixturePlayerComparison(cleanLeft, cleanRight);
         if (fixture) {
           return {
             ok: true,
@@ -1321,8 +1387,8 @@ class RivalzApiClient {
     }
 
     const [uuidA, uuidB] = await Promise.all([
-      this.resolvePlayerUuid(leftId, signal),
-      this.resolvePlayerUuid(rightId, signal),
+      this.resolvePlayerUuid(cleanLeft, signal),
+      this.resolvePlayerUuid(cleanRight, signal),
     ]);
 
     if (!uuidA || !uuidB) {
@@ -1331,6 +1397,21 @@ class RivalzApiClient {
         status: 'not_found',
         data: null,
         errorMessage: 'One or both selected players could not be found.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
+    if (uuidA.toLowerCase() === uuidB.toLowerCase()) {
+      return {
+        ok: false,
+        status: 'error',
+        data: null,
+        errorMessage: 'Cannot compare a player against themselves.',
         meta: this.makeMeta(
           this.lastKnownRevision,
           new Date().toISOString(),
@@ -1387,9 +1468,79 @@ class RivalzApiClient {
         : {};
     const playerAObj = (r.playerA as Record<string, unknown>) || {};
     const playerBObj = (r.playerB as Record<string, unknown>) || {};
-    const totalEncounters = Number(r.totalSharedEncounters ?? 0);
-    const leftVictories = Number(playerAObj.headToHeadWins ?? 0);
-    const rightVictories = Number(playerBObj.headToHeadWins ?? 0);
+
+    // Collect verified shared encounters returned either directly by /comparisons/players
+    // or present in both verified combat histories matching opponentUuid.
+    const rawSharedEnc = Array.isArray(r.recentEncounters)
+      ? r.recentEncounters
+      : Array.isArray(r.sharedEncounters)
+        ? r.sharedEncounters
+        : [];
+    const parsedFromCmp = rawSharedEnc
+      .map(validateEncounterSummary)
+      .filter((e): e is CombatEncounterSummary => e !== null);
+
+    const encMap = new Map<string, CombatEncounterSummary>();
+    for (const enc of parsedFromCmp) {
+      encMap.set(enc.id, enc);
+    }
+    for (const enc of leftProf.data.combat.recentEncounters) {
+      if (
+        enc.opponentUuid &&
+        enc.opponentUuid.toLowerCase() === uuidB.toLowerCase() &&
+        !encMap.has(enc.id)
+      ) {
+        encMap.set(enc.id, enc);
+      }
+    }
+    for (const enc of rightProf.data.combat.recentEncounters) {
+      if (
+        enc.opponentUuid &&
+        enc.opponentUuid.toLowerCase() === uuidA.toLowerCase() &&
+        !encMap.has(enc.id)
+      ) {
+        // Flip outcome perspective so left=win/loss matches left player consistently
+        const flippedOutcome =
+          enc.outcome === 'victory'
+            ? 'defeat'
+            : enc.outcome === 'defeat'
+              ? 'victory'
+              : 'draw';
+        encMap.set(enc.id, {
+          ...enc,
+          outcome: flippedOutcome,
+          opponentUuid: rightProf.data.uuid,
+          opponentUsername: rightProf.data.username,
+          opponentSkin: rightProf.data.skin,
+        });
+      }
+    }
+
+    const recentEncounters = Array.from(encMap.values()).sort(
+      (a, b) => Date.parse(b.occurredAtIso) - Date.parse(a.occurredAtIso),
+    );
+
+    const rivalryFromLeft = leftProf.data.rivalries.find(
+      (riv) => riv.opponentId.toLowerCase() === uuidB.toLowerCase(),
+    );
+
+    const totalEncounters = Number.isFinite(Number(r.totalSharedEncounters))
+      ? Math.max(0, Number(r.totalSharedEncounters))
+      : rivalryFromLeft?.totalEncounters ?? recentEncounters.length;
+    const leftVictories = Number.isFinite(Number(playerAObj.headToHeadWins))
+      ? Math.max(0, Number(playerAObj.headToHeadWins))
+      : rivalryFromLeft?.victories ??
+        recentEncounters.filter((e) => e.outcome === 'victory').length;
+    const rightVictories = Number.isFinite(Number(playerBObj.headToHeadWins))
+      ? Math.max(0, Number(playerBObj.headToHeadWins))
+      : rivalryFromLeft?.defeats ??
+        recentEncounters.filter((e) => e.outcome === 'defeat').length;
+    const lastEncounterIso =
+      (typeof r.lastEncounterIso === 'string' && r.lastEncounterIso) ||
+      (typeof r.lastEncounterAt === 'string' && r.lastEncounterAt) ||
+      recentEncounters[0]?.occurredAtIso ||
+      rivalryFromLeft?.lastEncounterIso ||
+      null;
 
     return {
       ok: true,
@@ -1402,8 +1553,8 @@ class RivalzApiClient {
           leftVictories,
           rightVictories,
           draws: Math.max(0, totalEncounters - leftVictories - rightVictories),
-          lastEncounterIso: null,
-          recentEncounters: [],
+          lastEncounterIso,
+          recentEncounters,
         },
       },
       errorMessage: null,
@@ -1421,10 +1572,27 @@ class RivalzApiClient {
     rightId: string,
     signal?: AbortSignal,
   ): Promise<ApiResult<TeamComparisonBundle>> {
+    const cleanLeft = sanitizeIdentifier(leftId);
+    const cleanRight = sanitizeIdentifier(rightId);
+    if (!cleanLeft || !cleanRight || cleanLeft.toLowerCase() === cleanRight.toLowerCase()) {
+      return {
+        ok: false,
+        status: 'error',
+        data: null,
+        errorMessage: 'Select two distinct valid teams to compare.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+
     if (import.meta.env.DEV && isDevFixturesAllowed()) {
       const m = await this.getDevFixturesModule();
       if (m) {
-        const fixture = m.getFixtureTeamComparison(leftId, rightId);
+        const fixture = m.getFixtureTeamComparison(cleanLeft, cleanRight);
         if (fixture) {
           return {
             ok: true,
@@ -1438,9 +1606,9 @@ class RivalzApiClient {
     }
 
     const [cmpRaw, leftTeam, rightTeam] = await Promise.all([
-      this.fetchRawJson(RIVALZ_API_PATHS.compareTeams(leftId, rightId), signal),
-      this.getTeamProfile(leftId, signal),
-      this.getTeamProfile(rightId, signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.compareTeams(cleanLeft, cleanRight), signal),
+      this.getTeamProfile(cleanLeft, signal),
+      this.getTeamProfile(cleanRight, signal),
     ]);
 
     if (signal?.aborted) {
@@ -1482,9 +1650,54 @@ class RivalzApiClient {
         : {};
     const teamAObj = (r.teamA as Record<string, unknown>) || {};
     const teamBObj = (r.teamB as Record<string, unknown>) || {};
-    const totalEncounters = Number(r.totalSharedEncounters ?? 0);
-    const leftVictories = Number(teamAObj.headToHeadWins ?? 0);
-    const rightVictories = Number(teamBObj.headToHeadWins ?? 0);
+
+    const rawSharedEnc = Array.isArray(r.recentEncounters)
+      ? r.recentEncounters
+      : Array.isArray(r.sharedEncounters)
+        ? r.sharedEncounters
+        : [];
+    const parsedFromCmp = rawSharedEnc
+      .map(validateEncounterSummary)
+      .filter((e): e is CombatEncounterSummary => e !== null);
+
+    // Also inspect any shared encounters across both teams' verified recentEncounters lists by ID
+    const rightEncById = new Map(
+      rightTeam.data.recentEncounters.map((enc) => [enc.id, enc] as const),
+    );
+    const encMap = new Map<string, CombatEncounterSummary>(
+      parsedFromCmp.map((e) => [e.id, e]),
+    );
+    for (const enc of leftTeam.data.recentEncounters) {
+      if (rightEncById.has(enc.id) && !encMap.has(enc.id)) {
+        encMap.set(enc.id, enc);
+      }
+    }
+
+    const recentEncounters = Array.from(encMap.values()).sort(
+      (a, b) => Date.parse(b.occurredAtIso) - Date.parse(a.occurredAtIso),
+    );
+
+    const rivalryFromLeft = leftTeam.data.rivalries.find(
+      (riv) => riv.opponentId.toLowerCase() === rightTeam.data!.id.toLowerCase(),
+    );
+
+    const totalEncounters = Number.isFinite(Number(r.totalSharedEncounters))
+      ? Math.max(0, Number(r.totalSharedEncounters))
+      : rivalryFromLeft?.totalEncounters ?? recentEncounters.length;
+    const leftVictories = Number.isFinite(Number(teamAObj.headToHeadWins))
+      ? Math.max(0, Number(teamAObj.headToHeadWins))
+      : rivalryFromLeft?.victories ??
+        recentEncounters.filter((e) => e.outcome === 'victory').length;
+    const rightVictories = Number.isFinite(Number(teamBObj.headToHeadWins))
+      ? Math.max(0, Number(teamBObj.headToHeadWins))
+      : rivalryFromLeft?.defeats ??
+        recentEncounters.filter((e) => e.outcome === 'defeat').length;
+    const lastEncounterIso =
+      (typeof r.lastEncounterIso === 'string' && r.lastEncounterIso) ||
+      (typeof r.lastEncounterAt === 'string' && r.lastEncounterAt) ||
+      recentEncounters[0]?.occurredAtIso ||
+      rivalryFromLeft?.lastEncounterIso ||
+      null;
 
     return {
       ok: true,
@@ -1497,8 +1710,8 @@ class RivalzApiClient {
           leftVictories,
           rightVictories,
           draws: Math.max(0, totalEncounters - leftVictories - rightVictories),
-          lastEncounterIso: null,
-          recentEncounters: [],
+          lastEncounterIso,
+          recentEncounters,
         },
       },
       errorMessage: null,

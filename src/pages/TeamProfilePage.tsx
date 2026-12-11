@@ -260,17 +260,42 @@ export const TeamProfilePage: React.FC = () => {
     }
   };
 
+  const handleCompareTeam = () => {
+    if (!team) return;
+    const prev = preservedStateRef.current;
+    if (
+      prev.compareMode === 'teams' &&
+      prev.compareLeftId &&
+      prev.compareLeftId.toLowerCase() !== team.id.toLowerCase()
+    ) {
+      const left = prev.compareLeftId;
+      updatePreservedState({ compareRightId: team.id });
+      navigateWithTransition(
+        `/compare?mode=teams&a=${encodeURIComponent(left)}&b=${encodeURIComponent(team.id)}`,
+      );
+    } else {
+      updatePreservedState({
+        compareMode: 'teams',
+        compareLeftId: team.id,
+        compareRightId: '',
+      });
+      navigateWithTransition(
+        `/compare?mode=teams&a=${encodeURIComponent(team.id)}`,
+      );
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
               onClick={() =>
                 navigateWithTransition('/leaderboards?category=team_elo')
               }
-              className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-zinc-400 transition hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-zinc-400 transition hover:text-white"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to Dominion
@@ -278,7 +303,7 @@ export const TeamProfilePage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigateWithTransition('/teams')}
-              className="font-mono text-xs uppercase tracking-[0.16em] text-zinc-500 transition hover:text-white"
+              className="inline-flex min-h-[44px] items-center font-mono text-xs uppercase tracking-[0.16em] text-zinc-500 transition hover:text-white"
             >
               All Teams
             </button>
@@ -297,7 +322,7 @@ export const TeamProfilePage: React.FC = () => {
                     key={mode.id}
                     type="button"
                     onClick={() => handleSwitchMode(mode.id)}
-                    className={`px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
+                    className={`min-h-[44px] px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] transition-colors ${
                       stageViewMode === mode.id
                         ? 'bg-[#8429E8]/25 text-white'
                         : 'text-zinc-400 hover:text-white'
@@ -310,12 +335,8 @@ export const TeamProfilePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() =>
-                  navigateWithTransition(
-                    `/compare?mode=teams&a=${encodeURIComponent(team.id)}`,
-                  )
-                }
-                className="flex items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
+                onClick={handleCompareTeam}
+                className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
               >
                 <GitCompare className="h-3.5 w-3.5 text-purple-400" />
                 Compare Team
@@ -323,7 +344,7 @@ export const TeamProfilePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void handleCopyShareUrl()}
-                className="flex items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
+                className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#110F18] px-3.5 py-2 font-mono text-xs uppercase tracking-wider text-zinc-200 hover:border-purple-500/60"
               >
                 {copiedUrl ? (
                   <>
@@ -521,11 +542,11 @@ export const TeamProfilePage: React.FC = () => {
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => setFocusedMemberUuid(null)}
-                          className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400 hover:text-white"
+                          className="min-h-[44px] px-2 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400 hover:text-white"
                         >
                           Full Formation
                         </button>
@@ -536,7 +557,7 @@ export const TeamProfilePage: React.FC = () => {
                               `/players/${encodeURIComponent(focusedMember.uuid)}`,
                             )
                           }
-                          className="inline-flex items-center gap-1 border border-purple-500/45 bg-purple-950/35 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-white hover:bg-purple-800/40"
+                          className="inline-flex min-h-[44px] items-center gap-1 border border-purple-500/45 bg-purple-950/35 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-white hover:bg-purple-800/40"
                         >
                           Open Profile
                           <ArrowUpRight className="h-3 w-3" />
@@ -548,10 +569,10 @@ export const TeamProfilePage: React.FC = () => {
                   {/* Formation Camera / Lighting / Zoom Bar */}
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] bg-[#06050A] px-4 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#8E8B98]">
                     <div className="flex flex-wrap items-center gap-3">
-                      <span>
+                      <span className="min-w-0">
                         Formation: Owner Front → Command Behind → {team.roster.length} Total
                       </span>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {(
                           [
                             ['hero', 'Hero'],
@@ -564,7 +585,7 @@ export const TeamProfilePage: React.FC = () => {
                             key={id}
                             type="button"
                             onClick={() => setCameraPreset(id)}
-                            className={`px-1.5 py-0.5 ${
+                            className={`min-h-[36px] px-2 py-1 ${
                               cameraPreset === id
                                 ? 'bg-white/[0.12] text-white'
                                 : 'hover:text-white'
@@ -574,7 +595,7 @@ export const TeamProfilePage: React.FC = () => {
                           </button>
                         ))}
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {(
                           [
                             ['category', 'Auto'],
@@ -587,7 +608,7 @@ export const TeamProfilePage: React.FC = () => {
                             key={id}
                             type="button"
                             onClick={() => setLightingPreset(id)}
-                            className={`px-1.5 py-0.5 ${
+                            className={`min-h-[36px] px-2 py-1 ${
                               lightingPreset === id
                                 ? 'bg-white/[0.12] text-white'
                                 : 'hover:text-white'
@@ -599,16 +620,16 @@ export const TeamProfilePage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 tabular-nums">
+                    <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
                       <button
                         type="button"
                         onClick={() =>
                           setZoomFactor((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))
                         }
                         aria-label="Zoom out"
-                        className="p-1 hover:text-white"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center hover:text-white"
                       >
-                        <Minus className="h-3 w-3" />
+                        <Minus className="h-3.5 w-3.5" />
                       </button>
                       <span>{Math.round(zoomFactor * 100)}%</span>
                       <button
@@ -617,15 +638,16 @@ export const TeamProfilePage: React.FC = () => {
                           setZoomFactor((z) => Math.min(1.5, Number((z + 0.15).toFixed(2))))
                         }
                         aria-label="Zoom in"
-                        className="p-1 hover:text-white"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center hover:text-white"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setOuterLayersVisible((v) => !v)}
                         title="Toggle outer skin layer"
-                        className={`p-1 ${
+                        aria-label="Toggle outer skin layer"
+                        className={`inline-flex min-h-[36px] min-w-[36px] items-center justify-center ${
                           outerLayersVisible ? 'text-white' : 'text-zinc-600 line-through'
                         }`}
                       >
@@ -635,7 +657,8 @@ export const TeamProfilePage: React.FC = () => {
                         type="button"
                         onClick={handleCaptureFormation}
                         title="Save formation PNG"
-                        className="inline-flex items-center gap-1 p-1 hover:text-white"
+                        aria-label="Save formation PNG"
+                        className="inline-flex min-h-[36px] items-center gap-1 px-2 hover:text-white"
                       >
                         <Camera className="h-3.5 w-3.5" />
                         {savedNotice && <span className="text-emerald-400">Saved</span>}
@@ -650,7 +673,8 @@ export const TeamProfilePage: React.FC = () => {
                           stageRef.current?.resetCamera();
                         }}
                         title="Reset camera"
-                        className="p-1 hover:text-white"
+                        aria-label="Reset camera"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center hover:text-white"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                       </button>

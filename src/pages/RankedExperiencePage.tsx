@@ -732,7 +732,7 @@ export const RankedExperiencePage: React.FC = () => {
         onPointerCancel={finishStageDrag}
         onWheel={handleStageWheel}
         onContextMenu={handleCanvasContextMenu}
-        className="sticky top-0 h-[100svh] min-h-[620px] w-full overflow-hidden bg-[#050507] touch-pan-y select-none focus:outline-none"
+        className="sticky top-0 h-[100svh] min-h-[460px] lg:min-h-[620px] w-full overflow-hidden bg-[#050507] touch-pan-y select-none focus:outline-none"
       >
         {/* Full-bleed Unified 3D WebGL Arena */}
         <div className="absolute inset-0 z-0">
@@ -760,7 +760,7 @@ export const RankedExperiencePage: React.FC = () => {
         <div
           ref={arrivalLayerRef}
           aria-hidden={activeChapterIndex !== 0}
-          className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end pb-16 sm:pb-20 will-change-[opacity]"
+          className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end pb-[max(3.5rem,calc(1.5rem+var(--safe-bottom)))] sm:pb-20 will-change-[opacity]"
         >
           <div className="flex flex-col items-center gap-3 text-center">
             <div
@@ -783,7 +783,7 @@ export const RankedExperiencePage: React.FC = () => {
               onClick={() => jumpToChapter(RANKED_CHAPTERS[1])}
               data-cursor="button-hover"
               data-cursor-accent="#F2BC45"
-              className="pointer-events-auto mt-2 font-mono-tech text-[10px] uppercase tracking-[0.28em] text-[#8D95A5] hover:text-[#F2BC45] transition-colors rivalz-focus"
+              className="pointer-events-auto mt-1 min-h-[44px] px-4 font-mono-tech text-[10px] uppercase tracking-[0.28em] text-[#8D95A5] hover:text-[#F2BC45] transition-colors rivalz-focus"
             >
               01 · Arrival ↓
             </button>
