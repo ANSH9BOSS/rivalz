@@ -13,7 +13,7 @@ import { useCopyServerIp } from '../../hooks/useCopyServerIp';
 import type { ConceptId, QualityLevel } from '../../types/brand';
 import { ConceptMark } from '../brand/ConceptMark';
 import { RivalzLogo } from '../brand/RivalzLogo';
-import { ArrowDiagonalIcon } from '../ui/Icons';
+import { ArrowDiagonalIcon, DiscordIcon } from '../ui/Icons';
 
 interface FullscreenMenuProps {
   open: boolean;
@@ -394,6 +394,14 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                             Explore
                           </span>
                         )}
+                        {entry.id === 'discord' && (
+                          <DiscordIcon
+                            size={18}
+                            className={`transition-colors duration-200 ${
+                              isHovered ? 'text-[#A855F7]' : 'text-[#8E8B98]'
+                            }`}
+                          />
+                        )}
                         <span
                           className={`inline-flex transition-transform duration-200 ${
                             isHovered
@@ -594,10 +602,11 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                         )}
 
                         {activeEntry.id === 'discord' && (
-                          <div className="flex h-24 w-24 items-center justify-center border border-[#8429E8]/45 bg-[#0C0A14]/60">
-                            <span className="font-display text-2xl font-bold tracking-tight text-[#F4F2F7]">
-                              R/DC
-                            </span>
+                          <div className="flex h-24 w-24 items-center justify-center border border-[#8429E8]/55 bg-[#0C0A14]/75">
+                            <DiscordIcon
+                              size={42}
+                              className="text-[#F4F2F7]"
+                            />
                           </div>
                         )}
                       </motion.div>

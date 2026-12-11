@@ -6,7 +6,10 @@ import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { navbarAnimationController } from '../../engine/transitions/NavbarAnimationController';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
 import { Search } from 'lucide-react';
+import { BRAND_CONFIG } from '../../config/brand';
+import { OFFICIAL_RIVALZ_CONFIG } from '../../config/officialConfig';
 import { RivalzLogo } from '../brand/RivalzLogo';
+import { DiscordIcon } from '../ui/Icons';
 
 interface TopNavProps {
   menuOpen: boolean;
@@ -330,8 +333,8 @@ export const TopNav: React.FC<TopNavProps> = ({
           })}
         </nav>
 
-        {/* Right: Search & Spatial Menu */}
-        <div className="flex items-center gap-4 shrink-0">
+        {/* Right: Search, Discord & Spatial Menu */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -347,6 +350,21 @@ export const TopNav: React.FC<TopNavProps> = ({
             <Search size={14} />
             <span className="hidden sm:inline">Search</span>
           </button>
+
+          <a
+            href={BRAND_CONFIG.discordInviteUrl || OFFICIAL_RIVALZ_CONFIG.discord.inviteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => playSfx('click')}
+            onMouseEnter={() => playSfx('hover')}
+            data-cursor="navigation"
+            data-cursor-label="Discord"
+            aria-label="Join Rivalz Discord"
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[13px] font-medium text-[#A4A0AC] hover:text-[#FFFFFF] transition-colors whitespace-nowrap shrink-0 min-h-[44px] min-w-[44px] rivalz-focus"
+          >
+            <DiscordIcon size={15} className="text-[#A855F7]" />
+            <span className="hidden sm:inline">Discord</span>
+          </a>
 
           <span className="h-3.5 w-px bg-white/[0.10]" aria-hidden="true" />
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, Check, Copy, MessageSquare, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, Copy, Sparkles } from 'lucide-react';
+import { DiscordIcon } from '../ui/Icons';
 import { BRAND_CONFIG } from '../../config/brand';
 import {
   CORRUPTED_COMMANDS,
@@ -337,7 +338,7 @@ export const CraftingGridSection: React.FC<RebirthChamberProps> = ({
                   onClick={() => playSfx('click')}
                   className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#873CFF] hover:bg-[#9652FF] text-[#F0EDF5] font-mono-tech text-[10px] uppercase tracking-[0.12em] transition-colors rivalz-focus"
                 >
-                  <MessageSquare size={11} />
+                  <DiscordIcon size={12} />
                   <span>Discord</span>
                 </a>
               ) : (
@@ -349,7 +350,7 @@ export const CraftingGridSection: React.FC<RebirthChamberProps> = ({
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#873CFF] hover:bg-[#9652FF] text-[#F0EDF5] font-mono-tech text-[10px] uppercase tracking-[0.12em] transition-colors rivalz-focus"
                 >
-                  <MessageSquare size={11} />
+                  <DiscordIcon size={12} />
                   <span>Discord</span>
                 </button>
               )}

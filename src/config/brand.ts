@@ -1,4 +1,5 @@
 import type { BrandConfig } from '../types/brand';
+import { OFFICIAL_RIVALZ_CONFIG } from './officialConfig';
 
 const configuredDiscordInvite =
   typeof import.meta !== 'undefined' &&
@@ -6,7 +7,7 @@ const configuredDiscordInvite =
   typeof import.meta.env.VITE_DISCORD_INVITE_URL === 'string' &&
   import.meta.env.VITE_DISCORD_INVITE_URL.trim().length > 0
     ? import.meta.env.VITE_DISCORD_INVITE_URL.trim()
-    : null;
+    : OFFICIAL_RIVALZ_CONFIG.discord.inviteUrl;
 
 const configuredLogoOverride =
   typeof import.meta !== 'undefined' &&

@@ -5,7 +5,7 @@ import { useCopyServerIp } from '../hooks/useCopyServerIp';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
 import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
-import { ArrowDiagonalIcon } from '../components/ui/Icons';
+import { ArrowDiagonalIcon, DiscordIcon } from '../components/ui/Icons';
 
 export const ApplyPage: React.FC = () => {
   const { serverAddress, copied, copyIp } = useCopyServerIp();
@@ -78,11 +78,13 @@ export const ApplyPage: React.FC = () => {
               href={BRAND_CONFIG.discordInviteUrl}
               external
             >
+              <DiscordIcon size={15} />
               <span>Join Discord</span>
               <ArrowDiagonalIcon size={14} />
             </Button>
           ) : (
             <Button variant="primary" onClick={() => setDiscordOpen(true)}>
+              <DiscordIcon size={15} />
               <span>Join Discord</span>
               <ArrowDiagonalIcon size={14} />
             </Button>

@@ -18,6 +18,8 @@ import { AdaptiveQualityManager } from '../src/engine/arsenal/AdaptiveQualityMan
 import { FRACTURE_POOL_CAPACITY } from '../src/engine/arsenal/RealityFractureEngine';
 import { MAX_SURFACE_SAMPLES } from '../src/engine/arsenal/WeaponAssetManager';
 import type { HardwareCapabilities, QualityProfile } from '../src/engine/performance/PerformanceEngine';
+import { OFFICIAL_RIVALZ_CONFIG } from '../src/config/officialConfig';
+import { BRAND_CONFIG } from '../src/config/brand';
 
 const ROOT = process.cwd();
 
@@ -265,5 +267,26 @@ describe('Structural Architecture & Regression Guards', () => {
     assert.ok(compareSrc.includes('Load More'));
     assert.ok(recipesPageSrc.includes('CraftingTransformSymbol'));
     assert.ok(weaponsStageSrc.includes('IntersectionObserver'));
+  });
+
+  it('wires official Discord invite link https://discord.gg/Jme8T9pGg and DiscordIcon across navigation and CTAs', () => {
+    assert.equal(OFFICIAL_RIVALZ_CONFIG.discord.inviteUrl, 'https://discord.gg/Jme8T9pGg');
+    assert.equal(BRAND_CONFIG.discordInviteUrl, 'https://discord.gg/Jme8T9pGg');
+
+    const iconsSrc = readSrc('src/components/ui/Icons.tsx');
+    const topNavSrc = readSrc('src/components/navigation/TopNav.tsx');
+    const footerSrc = readSrc('src/layouts/public/PublicLayout.tsx');
+    const menuSrc = readSrc('src/components/navigation/FullscreenMenu.tsx');
+    const homeSrc = readSrc('src/pages/HomePage.tsx');
+    const applySrc = readSrc('src/pages/ApplyPage.tsx');
+    const communitySrc = readSrc('src/pages/CommunityPage.tsx');
+
+    assert.ok(iconsSrc.includes('export const DiscordIcon'));
+    assert.ok(topNavSrc.includes('DiscordIcon') && topNavSrc.includes('discordInviteUrl'));
+    assert.ok(footerSrc.includes('DiscordIcon') && footerSrc.includes('discordInviteUrl'));
+    assert.ok(menuSrc.includes('DiscordIcon') && !menuSrc.includes('R/DC'));
+    assert.ok(homeSrc.includes('DiscordIcon'));
+    assert.ok(applySrc.includes('DiscordIcon'));
+    assert.ok(communitySrc.includes('DiscordIcon'));
   });
 });

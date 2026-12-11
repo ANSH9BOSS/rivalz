@@ -32,7 +32,7 @@ import {
 import { MaskedSlideText } from '../components/corrupted/corruptions/MaskedSlideText';
 import { DiscordInviteDialog } from '../components/navigation/DiscordInviteDialog';
 import { Button } from '../components/ui/Button';
-import { ArrowDiagonalIcon } from '../components/ui/Icons';
+import { ArrowDiagonalIcon, DiscordIcon } from '../components/ui/Icons';
 
 const RivalzHeroLogoSceneLazy = React.lazy(() =>
   import('../scenes/hero/RivalzHeroLogoScene').then((m) => ({
@@ -649,6 +649,7 @@ export const HomePage: React.FC<{
                     external
                     className="group"
                   >
+                    <DiscordIcon size={15} />
                     <span>Join Discord</span>
                     <ArrowDiagonalIcon
                       size={13}
@@ -661,6 +662,7 @@ export const HomePage: React.FC<{
                     onClick={() => setDiscordDialogOpen(true)}
                     className="group"
                   >
+                    <DiscordIcon size={15} />
                     <span>Join Discord</span>
                     <ArrowDiagonalIcon
                       size={13}

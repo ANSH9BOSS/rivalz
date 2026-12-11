@@ -9,7 +9,7 @@ import {
   EditorialReveal,
 } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
-import { ArrowDiagonalIcon } from '../components/ui/Icons';
+import { ArrowDiagonalIcon, DiscordIcon } from '../components/ui/Icons';
 
 export interface StaticRouteFact {
   label: string;
@@ -110,11 +110,13 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
                 href={BRAND_CONFIG.discordInviteUrl}
                 external
               >
+                <DiscordIcon size={15} />
                 <span>Join Discord</span>
                 <ArrowDiagonalIcon size={14} />
               </Button>
             ) : (
               <Button variant="primary" onClick={() => setDiscordOpen(true)}>
+                <DiscordIcon size={15} />
                 <span>Join Discord</span>
                 <ArrowDiagonalIcon size={14} />
               </Button>

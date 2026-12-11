@@ -15,6 +15,7 @@ export const OFFICIAL_RIVALZ_CONFIG = {
     initialChannelUrl:
       'https://discord.com/channels/1579428793762713640/1579454646777417759',
     guildUrl: 'https://discord.com/channels/1579428793762713640',
+    inviteUrl: 'https://discord.gg/Jme8T9pGg',
     initialChannelSlug: 'announcements',
   },
 } as const;

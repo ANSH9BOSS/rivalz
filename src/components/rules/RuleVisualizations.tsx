@@ -9,7 +9,7 @@ import { minecraftAssetEngine } from '../../engine/minecraft/MinecraftAssetRegis
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { PixelHeartIcon } from '../ranked/chapters/HierarchyChapterHud';
 import { Button } from '../ui/Button';
-import { ArrowDiagonalIcon } from '../ui/Icons';
+import { ArrowDiagonalIcon, DiscordIcon } from '../ui/Icons';
 
 // ---------------------------------------------------------------------------
 // 02. Combat & PvP — 60s Combat Timer, Prohibited Items, TNT Minecart 3.5 Hearts
@@ -328,11 +328,13 @@ const AppealsActionPanel: React.FC<{ onOpenDiscordDialog: () => void }> = ({
             href={BRAND_CONFIG.discordInviteUrl}
             external
           >
+            <DiscordIcon size={15} />
             <span>Open Ticket</span>
             <ExternalLink size={14} />
           </Button>
         ) : (
           <Button variant="primary" onClick={onOpenDiscordDialog}>
+            <DiscordIcon size={15} />
             <span>Open Ticket</span>
             <ArrowDiagonalIcon size={14} />
           </Button>

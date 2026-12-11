@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BRAND_CONFIG } from '../../config/brand';
+import { OFFICIAL_RIVALZ_CONFIG } from '../../config/officialConfig';
 import { useCinematicDirector } from '../../engine/director/CinematicDirectorContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
@@ -10,6 +11,7 @@ import { DiscordInviteDialog } from '../../components/navigation/DiscordInviteDi
 import { FullscreenMenu } from '../../components/navigation/FullscreenMenu';
 import { GlobalSearchModal } from '../../components/navigation/GlobalSearchModal';
 import { TopNav } from '../../components/navigation/TopNav';
+import { DiscordIcon } from '../../components/ui/Icons';
 import { useCopyServerIp } from '../../hooks/useCopyServerIp';
 
 interface PublicLayoutProps {
@@ -124,20 +126,35 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => void copyIp()}
-              data-cursor="copy"
-              data-cursor-label="Copy IP"
-              className={`font-mono-tech text-xs px-3.5 py-2 border min-h-[40px] inline-flex items-center transition-colors rivalz-focus ${
-                copied
-                  ? 'text-[#C084FC] border-[#A855F7]/50 bg-[#8429E8]/10'
-                  : 'text-[#C4C0CE] hover:text-[#FFFFFF] border-white/[0.10] hover:border-white/[0.25] bg-[#0C0A11]'
-              }`}
-            >
-              {copied ? 'Copied: ' : ''}
-              {BRAND_CONFIG.serverAddress}
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <a
+                href={BRAND_CONFIG.discordInviteUrl || OFFICIAL_RIVALZ_CONFIG.discord.inviteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-cursor="navigation"
+                data-cursor-label="Discord"
+                aria-label="Join Rivalz SMP Discord"
+                className="font-mono-tech text-xs px-3.5 py-2 border min-h-[40px] inline-flex items-center gap-2 text-[#C4C0CE] hover:text-[#FFFFFF] border-white/[0.10] hover:border-[#8429E8]/60 bg-[#0C0A11] transition-colors rivalz-focus"
+              >
+                <DiscordIcon size={15} className="text-[#A855F7]" />
+                <span>Discord</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => void copyIp()}
+                data-cursor="copy"
+                data-cursor-label="Copy IP"
+                className={`font-mono-tech text-xs px-3.5 py-2 border min-h-[40px] inline-flex items-center transition-colors rivalz-focus ${
+                  copied
+                    ? 'text-[#C084FC] border-[#A855F7]/50 bg-[#8429E8]/10'
+                    : 'text-[#C4C0CE] hover:text-[#FFFFFF] border-white/[0.10] hover:border-white/[0.25] bg-[#0C0A11]'
+                }`}
+              >
+                {copied ? 'Copied: ' : ''}
+                {BRAND_CONFIG.serverAddress}
+              </button>
+            </div>
           </div>
 
           <div className="mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs text-[#726E7C]">

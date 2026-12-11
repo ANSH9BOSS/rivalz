@@ -30,6 +30,7 @@ import type {
 } from '../types/rivalzCore';
 import { OFFICIAL_RIVALZ_CONFIG } from '../config/officialConfig';
 import { BRAND_CONFIG } from '../config/brand';
+import { DiscordIcon } from '../components/ui/Icons';
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import {
   rivalzWsClient,
@@ -638,9 +639,12 @@ export const CommunityPage: React.FC = () => {
             href={BRAND_CONFIG.discordInviteUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-[44px] w-full items-center justify-between border border-white/15 bg-[#0A090F] px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-[0.15em] text-[#D4D0DE] transition-colors hover:border-white/35 hover:text-white"
+            className="flex min-h-[44px] w-full items-center justify-between border border-white/15 bg-[#0A090F] px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-[0.15em] text-[#D4D0DE] transition-colors hover:border-[#8429E8]/60 hover:text-white"
           >
-            <span>Join Rivalz Discord</span>
+            <span className="inline-flex items-center gap-2">
+              <DiscordIcon size={14} className="text-[#A855F7]" />
+              <span>Join Rivalz Discord</span>
+            </span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </a>
         )}
@@ -781,6 +785,17 @@ export const CommunityPage: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {BRAND_CONFIG.discordInviteUrl && (
+              <a
+                href={BRAND_CONFIG.discordInviteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] items-center gap-2 border border-white/15 bg-[#0A090F] px-3.5 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-[#E5E2EE] transition-colors hover:border-[#8429E8]/65 hover:text-white"
+              >
+                <DiscordIcon size={14} className="text-[#A855F7]" />
+                <span>Join Discord</span>
+              </a>
+            )}
             <a
               href={OFFICIAL_RIVALZ_CONFIG.discord.initialChannelUrl}
               target="_blank"
