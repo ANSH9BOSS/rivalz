@@ -5,6 +5,7 @@ import { useIntro } from '../../engine/intro/IntroContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
 import { navbarAnimationController } from '../../engine/transitions/NavbarAnimationController';
 import { useRouteTransition } from '../../engine/transitions/TransitionContext';
+import { Search } from 'lucide-react';
 import { RivalzLogo } from '../brand/RivalzLogo';
 
 interface TopNavProps {
@@ -17,6 +18,7 @@ const DESKTOP_LINKS = [
   { path: '/concepts', label: 'Concepts' },
   { path: '/recipes', label: 'Recipes' },
   { path: '/rules', label: 'Rules' },
+  { path: '/leaderboards', label: 'Leaderboards' },
 ];
 
 export const TopNav: React.FC<TopNavProps> = ({
@@ -327,6 +329,22 @@ export const TopNav: React.FC<TopNavProps> = ({
               );
             })}
           </nav>
+
+          <button
+            type="button"
+            onClick={() => {
+              playSfx('click');
+              window.dispatchEvent(new CustomEvent('rivalz:open-search'));
+            }}
+            onMouseEnter={() => playSfx('hover')}
+            data-cursor="navigation"
+            data-cursor-label="Search"
+            aria-label="Search players and teams"
+            className="inline-flex items-center gap-1.5 py-2 px-1 text-sm font-medium text-[#E8E6F0]/85 hover:text-[#FFFFFF] transition-colors whitespace-nowrap min-h-[40px] rivalz-focus"
+          >
+            <Search size={15} />
+            <span className="hidden sm:inline">Search</span>
+          </button>
 
           <button
             type="button"

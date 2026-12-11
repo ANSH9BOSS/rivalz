@@ -14,6 +14,8 @@ export interface PreservedSceneState {
   weaponInspectMode: boolean;
   weaponZoomDistance: number;
   selectedRecipeId: VerifiedRecipeId;
+  leaderboardCategory: string;
+  leaderboardScrollIndex: number;
 }
 
 const DEFAULT_PRESERVED_STATE: PreservedSceneState = {
@@ -28,6 +30,8 @@ const DEFAULT_PRESERVED_STATE: PreservedSceneState = {
   weaponInspectMode: false,
   weaponZoomDistance: 3.25,
   selectedRecipeId: 'rebirth',
+  leaderboardCategory: 'ranked',
+  leaderboardScrollIndex: 0,
 };
 
 interface CinematicDirectorContextValue {

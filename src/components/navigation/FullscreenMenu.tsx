@@ -33,7 +33,15 @@ const GRAPHICS_OPTIONS: Array<{
 ];
 
 type SpatialMenuItem = {
-  id: 'home' | 'corrupted' | 'ranked' | 'weapons' | 'recipes' | 'rules' | 'discord';
+  id:
+    | 'home'
+    | 'corrupted'
+    | 'ranked'
+    | 'weapons'
+    | 'leaderboards'
+    | 'recipes'
+    | 'rules'
+    | 'discord';
   path: string | null;
   label: string;
   subtitle: string;
@@ -84,6 +92,15 @@ const SPATIAL_MENU_ENTRIES: SpatialMenuItem[] = [
     minecraftSpriteId: 'minecraft:mace',
   },
   {
+    id: 'leaderboards',
+    path: '/leaderboards',
+    label: 'Leaderboards',
+    subtitle: 'Rivalz Dominion · Competitive Standings',
+    accentHex: '#A855F7',
+    secondaryHex: '#2E105E',
+    minecraftSpriteId: 'minecraft:end_crystal',
+  },
+  {
     id: 'recipes',
     path: '/recipes',
     label: 'Recipes',
@@ -112,9 +129,11 @@ const SPATIAL_MENU_ENTRIES: SpatialMenuItem[] = [
 ];
 
 const SECONDARY_LINKS = [
+  { path: '/hall-of-fame', label: 'Hall of Fame' },
+  { path: '/compare', label: 'Compare' },
+  { path: '/status', label: 'Server Status' },
   { path: '/apply', label: 'Apply' },
   { path: '/kit-rules', label: 'Kit Rules' },
-  { path: '/recipes', label: 'Recipes' },
   { path: '/support', label: 'Support' },
 ];
 
@@ -532,6 +551,20 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                           <ConceptMark
                             id={activeEntry.conceptId}
                             sizeClassName="w-32 h-32"
+                          />
+                        )}
+
+                        {activeEntry.id === 'leaderboards' && (
+                          <img
+                            src={minecraftAssetEngine.getSpriteUrl('minecraft:end_crystal')}
+                            alt="Rivalz Dominion"
+                            width={64}
+                            height={64}
+                            className="pixel-art w-20 h-20 select-none"
+                            style={{
+                              filter:
+                                'drop-shadow(0 0 18px rgba(168, 85, 247, 0.48))',
+                            }}
                           />
                         )}
 

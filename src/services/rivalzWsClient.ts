@@ -1,0 +1,189 @@
+import type { RivalzWsEvent } from '../types/rivalzCore';
+import {
+  RIVALZ_CORE_CONFIG,
+  isDevFixturesAllowed,
+} from './rivalzContractConfig';
+import { rivalzApiClient } from './rivalzApiClient';
+
+export type WsConnectionState =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'fixture_simulated';
+
+type WsEventListener = (event: RivalzWsEvent) => void;
+type WsStateListener = (state: WsConnectionState, revision: number) => void;
+
+class RivalzWebSocketClient {
+  private ws: WebSocket | null = null;
+  private state: WsConnectionState = 'disconnected';
+  private revision = 0;
+  private reconnectAttempts = 0;
+  private reconnectTimer: number | null = null;
+  private subscriberCount = 0;
+  private readonly eventListeners = new Set<WsEventListener>();
+  private readonly stateListeners = new Set<WsStateListener>();
+
+  public getState(): { state: WsConnectionState; revision: number } {
+    return { state: this.state, revision: this.revision };
+  }
+
+  public subscribeEvents(listener: WsEventListener): () => void {
+    this.eventListeners.add(listener);
+    this.retain();
+    return () => {
+      this.eventListeners.delete(listener);
+      this.release();
+    };
+  }
+
+  public subscribeState(listener: WsStateListener): () => void {
+    this.stateListeners.add(listener);
+    listener(this.state, this.revision);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  }
+
+  private setState(next: WsConnectionState): void {
+    this.state = next;
+    this.stateListeners.forEach((l) => l(next, this.revision));
+  }
+
+  private retain(): void {
+    this.subscriberCount += 1;
+    if (this.subscriberCount === 1) {
+      this.connect();
+    }
+  }
+
+  private release(): void {
+    this.subscriberCount = Math.max(0, this.subscriberCount - 1);
+    if (this.subscriberCount === 0) {
+      this.disconnect();
+    }
+  }
+
+  public connect(): void {
+    if (isDevFixturesAllowed()) {
+      this.revision = Math.max(this.revision, rivalzApiClient.getLastRevision(), 100);
+      this.setState('fixture_simulated');
+      return;
+    }
+
+    if (
+      typeof window === 'undefined' ||
+      typeof WebSocket === 'undefined' ||
+      this.ws?.readyState === WebSocket.OPEN ||
+      this.ws?.readyState === WebSocket.CONNECTING
+    ) {
+      return;
+    }
+
+    this.clearReconnectTimer();
+    this.setState(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting');
+
+    try {
+      const socket = new WebSocket(RIVALZ_CORE_CONFIG.wsUrl);
+      this.ws = socket;
+
+      socket.onopen = () => {
+        this.reconnectAttempts = 0;
+        this.setState('connected');
+      };
+
+      socket.onmessage = (msg) => {
+        try {
+          const parsed = JSON.parse(String(msg.data)) as RivalzWsEvent;
+          if (!parsed || typeof parsed.type !== 'string') return;
+
+          if (typeof parsed.revision === 'number') {
+            if (this.revision > 0 && parsed.revision > this.revision + 1) {
+              // Missed revisions detected: invalidate caches and reconcile via REST
+              const expected = this.revision + 1;
+              this.revision = parsed.revision;
+              rivalzApiClient.invalidateCache();
+              this.emit({
+                type: 'revision_gap',
+                revision: parsed.revision,
+                expectedRevision: expected,
+              });
+            } else if (parsed.revision <= this.revision && parsed.type !== 'hello') {
+              // Stale out-of-order frame ignored
+              return;
+            } else {
+              this.revision = parsed.revision;
+            }
+          }
+
+          this.emit(parsed);
+        } catch {
+          // Ignore malformed WS payloads
+        }
+      };
+
+      socket.onclose = () => {
+        this.ws = null;
+        if (this.subscriberCount > 0) {
+          this.scheduleReconnect();
+        } else {
+          this.setState('disconnected');
+        }
+      };
+
+      socket.onerror = () => {
+        // Error handler triggers onclose backoff
+      };
+    } catch {
+      this.scheduleReconnect();
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.subscriberCount === 0 || isDevFixturesAllowed()) return;
+    this.reconnectAttempts += 1;
+    this.setState('reconnecting');
+    // Bounded exponential backoff: 1s, 2s, 4s, 8s, 16s, max 30s
+    const delayMs = Math.min(30_000, 1000 * Math.pow(2, Math.min(5, this.reconnectAttempts - 1)));
+    this.clearReconnectTimer();
+    this.reconnectTimer = window.setTimeout(() => {
+      if (this.subscriberCount > 0) {
+        this.connect();
+      }
+    }, delayMs);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  public disconnect(): void {
+    this.clearReconnectTimer();
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.close();
+      this.ws = null;
+    }
+    this.setState('disconnected');
+  }
+
+  private emit(event: RivalzWsEvent): void {
+    this.eventListeners.forEach((l) => l(event));
+  }
+
+  /**
+   * Explicitly triggers a simulated WebSocket revision update ONLY when isolated
+   * development fixtures are active. No-op in production.
+   */
+  public emitDevFixtureEvent(event: RivalzWsEvent): void {
+    if (!isDevFixturesAllowed()) return;
+    this.revision = Math.max(this.revision + 1, event.revision);
+    this.emit({ ...event, revision: this.revision });
+  }
+}
+
+export const rivalzWsClient = new RivalzWebSocketClient();

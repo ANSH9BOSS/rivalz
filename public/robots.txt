@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /staff
+Disallow: /api/
+
+Sitemap: https://rivalzsmp.fun/sitemap.xml

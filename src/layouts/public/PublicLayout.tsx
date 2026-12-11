@@ -9,6 +9,7 @@ import { BackgroundEngine } from '../../components/ui/BackgroundEngine';
 import { RivalzLogo } from '../../components/brand/RivalzLogo';
 import { DiscordInviteDialog } from '../../components/navigation/DiscordInviteDialog';
 import { FullscreenMenu } from '../../components/navigation/FullscreenMenu';
+import { GlobalSearchModal } from '../../components/navigation/GlobalSearchModal';
 import { TopNav } from '../../components/navigation/TopNav';
 import { useCopyServerIp } from '../../hooks/useCopyServerIp';
 
@@ -20,6 +21,9 @@ interface PublicLayoutProps {
 
 const FOOTER_LINKS = [
   { path: '/concepts', label: 'Concepts' },
+  { path: '/leaderboards', label: 'Leaderboards' },
+  { path: '/hall-of-fame', label: 'Hall of Fame' },
+  { path: '/status', label: 'Status' },
   { path: '/rules', label: 'Rules' },
   { path: '/apply', label: 'Apply' },
   { path: '/kit-rules', label: 'Kit Rules' },
@@ -36,8 +40,25 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   const { navigateWithTransition, prefetchRoute } = useRouteTransition();
   const { menuOpen, setMenuOpen } = useCinematicDirector();
   const [discordDialogOpen, setDiscordDialogOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const lenisRef = useRef<Lenis | null>(null);
   const { copied, copyIp } = useCopyServerIp();
+
+  useEffect(() => {
+    const onOpenSearch = () => setSearchOpen(true);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('rivalz:open-search', onOpenSearch);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('rivalz:open-search', onOpenSearch);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (capabilities.reducedMotion || menuOpen) {
@@ -108,6 +129,11 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
       <DiscordInviteDialog
         open={discordDialogOpen}
         onClose={() => setDiscordDialogOpen(false)}
+      />
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
       />
 
       <main id="main-content" className="relative z-10 flex-1 outline-none">

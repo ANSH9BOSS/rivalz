@@ -64,6 +64,35 @@ const RulesPage = React.lazy(() =>
 const KitRulesPage = React.lazy(() =>
   import('./pages/KitRulesPage').then((m) => ({ default: m.KitRulesPage })),
 );
+const LeaderboardsPage = React.lazy(() =>
+  import('./pages/LeaderboardsPage').then((m) => ({
+    default: m.LeaderboardsPage,
+  })),
+);
+const PlayerProfilePage = React.lazy(() =>
+  import('./pages/PlayerProfilePage').then((m) => ({
+    default: m.PlayerProfilePage,
+  })),
+);
+const TeamProfilePage = React.lazy(() =>
+  import('./pages/TeamProfilePage').then((m) => ({
+    default: m.TeamProfilePage,
+  })),
+);
+const ComparePage = React.lazy(() =>
+  import('./pages/ComparePage').then((m) => ({ default: m.ComparePage })),
+);
+const HallOfFamePage = React.lazy(() =>
+  import('./pages/HallOfFamePage').then((m) => ({
+    default: m.HallOfFamePage,
+  })),
+);
+const ServerStatusPage = React.lazy(() =>
+  import('./pages/ServerStatusPage').then((m) => ({
+    default: m.ServerStatusPage,
+  })),
+);
+import { setRouteSeo } from './utils/seo';
 
 const RouteFallback: React.FC = () => (
   <div className="min-h-[60vh] flex items-center justify-center bg-[#08070B] text-xs font-medium text-[#726E7C]">
@@ -77,12 +106,26 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
   const routeMeta = PUBLIC_ROUTES.find((r) => r.path === location.pathname);
   const transitionKind = routeMeta?.transition || 'luxury';
 
-  // Ensure non-home routes resolve the initial loader immediately
+  // Ensure non-home routes resolve the initial loader immediately & update SEO
   useEffect(() => {
     if (location.pathname !== '/') {
       onHeroReady();
     }
-  }, [location.pathname, onHeroReady]);
+    if (routeMeta) {
+      setRouteSeo({
+        title: `${routeMeta.label} — RivalzSmp`,
+        description: routeMeta.description,
+        canonicalPath: location.pathname,
+      });
+    } else if (location.pathname === '/') {
+      setRouteSeo({
+        title: 'RivalzSmp — Built for Rivals.',
+        description:
+          'RivalzSmp — An independent semi-private Minecraft SMP built for survival, competition, and community. Connect at play.rivalzsmp.fun.',
+        canonicalPath: '/',
+      });
+    }
+  }, [location.pathname, onHeroReady, routeMeta]);
 
   let conceptAttr: string | undefined;
   let accentHex: string | undefined;
@@ -174,9 +217,13 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
                 />
               }
             />
-            {/* Deferred server-connected interfaces redirect cleanly until bridge integration */}
-            <Route path="/status" element={<Navigate to="/" replace />} />
-            <Route path="/leaderboards" element={<Navigate to="/" replace />} />
+            {/* Live Rivalz Core Competitive Routes */}
+            <Route path="/leaderboards" element={<LeaderboardsPage />} />
+            <Route path="/players/:identifier" element={<PlayerProfilePage />} />
+            <Route path="/teams/:teamId" element={<TeamProfilePage />} />
+            <Route path="/compare" element={<ComparePage />} />
+            <Route path="/hall-of-fame" element={<HallOfFamePage />} />
+            <Route path="/status" element={<ServerStatusPage />} />
             <Route path="/staff" element={<Navigate to="/" replace />} />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />

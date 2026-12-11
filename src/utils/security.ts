@@ -1,0 +1,134 @@
+/**
+ * Security & Display Sanitization Utilities for Public Read-Only Client.
+ * Never renders untrusted HTML or unsafe URL schemes.
+ */
+
+const ALLOWED_TEXTURE_HOSTS = new Set([
+  'textures.minecraft.net',
+  'crafatar.com',
+  'minotar.net',
+  'mc-heads.net',
+  'api.rivalzsmp.fun',
+  'cdn.rivalzsmp.fun',
+]);
+
+export function sanitizeDisplayText(
+  raw: unknown,
+  fallback = 'Unknown',
+  maxLen = 64,
+): string {
+  if (typeof raw !== 'string') return fallback;
+  // Strip control chars, angle brackets, and collapse whitespace
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
+export function sanitizeIdentifier(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 64);
+}
+
+export function sanitizeSafeAssetUrl(
+  raw: unknown,
+  extraAllowedOrigin?: string | null,
+): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Allow safe internal relative asset paths
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    if (trimmed.includes('..')) return null;
+    return trimmed;
+  }
+
+  // Block javascript:, data:text/html, vbscript:, etc.
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    if (extraAllowedOrigin) {
+      try {
+        const apiHost = new URL(extraAllowedOrigin).hostname;
+        if (parsed.hostname === apiHost) return parsed.toString();
+      } catch {
+        // ignore invalid origin
+      }
+    }
+    if (ALLOWED_TEXTURE_HOSTS.has(parsed.hostname)) {
+      return parsed.toString();
+    }
+    // In local dev or explicit API host, allow same-origin
+    if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function formatNullableNumber(
+  value: number | null | undefined,
+  decimals = 0,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return '—';
+  }
+  return decimals > 0
+    ? value.toFixed(decimals)
+    : Math.round(value).toLocaleString('en-US');
+}
+
+export function formatPlaytimeSeconds(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
+    return '—';
+  }
+  const safe = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  if (hours >= 1) {
+    return `${hours.toLocaleString('en-US')}h ${mins}m`;
+  }
+  return `${mins}m`;
+}
+
+export function formatDistanceCm(cm: number | null | undefined): string {
+  if (cm === null || cm === undefined || !Number.isFinite(cm)) {
+    return '—';
+  }
+  const meters = cm / 100;
+  if (meters >= 1000) {
+    return `${(meters / 1000).toFixed(2)} km`;
+  }
+  return `${Math.round(meters).toLocaleString('en-US')} m`;
+}
+
+export function formatIsoDateShort(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+export function formatIsoDateTime(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}

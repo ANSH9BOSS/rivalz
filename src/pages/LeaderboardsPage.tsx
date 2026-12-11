@@ -1,0 +1,1365 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  List,
+  RotateCcw,
+  Search,
+  X,
+} from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import type {
+  ApiMeta,
+  LeaderboardCategory,
+  LeaderboardPlayerEntry,
+  LeaderboardTeamEntry,
+} from '../types/rivalzCore';
+import { rivalzApiClient } from '../services/rivalzApiClient';
+import { rivalzWsClient, type WsConnectionState } from '../services/rivalzWsClient';
+import {
+  DominionStage3D,
+  getDominionRankAccent,
+  type DominionEntry,
+} from '../components/leaderboards/DominionStage3D';
+import { QuickProfileOverlay } from '../components/leaderboards/QuickProfileOverlay';
+import { BackendStateNotice } from '../components/common/BackendStateNotice';
+import { MinecraftBannerView } from '../components/minecraft/MinecraftBannerView';
+import { MinecraftHeadAvatar } from '../components/minecraft/MinecraftHeadAvatar';
+import { MaskedSlideText } from '../components/corrupted/corruptions/MaskedSlideText';
+import { useRouteTransition } from '../engine/transitions/TransitionContext';
+import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
+import { usePerformance } from '../engine/performance/PerformanceContext';
+import {
+  formatNullableNumber,
+  formatPlaytimeSeconds,
+} from '../utils/security';
+
+const CATEGORIES: Array<{
+  id: LeaderboardCategory;
+  label: string;
+  shortLabel: string;
+  metricLabel: string;
+  subtitle: string;
+}> = [
+  {
+    id: 'ranked',
+    label: 'Ranked Players',
+    shortLabel: 'Ranked',
+    metricLabel: 'RankedSMPX',
+    subtitle: 'RankedSMPX Positions #1–30',
+  },
+  {
+    id: 'elo',
+    label: 'Player ELO',
+    shortLabel: 'Player ELO',
+    metricLabel: 'Player ELO',
+    subtitle: 'Top 20 Competitive Ratings',
+  },
+  {
+    id: 'playtime',
+    label: 'Most Playtime',
+    shortLabel: 'Playtime',
+    metricLabel: 'Active Time',
+    subtitle: 'Top 20 Active Non-AFK Time',
+  },
+  {
+    id: 'team_elo',
+    label: 'Team ELO',
+    shortLabel: 'Team ELO',
+    metricLabel: 'Team ELO',
+    subtitle: 'Top 20 Teams by Independent ELO',
+  },
+];
+
+function isValidCategory(val: string | null): val is LeaderboardCategory {
+  return (
+    val === 'ranked' ||
+    val === 'elo' ||
+    val === 'playtime' ||
+    val === 'team_elo'
+  );
+}
+
+function getEntryPrimaryMetric(
+  item: DominionEntry,
+  category: LeaderboardCategory,
+): string {
+  if (item.kind === 'team') {
+    return `${formatNullableNumber(item.entry.teamElo)} ELO`;
+  }
+  const p = item.entry;
+  if (category === 'playtime') {
+    return formatPlaytimeSeconds(p.activePlaytimeSeconds);
+  }
+  if (category === 'ranked') {
+    return p.playerElo !== null
+      ? `${formatNullableNumber(p.playerElo)} ELO`
+      : `#${p.position}`;
+  }
+  return `${formatNullableNumber(p.playerElo)} ELO`;
+}
+
+function getEntryShortMetric(
+  item: DominionEntry,
+  category: LeaderboardCategory,
+): string {
+  if (item.kind === 'team') {
+    return formatNullableNumber(item.entry.teamElo);
+  }
+  const p = item.entry;
+  if (category === 'playtime') {
+    return formatPlaytimeSeconds(p.activePlaytimeSeconds);
+  }
+  return formatNullableNumber(p.playerElo);
+}
+
+export const LeaderboardsPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { navigateWithTransition } = useRouteTransition();
+  const { preservedStateRef, updatePreservedState } = useCinematicDirector();
+  const { capabilities } = usePerformance();
+
+  const initialCatParam = searchParams.get('category');
+  const initialFocusParam = searchParams.get('focus');
+
+  const [category, setCategory] = useState<LeaderboardCategory>(() => {
+    if (isValidCategory(initialCatParam)) return initialCatParam;
+    const saved = preservedStateRef.current.leaderboardCategory;
+    return isValidCategory(saved ?? null)
+      ? (saved as LeaderboardCategory)
+      : 'ranked';
+  });
+
+  const [playerEntries, setPlayerEntries] = useState<LeaderboardPlayerEntry[]>([]);
+  const [teamEntries, setTeamEntries] = useState<LeaderboardTeamEntry[]>([]);
+  const [status, setStatus] = useState<
+    'loading' | 'ready' | 'stale' | 'unavailable'
+  >('loading');
+  const [meta, setMeta] = useState<ApiMeta | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [wsState, setWsState] = useState<WsConnectionState>('disconnected');
+
+  const [activeIndex, setActiveIndex] = useState<number>(() =>
+    Math.max(0, Math.round(preservedStateRef.current.leaderboardScrollIndex ?? 0)),
+  );
+  const [direction, setDirection] = useState<1 | -1>(1);
+  const [inspecting, setInspecting] = useState(false);
+  const [focusedMemberUuid, setFocusedMemberUuid] = useState<string | null>(null);
+  const [isCharacterRotated, setIsCharacterRotated] = useState(false);
+  const [resetYawSignal, setResetYawSignal] = useState(0);
+  const [showStandingsDrawer, setShowStandingsDrawer] = useState(false);
+
+  const dirRowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const wheelAccumRef = useRef(0);
+  const wheelLockUntilRef = useRef(0);
+  const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const fetchLeaderboard = useCallback(
+    async (
+      cat: LeaderboardCategory,
+      bypassCache = false,
+      signal?: AbortSignal,
+    ) => {
+      setStatus((prev) => (prev === 'ready' ? 'ready' : 'loading'));
+      if (cat === 'team_elo') {
+        const res = await rivalzApiClient.getTeamLeaderboard(signal, bypassCache);
+        if (signal?.aborted) return;
+        setMeta(res.meta);
+        if (res.ok && res.data) {
+          setTeamEntries(res.data);
+          setStatus(res.status === 'stale' ? 'stale' : 'ready');
+          setErrorMsg(res.errorMessage);
+        } else {
+          setTeamEntries([]);
+          setStatus('unavailable');
+          setErrorMsg(res.errorMessage);
+        }
+      } else {
+        const res = await rivalzApiClient.getPlayerLeaderboard(
+          cat,
+          signal,
+          bypassCache,
+        );
+        if (signal?.aborted) return;
+        setMeta(res.meta);
+        if (res.ok && res.data) {
+          setPlayerEntries(res.data);
+          setStatus(res.status === 'stale' ? 'stale' : 'ready');
+          setErrorMsg(res.errorMessage);
+        } else {
+          setPlayerEntries([]);
+          setStatus('unavailable');
+          setErrorMsg(res.errorMessage);
+        }
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    void fetchLeaderboard(category, false, ctrl.signal);
+    updatePreservedState({ leaderboardCategory: category });
+    return () => ctrl.abort();
+  }, [category, fetchLeaderboard, updatePreservedState]);
+
+  // Real-time WebSocket reconciliation
+  useEffect(() => {
+    const unsubState = rivalzWsClient.subscribeState((s) => setWsState(s));
+    const unsubEvents = rivalzWsClient.subscribeEvents((ev) => {
+      if (
+        ev.type === 'ranked_update' ||
+        ev.type === 'elo_update' ||
+        ev.type === 'team_elo_update' ||
+        ev.type === 'revision_gap'
+      ) {
+        rivalzApiClient.invalidateCache('lb:');
+        void fetchLeaderboard(category, true);
+      }
+    });
+    return () => {
+      unsubState();
+      unsubEvents();
+    };
+  }, [category, fetchLeaderboard]);
+
+  const dominionEntries = useMemo<DominionEntry[]>(() => {
+    if (category === 'team_elo') {
+      return teamEntries.map((entry) => ({
+        kind: 'team',
+        key: entry.teamId,
+        rank: entry.position,
+        entry,
+      }));
+    }
+    return playerEntries.map((entry) => ({
+      kind: 'player',
+      key: entry.uuid,
+      rank: entry.position,
+      entry,
+    }));
+  }, [category, playerEntries, teamEntries]);
+
+  // Clamp index cleanly whenever dataset length changes
+  useEffect(() => {
+    if (dominionEntries.length === 0) return;
+    setActiveIndex((prev) =>
+      Math.max(0, Math.min(dominionEntries.length - 1, prev)),
+    );
+  }, [dominionEntries.length]);
+
+  // Jump directly to requested entry (?focus=uuid|teamId)
+  useEffect(() => {
+    if (!initialFocusParam || dominionEntries.length === 0) return;
+    const idx = dominionEntries.findIndex(
+      (e) => e.key.toLowerCase() === initialFocusParam.toLowerCase(),
+    );
+    if (idx >= 0) {
+      setDirection(idx >= activeIndex ? 1 : -1);
+      setActiveIndex(idx);
+      setInspecting(true);
+      setFocusedMemberUuid(null);
+      updatePreservedState({ leaderboardScrollIndex: idx });
+    }
+    // Intentionally respond to focus param / entries hydration
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFocusParam, dominionEntries]);
+
+  // Keep active row scrolled comfortably inside compact vertical directory
+  useEffect(() => {
+    if (inspecting || showStandingsDrawer) return;
+    const rowEl = dirRowRefs.current[activeIndex];
+    if (rowEl) {
+      rowEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeIndex, inspecting, showStandingsDrawer, category]);
+
+  const safeIndex =
+    dominionEntries.length > 0
+      ? Math.max(0, Math.min(dominionEntries.length - 1, activeIndex))
+      : 0;
+  const activeEntry = dominionEntries[safeIndex] ?? null;
+
+  const selectIndex = useCallback(
+    (nextIdx: number, openInspect?: boolean) => {
+      if (dominionEntries.length === 0) return;
+      const clamped = Math.max(
+        0,
+        Math.min(dominionEntries.length - 1, nextIdx),
+      );
+      setActiveIndex((prev) => {
+        if (clamped !== prev) {
+          setDirection(clamped > prev ? 1 : -1);
+        }
+        return clamped;
+      });
+      setFocusedMemberUuid(null);
+      if (typeof openInspect === 'boolean') {
+        setInspecting(openInspect);
+      }
+      updatePreservedState({ leaderboardScrollIndex: clamped });
+    },
+    [dominionEntries.length, updatePreservedState],
+  );
+
+  const stepIndex = useCallback(
+    (delta: number) => {
+      if (dominionEntries.length === 0) return;
+      setDirection(delta >= 0 ? 1 : -1);
+      setFocusedMemberUuid(null);
+      setActiveIndex((prev) => {
+        const next = Math.max(
+          0,
+          Math.min(dominionEntries.length - 1, prev + delta),
+        );
+        updatePreservedState({ leaderboardScrollIndex: next });
+        return next;
+      });
+    },
+    [dominionEntries.length, updatePreservedState],
+  );
+
+  const handleSelectCategory = (nextCat: LeaderboardCategory) => {
+    if (nextCat === category) return;
+    setDirection(1);
+    setInspecting(false);
+    setFocusedMemberUuid(null);
+    setActiveIndex(0);
+    setIsCharacterRotated(false);
+    updatePreservedState({
+      leaderboardCategory: nextCat,
+      leaderboardScrollIndex: 0,
+    });
+    setCategory(nextCat);
+    setSearchParams({ category: nextCat });
+  };
+
+  // Keyboard navigation: ArrowUp/ArrowDown traverse ranks, Escape exits inspect or drawer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'Escape') {
+        if (showStandingsDrawer) {
+          setShowStandingsDrawer(false);
+        } else if (inspecting) {
+          setInspecting(false);
+        }
+        return;
+      }
+
+      if (showStandingsDrawer) return;
+
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepIndex(1);
+      } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepIndex(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inspecting, showStandingsDrawer, stepIndex]);
+
+  // Smooth wheel step over the stage (yields to scrollable directory / drawers)
+  const handleStageWheel = (e: React.WheelEvent) => {
+    if (inspecting || showStandingsDrawer || dominionEntries.length <= 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[data-scroll-isolated="true"]')) return;
+
+    const now = performance.now();
+    if (now < wheelLockUntilRef.current) return;
+
+    wheelAccumRef.current += e.deltaY;
+    if (Math.abs(wheelAccumRef.current) >= 42) {
+      const dir = wheelAccumRef.current > 0 ? 1 : -1;
+      wheelAccumRef.current = 0;
+      wheelLockUntilRef.current = now + 135;
+      stepIndex(dir);
+    }
+  };
+
+  const handleResetView = () => {
+    setResetYawSignal((n) => n + 1);
+    setInspecting(false);
+    setFocusedMemberUuid(null);
+  };
+
+  const currentMeta = CATEGORIES.find((c) => c.id === category)!;
+  const reduced = capabilities.reducedMotion;
+  const rankAccent = activeEntry ? getDominionRankAccent(activeEntry.rank) : '#8429E8';
+
+  // Full Standings Table JSX shared by both Accessible Standings Drawer and WebGL-unavailable fallback
+  const renderStandingsTable = (isFallbackMode: boolean) => (
+    <div className="w-full overflow-x-auto">
+      {category !== 'team_elo' ? (
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-white/[0.1] font-mono text-[10px] uppercase tracking-[0.18em] text-[#8E8B98]">
+            <tr>
+              <th className="px-4 py-3.5">Rank</th>
+              <th className="px-4 py-3.5">Player</th>
+              <th className="px-4 py-3.5">Team</th>
+              <th className="px-4 py-3.5">Division</th>
+              <th className="px-4 py-3.5 text-right">Player ELO</th>
+              <th className="px-4 py-3.5 text-right">RankedSMPX</th>
+              <th className="px-4 py-3.5 text-right">K / D</th>
+              <th className="px-4 py-3.5 text-right">Playtime</th>
+              <th className="px-4 py-3.5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/[0.06] tabular-nums">
+            {playerEntries.map((p, idx) => {
+              const isSelected = activeEntry?.key === p.uuid;
+              return (
+                <tr
+                  key={p.uuid}
+                  className={`transition-colors hover:bg-white/[0.03] ${
+                    isSelected ? 'bg-white/[0.04]' : ''
+                  }`}
+                >
+                  <td
+                    className="px-4 py-3 font-mono text-xs font-bold"
+                    style={{ color: getDominionRankAccent(p.position) }}
+                  >
+                    #{String(p.position).padStart(2, '0')}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <MinecraftHeadAvatar skin={p.skin} size={20} />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateWithTransition(
+                            `/players/${encodeURIComponent(p.uuid)}`,
+                          )
+                        }
+                        className="font-semibold text-white transition-colors hover:text-[#A855F7]"
+                      >
+                        {p.username}
+                      </button>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-[#C8C4D0]">
+                    {p.team ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateWithTransition(
+                            `/teams/${encodeURIComponent(p.team!.id)}`,
+                          )
+                        }
+                        className="flex items-center gap-2 hover:text-white"
+                      >
+                        {p.team.banner && (
+                          <MinecraftBannerView
+                            banner={p.team.banner}
+                            alt={`${p.team.name} banner`}
+                            widthPx={11}
+                            heightPx={22}
+                          />
+                        )}
+                        <span>
+                          {p.team.tag ? `[${p.team.tag}] ` : ''}
+                          {p.team.name}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-[#5C5866]">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-[11px]">
+                    <span style={{ color: p.division?.colorHex || '#8E8B98' }}>
+                      {p.division?.name || '—'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-white">
+                    {formatNullableNumber(p.playerElo)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-amber-300">
+                    {p.rankedPosition !== null && p.rankedPosition > 0
+                      ? `#${p.rankedPosition}`
+                      : '—'}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-[#C8C4D0]">
+                    {formatNullableNumber(p.kills)} /{' '}
+                    {formatNullableNumber(p.deaths)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-[#C8C4D0]">
+                    {formatPlaytimeSeconds(p.activePlaytimeSeconds)}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="flex justify-end gap-3">
+                      {!isFallbackMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectIndex(idx, true);
+                            setShowStandingsDrawer(false);
+                          }}
+                          className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC] hover:text-white"
+                        >
+                          Stage
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateWithTransition(
+                            `/players/${encodeURIComponent(p.uuid)}`,
+                          )
+                        }
+                        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white hover:text-[#A855F7]"
+                      >
+                        Profile
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <table className="w-full text-left text-sm">
+          <thead className="border-b border-white/[0.1] font-mono text-[10px] uppercase tracking-[0.18em] text-[#8E8B98]">
+            <tr>
+              <th className="px-4 py-3.5">Rank</th>
+              <th className="px-4 py-3.5">Team</th>
+              <th className="px-4 py-3.5">Leader</th>
+              <th className="px-4 py-3.5">Division</th>
+              <th className="px-4 py-3.5 text-right">Team ELO</th>
+              <th className="px-4 py-3.5 text-right">Members</th>
+              <th className="px-4 py-3.5 text-right">K / D</th>
+              <th className="px-4 py-3.5 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/[0.06] tabular-nums">
+            {teamEntries.map((t, idx) => {
+              const isSelected = activeEntry?.key === t.teamId;
+              return (
+                <tr
+                  key={t.teamId}
+                  className={`transition-colors hover:bg-white/[0.03] ${
+                    isSelected ? 'bg-white/[0.04]' : ''
+                  }`}
+                >
+                  <td
+                    className="px-4 py-3 font-mono text-xs font-bold"
+                    style={{ color: getDominionRankAccent(t.position) }}
+                  >
+                    #{String(t.position).padStart(2, '0')}
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigateWithTransition(
+                          `/teams/${encodeURIComponent(t.teamId)}`,
+                        )
+                      }
+                      className="flex items-center gap-3 font-semibold text-white hover:text-[#A855F7]"
+                    >
+                      <MinecraftBannerView
+                        banner={t.banner}
+                        alt={`${t.name} banner`}
+                        widthPx={13}
+                        heightPx={26}
+                      />
+                      <span>
+                        {t.tag ? `[${t.tag}] ` : ''}
+                        {t.name}
+                      </span>
+                    </button>
+                  </td>
+                  <td className="px-4 py-3 text-xs text-[#C8C4D0]">
+                    {t.leader.username}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-[11px]">
+                    <span style={{ color: t.division?.colorHex || '#8E8B98' }}>
+                      {t.division?.name || '—'}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono font-semibold text-white">
+                    {formatNullableNumber(t.teamElo)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-[#C8C4D0]">
+                    {t.memberCount}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-[#C8C4D0]">
+                    {formatNullableNumber(t.kills)} /{' '}
+                    {formatNullableNumber(t.deaths)}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <div className="flex justify-end gap-3">
+                      {!isFallbackMode && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectIndex(idx, true);
+                            setShowStandingsDrawer(false);
+                          }}
+                          className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#A4A0AC] hover:text-white"
+                        >
+                          Stage
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigateWithTransition(
+                            `/teams/${encodeURIComponent(t.teamId)}`,
+                          )
+                        }
+                        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-white hover:text-[#A855F7]"
+                      >
+                        Team
+                        <ArrowUpRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+
+  // Full fallback view when WebGL is disabled/unsupported
+  if (!capabilities.webglSupported) {
+    return (
+      <div className="min-h-screen bg-[#000000] px-5 pt-24 pb-20 text-[#F4F2F7] sm:px-10">
+        <div className="mx-auto max-w-6xl space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/[0.1] pb-5">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#A855F7]">
+                Rivalz Dominion
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight text-white">
+                {currentMeta.label}
+              </h1>
+            </div>
+            <nav
+              aria-label="Leaderboard categories"
+              className="flex flex-wrap items-center gap-6"
+            >
+              {CATEGORIES.map((c) => {
+                const active = c.id === category;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handleSelectCategory(c.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative pb-2 font-mono text-xs uppercase tracking-[0.16em] transition-colors ${
+                      active ? 'text-white' : 'text-[#726E7C] hover:text-white'
+                    }`}
+                  >
+                    {c.label}
+                    {active && (
+                      <span className="absolute right-0 bottom-0 left-0 h-[1.5px] bg-[#8429E8]" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <BackendStateNotice
+            status={status}
+            meta={meta}
+            errorMessage={errorMsg}
+            onRetry={() => void fetchLeaderboard(category, true)}
+            onFixturesToggled={() => void fetchLeaderboard(category, true)}
+          />
+
+          {dominionEntries.length > 0 && renderStandingsTable(true)}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      onWheel={handleStageWheel}
+      className="relative h-[100dvh] min-h-[620px] w-full overflow-hidden bg-[#000000] text-[#F4F2F7]"
+    >
+      {/* Full-bleed Pure Black 3D Studio Character Stage */}
+      {activeEntry && (
+        <div className="absolute inset-0 z-0">
+          <DominionStage3D
+            category={category}
+            activeEntry={activeEntry}
+            direction={direction}
+            inspecting={inspecting}
+            focusedMemberUuid={focusedMemberUuid}
+            resetYawSignal={resetYawSignal}
+            onToggleInspect={() => setInspecting((prev) => !prev)}
+            onRotatedChange={setIsCharacterRotated}
+            fallback={
+              <div className="flex h-full w-full items-center justify-center bg-black px-6 pt-20">
+                <div className="w-full max-w-5xl">{renderStandingsTable(true)}</div>
+              </div>
+            }
+          />
+        </div>
+      )}
+
+      {/* Subtle Ambient Vignette Edge Readability Layer (no blur over WebGL) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1]"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 48%, transparent 34%, rgba(0,0,0,0.52) 100%)',
+        }}
+      />
+
+      {/* Top Editorial Category Navigation Bar */}
+      <header className="relative z-20 mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-5 pt-[84px] md:px-10 lg:px-14">
+        <div className="flex items-center gap-6 lg:gap-9">
+          <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.26em] text-[#726E7C]">
+            Dominion
+          </span>
+          <nav
+            aria-label="Leaderboard categories"
+            className="flex items-center gap-5 sm:gap-7"
+          >
+            {CATEGORIES.map((c) => {
+              const active = c.id === category;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => handleSelectCategory(c.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative pb-2 text-xs sm:text-[13px] font-medium tracking-[0.02em] transition-colors ${
+                    active
+                      ? 'text-white'
+                      : 'text-[#726E7C] hover:text-[#D5D1DF]'
+                  }`}
+                >
+                  <span className="hidden sm:inline">{c.label}</span>
+                  <span className="sm:hidden">{c.shortLabel}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="dominion-category-underline"
+                      transition={{
+                        duration: reduced ? 0.01 : 0.28,
+                        ease: [0.16, 1, 0.3, 1],
+                      }}
+                      className="absolute right-0 bottom-0 left-0 h-[1.5px] bg-[#8429E8]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Quiet Utility Text Actions */}
+        <div className="hidden md:flex items-center gap-5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#726E7C]">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('rivalz:open-search'))}
+            className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
+          >
+            <Search className="h-3 w-3" />
+            <span>Search</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowStandingsDrawer(true)}
+            className="inline-flex items-center gap-1.5 transition-colors hover:text-white"
+          >
+            <List className="h-3 w-3" />
+            <span>Full Roster</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateWithTransition('/hall-of-fame')}
+            className="transition-colors hover:text-white"
+          >
+            Hall of Fame
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateWithTransition('/compare')}
+            className="transition-colors hover:text-white"
+          >
+            Compare
+          </button>
+        </div>
+      </header>
+
+      {/* Unavailable / Loading State inside Studio Stage */}
+      {(status === 'unavailable' ||
+        (status === 'loading' && dominionEntries.length === 0)) && (
+        <div className="relative z-20 mx-auto flex h-[calc(100%-150px)] max-w-2xl items-center justify-center px-6">
+          <BackendStateNotice
+            status={status}
+            meta={meta}
+            errorMessage={errorMsg}
+            title={
+              status === 'loading'
+                ? 'Synchronizing Rivalz Dominion...'
+                : 'Rivalz Dominion Telemetry Unavailable'
+            }
+            onRetry={() => void fetchLeaderboard(category, true)}
+            onFixturesToggled={() => void fetchLeaderboard(category, true)}
+          />
+        </div>
+      )}
+
+      {/* DESKTOP 3-COLUMN COMPOSITION */}
+      {activeEntry && (
+        <div className="pointer-events-none relative z-10 mx-auto hidden h-[calc(100%-120px)] max-w-[1440px] grid-cols-12 items-center px-10 pb-8 lg:grid lg:px-14">
+          {/* LEFT: Oversized Rank Number, Identity, Essential Hairline Stats, View Profile */}
+          <div className="pointer-events-auto col-span-4 flex flex-col justify-center pr-6">
+            <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#726E7C]">
+              {currentMeta.subtitle}
+            </div>
+
+            <MaskedSlideText
+              textKey={`rank-${activeEntry.key}-${category}`}
+              direction={direction}
+              reducedMotion={reduced}
+              className="mt-2"
+            >
+              <div
+                className="font-display text-[82px] xl:text-[98px] font-extrabold leading-[0.88] tracking-[-0.05em] tabular-nums select-none"
+                style={{ color: rankAccent }}
+              >
+                {String(activeEntry.rank).padStart(2, '0')}
+              </div>
+            </MaskedSlideText>
+
+            <MaskedSlideText
+              textKey={`name-${activeEntry.key}-${category}`}
+              direction={direction}
+              reducedMotion={reduced}
+              className="mt-4"
+            >
+              {activeEntry.kind === 'player' ? (
+                <div>
+                  <h1 className="font-display text-3xl xl:text-4xl font-bold tracking-[-0.025em] text-white">
+                    {activeEntry.entry.username}
+                  </h1>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98]">
+                    {activeEntry.entry.division && (
+                      <span
+                        style={{
+                          color:
+                            activeEntry.entry.division.colorHex || '#C8C4D0',
+                        }}
+                      >
+                        {activeEntry.entry.division.name}
+                      </span>
+                    )}
+                    {activeEntry.entry.rankedPosition !== null &&
+                      activeEntry.entry.rankedPosition > 0 && (
+                        <>
+                          <span className="text-[#45414F]">·</span>
+                          <span className="text-amber-300">
+                            RankedSMPX #{activeEntry.entry.rankedPosition}
+                          </span>
+                        </>
+                      )}
+                    {activeEntry.entry.team && (
+                      <>
+                        <span className="text-[#45414F]">·</span>
+                        <span className="text-[#C8C4D0]">
+                          {activeEntry.entry.team.tag
+                            ? `[${activeEntry.entry.team.tag}] `
+                            : ''}
+                          {activeEntry.entry.team.name}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3.5">
+                  <MinecraftBannerView
+                    banner={activeEntry.entry.banner}
+                    alt={`${activeEntry.entry.name} banner`}
+                    widthPx={20}
+                    heightPx={40}
+                  />
+                  <div>
+                    <h1 className="font-display text-3xl xl:text-4xl font-bold tracking-[-0.025em] text-white">
+                      {activeEntry.entry.tag
+                        ? `[${activeEntry.entry.tag}] `
+                        : ''}
+                      {activeEntry.entry.name}
+                    </h1>
+                    <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98]">
+                      Led by {activeEntry.entry.leader.username} ·{' '}
+                      {activeEntry.entry.memberCount} Members
+                    </div>
+                  </div>
+                </div>
+              )}
+            </MaskedSlideText>
+
+            {/* Minimal Hairline Stat Rows (zero boxes) */}
+            <dl className="mt-6 max-w-[300px] divide-y divide-white/[0.08] border-t border-b border-white/[0.08] text-xs tabular-nums">
+              {activeEntry.kind === 'player' ? (
+                <>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                      {currentMeta.metricLabel}
+                    </dt>
+                    <dd className="font-mono text-sm font-bold text-white">
+                      {getEntryPrimaryMetric(activeEntry, category)}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                      Kills / Deaths
+                    </dt>
+                    <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                      {formatNullableNumber(activeEntry.entry.kills)} /{' '}
+                      {formatNullableNumber(activeEntry.entry.deaths)}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                      Active Playtime
+                    </dt>
+                    <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                      {formatPlaytimeSeconds(
+                        activeEntry.entry.activePlaytimeSeconds,
+                      )}
+                    </dd>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                      Team ELO
+                    </dt>
+                    <dd className="font-mono text-sm font-bold text-white">
+                      {formatNullableNumber(activeEntry.entry.teamElo)}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between py-2.5">
+                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                      Lifetime K / D
+                    </dt>
+                    <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                      {formatNullableNumber(activeEntry.entry.kills)} /{' '}
+                      {formatNullableNumber(activeEntry.entry.deaths)}
+                    </dd>
+                  </div>
+                </>
+              )}
+            </dl>
+
+            {/* Primary Action */}
+            <div className="mt-6 flex items-center gap-5">
+              <button
+                type="button"
+                onClick={() => setInspecting((prev) => !prev)}
+                className="inline-flex items-center gap-2.5 border border-white/25 px-5 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-white transition-colors hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+              >
+                <span>{inspecting ? 'Close Profile' : 'View Profile'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-[#A855F7]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  navigateWithTransition(
+                    activeEntry.kind === 'player'
+                      ? `/players/${encodeURIComponent(activeEntry.entry.uuid)}`
+                      : `/teams/${encodeURIComponent(activeEntry.entry.teamId)}`,
+                  )
+                }
+                className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
+              >
+                Full Stats
+              </button>
+            </div>
+
+            {status === 'stale' && (
+              <div className="mt-4 flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-amber-300">
+                <span>Stale Cache</span>
+                <button
+                  type="button"
+                  onClick={() => void fetchLeaderboard(category, true)}
+                  className="underline hover:text-white"
+                >
+                  Retry Sync
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* CENTER: Unobstructed Interactive 3D Character + Minimal Footer Anchor */}
+          <div className="col-span-4 flex h-full flex-col justify-end items-center pb-2">
+            <div className="pointer-events-auto flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => stepIndex(-1)}
+                disabled={safeIndex <= 0}
+                aria-label="Previous rank"
+                className="p-1.5 text-[#726E7C] transition-colors hover:text-white disabled:opacity-25"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+
+              <span className="font-mono text-[11px] tracking-[0.18em] text-[#8E8B98] tabular-nums">
+                {String(activeEntry.rank).padStart(2, '0')} /{' '}
+                {String(dominionEntries.length).padStart(2, '0')}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => stepIndex(1)}
+                disabled={safeIndex >= dominionEntries.length - 1}
+                aria-label="Next rank"
+                className="p-1.5 text-[#726E7C] transition-colors hover:text-white disabled:opacity-25"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+
+              {(isCharacterRotated || inspecting) && (
+                <button
+                  type="button"
+                  onClick={handleResetView}
+                  className="ml-2 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Reset View
+                </button>
+              )}
+            </div>
+
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-[#5C5866]">
+              Drag to rotate · Scroll or keys to browse · Click character to inspect
+            </p>
+          </div>
+
+          {/* RIGHT: Compact Vertical Directory OR Statistical Inspection Panel */}
+          <div className="pointer-events-auto col-span-4 flex justify-end items-center pl-4">
+            <AnimatePresence mode="wait">
+              {inspecting ? (
+                <motion.div
+                  key={`inspect-${activeEntry.key}`}
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, x: 24 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, x: 18 }}
+                  transition={{
+                    duration: reduced ? 0.01 : 0.28,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  className="w-full flex justify-end"
+                >
+                  <QuickProfileOverlay
+                    selected={activeEntry}
+                    focusedMemberUuid={focusedMemberUuid}
+                    onSelectTeamMember={(uuid) => setFocusedMemberUuid(uuid)}
+                    onClose={() => setInspecting(false)}
+                    onInspectFullProfile={(path) => {
+                      updatePreservedState({
+                        leaderboardCategory: category,
+                        leaderboardScrollIndex: safeIndex,
+                      });
+                      navigateWithTransition(path);
+                    }}
+                  />
+                </motion.div>
+              ) : (
+                <motion.aside
+                  key="directory"
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, x: 16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, x: 12 }}
+                  transition={{
+                    duration: reduced ? 0.01 : 0.24,
+                    ease: [0.16, 1, 0.3, 1],
+                  }}
+                  aria-label="Ranked directory"
+                  className="w-full max-w-[300px]"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-white/[0.08] pb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[#726E7C]">
+                    <span>Standings</span>
+                    <span className="tabular-nums">
+                      {wsState === 'connected' ? 'Live' : 'Synced'} ·{' '}
+                      {dominionEntries.length}
+                    </span>
+                  </div>
+
+                  <div
+                    data-scroll-isolated="true"
+                    className="max-h-[400px] overflow-y-auto divide-y divide-white/[0.05] pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    {dominionEntries.map((item, idx) => {
+                      const active = idx === safeIndex;
+                      const accent = getDominionRankAccent(item.rank);
+                      return (
+                        <button
+                          key={item.key}
+                          ref={(el) => {
+                            dirRowRefs.current[idx] = el;
+                          }}
+                          type="button"
+                          onClick={() => {
+                            if (active) {
+                              setInspecting(true);
+                            } else {
+                              selectIndex(idx);
+                            }
+                          }}
+                          className={`group flex w-full items-center justify-between gap-2.5 py-2 pl-2.5 pr-1 text-left transition-colors ${
+                            active
+                              ? 'border-l-2 bg-white/[0.04] text-white'
+                              : 'border-l-2 border-transparent text-[#8E8B98] hover:text-white'
+                          }`}
+                          style={
+                            active ? { borderLeftColor: accent } : undefined
+                          }
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className="w-5 shrink-0 font-mono text-[11px] font-bold tabular-nums"
+                              style={{
+                                color: active ? accent : '#5C5866',
+                              }}
+                            >
+                              {String(item.rank).padStart(2, '0')}
+                            </span>
+
+                            {item.kind === 'player' ? (
+                              <MinecraftHeadAvatar
+                                skin={item.entry.skin}
+                                size={18}
+                                className="shrink-0"
+                              />
+                            ) : (
+                              <MinecraftBannerView
+                                banner={item.entry.banner}
+                                alt={`${item.entry.name} banner`}
+                                widthPx={10}
+                                heightPx={20}
+                                className="shrink-0"
+                              />
+                            )}
+
+                            <span className="truncate text-[13px] font-medium">
+                              {item.kind === 'player'
+                                ? item.entry.username
+                                : item.entry.name}
+                            </span>
+                          </div>
+
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-[#A4A0AC] group-hover:text-white">
+                            {getEntryShortMetric(item, category)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.08] pt-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                    <button
+                      type="button"
+                      onClick={() => selectIndex(0)}
+                      className="transition-colors hover:text-white"
+                    >
+                      Top #01
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowStandingsDrawer(true)}
+                      className="transition-colors hover:text-white"
+                    >
+                      All {dominionEntries.length} Entries
+                    </button>
+                  </div>
+                </motion.aside>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      )}
+
+      {/* DEDICATED MOBILE & TABLET COMPOSITION (< lg) */}
+      {activeEntry && (
+        <div
+          className="pointer-events-none relative z-10 flex h-[calc(100%-116px)] flex-col justify-between px-5 pb-6 lg:hidden"
+          onTouchStart={(e) => {
+            if (e.touches.length === 1) {
+              touchSwipeStartRef.current = {
+                x: e.touches[0].clientX,
+                y: e.touches[0].clientY,
+              };
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (!touchSwipeStartRef.current || inspecting) return;
+            const dx = e.changedTouches[0].clientX - touchSwipeStartRef.current.x;
+            const dy = e.changedTouches[0].clientY - touchSwipeStartRef.current.y;
+            touchSwipeStartRef.current = null;
+            if (Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx)) {
+              stepIndex(dy < 0 ? 1 : -1);
+            }
+          }}
+        >
+          {/* Upper stage rank indicator */}
+          <div className="flex items-start justify-between pt-3">
+            <MaskedSlideText
+              textKey={`m-rank-${activeEntry.key}-${category}`}
+              direction={direction}
+              reducedMotion={reduced}
+            >
+              <span
+                className="font-display text-5xl font-extrabold leading-none tracking-[-0.04em] tabular-nums"
+                style={{ color: rankAccent }}
+              >
+                {String(activeEntry.rank).padStart(2, '0')}
+              </span>
+            </MaskedSlideText>
+
+            <div className="pointer-events-auto flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              <button
+                type="button"
+                onClick={() => setShowStandingsDrawer(true)}
+                className="border border-white/15 px-2.5 py-1.5 text-white"
+              >
+                Roster
+              </button>
+              <button
+                type="button"
+                onClick={() => stepIndex(-1)}
+                disabled={safeIndex <= 0}
+                aria-label="Previous rank"
+                className="border border-white/15 p-1.5 text-white disabled:opacity-30"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepIndex(1)}
+                disabled={safeIndex >= dominionEntries.length - 1}
+                aria-label="Next rank"
+                className="border border-white/15 p-1.5 text-white disabled:opacity-30"
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Lower Editorial Info Dock */}
+          <div className="pointer-events-auto border-t border-white/[0.1] bg-[#000000]/90 pt-4">
+            <div className="flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8E8B98]">
+                  {currentMeta.label} · #{activeEntry.rank}
+                </div>
+                <h1 className="mt-0.5 truncate font-display text-2xl font-bold text-white">
+                  {activeEntry.kind === 'player'
+                    ? activeEntry.entry.username
+                    : activeEntry.entry.name}
+                </h1>
+                <div className="mt-1 font-mono text-xs text-[#C8C4D0] tabular-nums">
+                  {getEntryPrimaryMetric(activeEntry, category)}
+                  {' · '}
+                  K/D{' '}
+                  {activeEntry.kind === 'player'
+                    ? `${formatNullableNumber(activeEntry.entry.kills)}/${formatNullableNumber(activeEntry.entry.deaths)}`
+                    : `${formatNullableNumber(activeEntry.entry.kills)}/${formatNullableNumber(activeEntry.entry.deaths)}`}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setInspecting(true)}
+                className="shrink-0 border border-white/25 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white"
+              >
+                View Profile
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Inspection Drawer Sheet (< lg) */}
+      <AnimatePresence>
+        {inspecting && activeEntry && (
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ duration: reduced ? 0.01 : 0.24 }}
+            className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-white/[0.15] bg-[#050508] p-5 lg:hidden"
+          >
+            <QuickProfileOverlay
+              selected={activeEntry}
+              focusedMemberUuid={focusedMemberUuid}
+              onSelectTeamMember={(uuid) => setFocusedMemberUuid(uuid)}
+              onClose={() => setInspecting(false)}
+              onInspectFullProfile={(path) => {
+                updatePreservedState({
+                  leaderboardCategory: category,
+                  leaderboardScrollIndex: safeIndex,
+                });
+                navigateWithTransition(path);
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Accessible Full Standings Drawer */}
+      <AnimatePresence>
+        {showStandingsDrawer && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${currentMeta.label} full standings`}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduced ? 0.01 : 0.2 }}
+            className="fixed inset-0 z-40 overflow-y-auto bg-[#000000]/96 px-5 pt-24 pb-16 sm:px-10"
+            data-scroll-isolated="true"
+          >
+            <div className="mx-auto max-w-6xl">
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.1] pb-4">
+                <div>
+                  <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#A855F7]">
+                    Rivalz Dominion · Verified Telemetry
+                  </p>
+                  <h2 className="mt-1 font-display text-2xl font-bold text-white">
+                    {currentMeta.label} — All {dominionEntries.length} Entries
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowStandingsDrawer(false)}
+                  aria-label="Close standings"
+                  className="inline-flex items-center gap-2 border border-white/15 px-3.5 py-2 font-mono text-xs uppercase tracking-[0.16em] text-white hover:border-[#8429E8]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  Close
+                </button>
+              </div>
+              {renderStandingsTable(false)}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
