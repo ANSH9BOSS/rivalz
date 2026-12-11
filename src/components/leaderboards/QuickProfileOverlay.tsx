@@ -1,7 +1,15 @@
-import React from 'react';
-import { ArrowUpRight, X } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { ArrowLeft, ArrowUpRight, Users, X } from 'lucide-react';
+import type {
+  TeamMemberProfileRef,
+  TeamProfileFull,
+} from '../../types/rivalzCore';
 import type { DominionEntry } from './DominionStage3D';
-import { getDominionRankAccent } from './DominionStage3D';
+import {
+  buildFallbackRosterFromTeamEntry,
+  getDominionRankAccent,
+} from './DominionStage3D';
+import { resolveLeaderMember } from '../../engine/minecraft/teamFormationLayout';
 import { MinecraftBannerView } from '../minecraft/MinecraftBannerView';
 import { MinecraftHeadAvatar } from '../minecraft/MinecraftHeadAvatar';
 import {
@@ -11,20 +19,41 @@ import {
 
 interface QuickProfileOverlayProps {
   selected: DominionEntry;
+  teamProfile?: TeamProfileFull | null;
+  isDirectoryMode?: boolean;
   focusedMemberUuid?: string | null;
   onSelectTeamMember?: (uuid: string) => void;
+  onReturnToFormation?: () => void;
+  onOpenFullRoster?: () => void;
   onClose: () => void;
   onInspectFullProfile: (path: string, label: string) => void;
 }
 
 export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
   selected,
-  focusedMemberUuid,
+  teamProfile = null,
+  isDirectoryMode = false,
+  focusedMemberUuid = null,
   onSelectTeamMember,
+  onReturnToFormation,
+  onOpenFullRoster,
   onClose,
   onInspectFullProfile,
 }) => {
   const rankAccent = getDominionRankAccent(selected.rank);
+
+  const teamRoster = useMemo<TeamMemberProfileRef[]>(() => {
+    if (selected.kind !== 'team') return [];
+    if (teamProfile && teamProfile.id === selected.entry.teamId && teamProfile.roster.length > 0) {
+      return teamProfile.roster;
+    }
+    return buildFallbackRosterFromTeamEntry(selected.entry);
+  }, [selected, teamProfile]);
+
+  const focusedMember = useMemo(() => {
+    if (selected.kind !== 'team' || !focusedMemberUuid) return null;
+    return teamRoster.find((m) => m.uuid === focusedMemberUuid) ?? null;
+  }, [selected.kind, focusedMemberUuid, teamRoster]);
 
   if (selected.kind === 'player') {
     const p = selected.entry;
@@ -225,18 +254,190 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
   }
 
   const t = selected.entry;
-  const activeUuid = focusedMemberUuid ?? t.leader.uuid;
+  const activeProfile = teamProfile && teamProfile.id === t.teamId ? teamProfile : null;
+  const resolvedLeader = resolveLeaderMember(teamRoster, activeProfile?.leader.uuid ?? t.leader.uuid);
+  const leaderName = activeProfile?.leader.username || resolvedLeader?.username || t.leader.username;
+
+  // FOCUSED INDIVIDUAL TEAM MEMBER PANEL
+  if (focusedMember) {
+    const isLeader = focusedMember.uuid === resolvedLeader?.uuid;
+    const memberKd =
+      focusedMember.contributionKills !== null && focusedMember.contributionDeaths !== null
+        ? focusedMember.contributionDeaths > 0
+          ? focusedMember.contributionKills / focusedMember.contributionDeaths
+          : focusedMember.contributionKills
+        : null;
+
+    return (
+      <aside
+        aria-label={`Member focus for ${focusedMember.username}`}
+        className="w-full max-w-[395px] border-l border-white/[0.12] bg-[#040406]/94 pl-6 pr-2 py-5 text-[#F4F2F7]"
+        style={{ borderTop: `1.5px solid ${isLeader ? '#F2BC45' : rankAccent}` }}
+      >
+        {/* Return to full team formation bar */}
+        <div className="mb-3 flex items-center justify-between pb-3 border-b border-white/[0.08]">
+          <button
+            type="button"
+            onClick={onReturnToFormation}
+            className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#C8C4D0] transition-colors hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-[#A855F7]" />
+            <span>Return to Full Formation</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close member focus"
+            className="p-1 text-[#8E8B98] transition-colors hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex items-start gap-3.5 pb-4 border-b border-white/[0.08]">
+          <MinecraftHeadAvatar
+            skin={focusedMember.skin}
+            size={38}
+            className="mt-0.5 shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              <span className={isLeader ? 'text-[#F2BC45]' : 'text-[#A855F7]'}>
+                {isLeader ? `Leader · ${focusedMember.role}` : focusedMember.role}
+              </span>
+              <span>·</span>
+              <span className={focusedMember.online ? 'text-emerald-400' : 'text-[#8E8B98]'}>
+                {focusedMember.online ? 'Online' : 'Offline'}
+              </span>
+            </div>
+            <h2 className="mt-1 truncate font-display text-2xl font-bold tracking-tight text-white">
+              {focusedMember.username}
+            </h2>
+            <p className="mt-0.5 font-mono text-[11px] text-[#A4A0AC]">
+              {t.tag ? `[${t.tag}] ` : ''}
+              {t.name}
+              {focusedMember.title ? ` · ${focusedMember.title}` : ''}
+            </p>
+          </div>
+        </div>
+
+        <dl className="divide-y divide-white/[0.08] text-xs tabular-nums">
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              Player ELO
+            </dt>
+            <dd className="font-mono text-base font-bold text-white">
+              {formatNullableNumber(focusedMember.playerElo)}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              RankedSMPX
+            </dt>
+            <dd className="font-mono text-sm font-semibold text-amber-300">
+              {focusedMember.rankedPosition !== null &&
+              focusedMember.rankedPosition !== undefined &&
+              focusedMember.rankedPosition > 0
+                ? `#${focusedMember.rankedPosition}`
+                : 'Unranked'}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              Team Kills / Deaths
+            </dt>
+            <dd className="font-mono text-sm font-semibold text-white">
+              {formatNullableNumber(focusedMember.contributionKills)} /{' '}
+              {formatNullableNumber(focusedMember.contributionDeaths)}
+              {memberKd !== null && (
+                <span className="ml-2 text-xs font-normal text-[#8E8B98]">
+                  ({formatNullableNumber(memberKd, 2)})
+                </span>
+              )}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              Team Encounters
+            </dt>
+            <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
+              {formatNullableNumber(focusedMember.contributionEncounters)}
+              {focusedMember.contributionVictories !== null &&
+              focusedMember.contributionVictories !== undefined &&
+              focusedMember.contributionDefeats !== null &&
+              focusedMember.contributionDefeats !== undefined ? (
+                <span className="ml-2 text-xs text-[#8E8B98]">
+                  ({focusedMember.contributionVictories}W / {focusedMember.contributionDefeats}L)
+                </span>
+              ) : null}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between py-2.5">
+            <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              Team Playtime
+            </dt>
+            <dd className="font-mono text-sm font-medium text-[#E4E1EC]">
+              {formatPlaytimeSeconds(focusedMember.contributionActiveSeconds)}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="mt-5 flex items-center gap-3 pt-4 border-t border-white/[0.08]">
+          <button
+            type="button"
+            onClick={() =>
+              onInspectFullProfile(
+                `/players/${encodeURIComponent(focusedMember.uuid)}`,
+                focusedMember.username,
+              )
+            }
+            className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+          >
+            <span>Open Complete Profile</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onInspectFullProfile(
+                `/compare?mode=players&a=${encodeURIComponent(focusedMember.uuid)}`,
+                `Compare ${focusedMember.username}`,
+              )
+            }
+            className="px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98] transition hover:text-white"
+          >
+            Compare
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  // FULL TEAM FORMATION INSPECTION PANEL
+  const totalMembers = Math.max(teamRoster.length, t.memberCount);
+  const onlineMembers =
+    activeProfile?.onlineMemberCount ??
+    teamRoster.filter((m) => m.online).length;
+  const teamElo = activeProfile?.teamElo ?? t.teamElo;
+  const division = activeProfile?.division ?? t.division;
+  const kills = activeProfile?.combat.lifetimeKills ?? activeProfile?.combat.currentRosterKills ?? t.kills;
+  const deaths = activeProfile?.combat.lifetimeDeaths ?? activeProfile?.combat.currentRosterDeaths ?? t.deaths;
+  const kdRatio = activeProfile?.combat.lifetimeKd ?? t.kdRatio;
+  const ratedWins = activeProfile?.combat.ratedVictories ?? t.ratedWins ?? null;
+  const ratedLosses = activeProfile?.combat.ratedDefeats ?? t.ratedLosses ?? null;
+  const recentForm = activeProfile?.recentPerformanceSummary?.recentForm ?? [];
+  const latestDelta = activeProfile?.recentPerformanceSummary?.latestDelta ?? null;
 
   return (
     <aside
       aria-label={`Team inspection for ${t.name}`}
-      className="w-full max-w-[390px] border-l border-white/[0.12] bg-[#040406]/92 pl-6 pr-2 py-5 text-[#F4F2F7]"
+      className="w-full max-w-[395px] border-l border-white/[0.12] bg-[#040406]/94 pl-6 pr-2 py-5 text-[#F4F2F7]"
       style={{ borderTop: `1.5px solid ${rankAccent}` }}
     >
       <div className="flex items-start justify-between gap-4 pb-4 border-b border-white/[0.08]">
         <div className="flex items-start gap-3.5 min-w-0">
           <MinecraftBannerView
-            banner={t.banner}
+            banner={activeProfile?.banner ?? t.banner}
             alt={`${t.name} banner`}
             widthPx={22}
             heightPx={44}
@@ -247,15 +448,19 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
               className="font-mono text-[10px] uppercase tracking-[0.18em]"
               style={{ color: rankAccent }}
             >
-              Team Rank #{String(selected.rank).padStart(2, '0')}
+              {isDirectoryMode
+                ? `Teams Directory · #${String(selected.rank).padStart(2, '0')}`
+                : `Team Rank #${String(selected.rank).padStart(2, '0')}`}
             </div>
             <h2 className="mt-0.5 truncate font-display text-2xl font-bold tracking-tight text-white">
               {t.tag ? `[${t.tag}] ` : ''}
               {t.name}
             </h2>
-            <p className="mt-1 text-xs text-[#A4A0AC]">
-              Led by <span className="text-white">{t.leader.username}</span> ·{' '}
-              {t.memberCount} members
+            <p className="mt-1 text-xs text-[#A4A0AC] tabular-nums">
+              Led by <span className="text-white">{leaderName}</span> · {totalMembers} Total ·{' '}
+              <span className={onlineMembers > 0 ? 'text-emerald-400' : 'text-[#8E8B98]'}>
+                {onlineMembers} Online
+              </span>
             </p>
           </div>
         </div>
@@ -271,47 +476,98 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
       </div>
 
       <dl className="divide-y divide-white/[0.08] text-xs tabular-nums">
-        <div className="flex items-baseline justify-between py-2.5">
+        <div className="flex items-baseline justify-between py-2">
           <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
             Team ELO
           </dt>
           <dd className="font-mono text-base font-bold text-white">
-            {formatNullableNumber(t.teamElo)}
+            {formatNullableNumber(teamElo)}
           </dd>
         </div>
-        <div className="flex items-baseline justify-between py-2.5">
+        <div className="flex items-baseline justify-between py-2">
           <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
             Division
           </dt>
           <dd
             className="font-mono text-xs font-semibold uppercase tracking-wider"
-            style={{ color: t.division?.colorHex || '#E2E8F0' }}
+            style={{ color: division?.colorHex || '#E2E8F0' }}
           >
-            {t.division?.name || '—'}
+            {division?.name || 'Unranked'}
           </dd>
         </div>
-        <div className="flex items-baseline justify-between py-2.5">
+        <div className="flex items-baseline justify-between py-2">
           <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
-            Lifetime K / D
+            Kills / Deaths
           </dt>
           <dd className="font-mono text-sm font-semibold text-white">
-            {formatNullableNumber(t.kills)} / {formatNullableNumber(t.deaths)}
+            {formatNullableNumber(kills)} / {formatNullableNumber(deaths)}
             <span className="ml-2 text-xs font-normal text-[#8E8B98]">
-              ({formatNullableNumber(t.kdRatio, 2)})
+              ({formatNullableNumber(kdRatio, 2)} K/D)
             </span>
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between py-2">
+          <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+            Rated W / L
+          </dt>
+          <dd className="font-mono text-sm font-semibold text-white">
+            {formatNullableNumber(ratedWins)} / {formatNullableNumber(ratedLosses)}
+            {activeProfile?.combat.ratedWinRatePct !== null &&
+            activeProfile?.combat.ratedWinRatePct !== undefined ? (
+              <span className="ml-2 text-xs font-normal text-[#8E8B98]">
+                ({formatNullableNumber(activeProfile.combat.ratedWinRatePct, 1)}%)
+              </span>
+            ) : null}
+          </dd>
+        </div>
+        <div className="flex items-baseline justify-between py-2">
+          <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+            Recent Performance
+          </dt>
+          <dd className="flex items-center gap-2 font-mono text-xs">
+            {recentForm.length > 0 ? (
+              <>
+                <span className="flex items-center gap-1.5 font-bold">
+                  {recentForm.map((r, i) => (
+                    <span
+                      key={i}
+                      className={
+                        r === 'W'
+                          ? 'text-emerald-400'
+                          : r === 'L'
+                            ? 'text-rose-400'
+                            : 'text-[#8E8B98]'
+                      }
+                    >
+                      {r}
+                    </span>
+                  ))}
+                </span>
+                {latestDelta !== null && (
+                  <span className={latestDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                    ({latestDelta >= 0 ? `+${latestDelta}` : latestDelta})
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className="text-[#726E7C]">No rated matches yet</span>
+            )}
           </dd>
         </div>
       </dl>
 
-      {t.membersPreview.length > 0 && (
+      {teamRoster.length > 0 && (
         <div className="mt-3 pt-3 border-t border-white/[0.08]">
           <div className="mb-2 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
-            <span>Roster Preview</span>
-            <span>Click to stage</span>
+            <span>Formation Roster ({teamRoster.length})</span>
+            <span>Click member to focus</span>
           </div>
-          <div className="max-h-36 overflow-y-auto divide-y divide-white/[0.06] pr-1">
-            {t.membersPreview.map((m) => {
-              const isFocal = m.uuid === activeUuid;
+          <div
+            data-scroll-isolated="true"
+            className="max-h-36 overflow-y-auto divide-y divide-white/[0.06] pr-1"
+          >
+            {teamRoster.map((m) => {
+              const isLeader = m.uuid === resolvedLeader?.uuid;
               return (
                 <div
                   key={m.uuid}
@@ -320,14 +576,23 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectTeamMember?.(m.uuid)}
-                    className={`flex min-w-0 flex-1 items-center gap-2.5 text-left transition-colors ${
-                      isFocal ? 'text-white' : 'text-[#A4A0AC] hover:text-white'
-                    }`}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-[#C8C4D0] transition-colors hover:text-white"
                   >
                     <MinecraftHeadAvatar skin={m.skin} size={18} />
-                    <span className="truncate font-medium">{m.username}</span>
-                    <span className="font-mono text-[10px] uppercase text-[#726E7C]">
-                      {m.role}
+                    <span className="truncate font-medium text-white">{m.username}</span>
+                    <span
+                      className={`font-mono text-[10px] uppercase ${
+                        isLeader ? 'text-[#F2BC45]' : 'text-[#726E7C]'
+                      }`}
+                    >
+                      {isLeader ? 'Leader' : m.role}
+                    </span>
+                    <span
+                      className={`font-mono text-[9px] uppercase ${
+                        m.online ? 'text-emerald-400' : 'text-[#5C5866]'
+                      }`}
+                    >
+                      {m.online ? 'On' : 'Off'}
                     </span>
                   </button>
                   <button
@@ -350,28 +615,26 @@ export const QuickProfileOverlay: React.FC<QuickProfileOverlayProps> = ({
         </div>
       )}
 
-      <div className="mt-5 flex items-center gap-3 pt-4 border-t border-white/[0.08]">
+      <div className="mt-4 flex flex-wrap items-center gap-2.5 pt-4 border-t border-white/[0.08]">
+        {onOpenFullRoster && (
+          <button
+            type="button"
+            onClick={onOpenFullRoster}
+            className="inline-flex items-center gap-1.5 border border-white/20 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+          >
+            <Users className="h-3 w-3 text-[#A855F7]" />
+            <span>Full Roster ({totalMembers})</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() =>
             onInspectFullProfile(`/teams/${encodeURIComponent(t.teamId)}`, t.name)
           }
-          className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+          className="flex flex-1 items-center justify-between border border-white/20 bg-white/[0.04] px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition hover:border-[#8429E8] hover:bg-[#8429E8]/15"
         >
-          <span>View Full Team Profile</span>
+          <span>Full Team Page</span>
           <ArrowUpRight className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            onInspectFullProfile(
-              `/compare?mode=teams&a=${encodeURIComponent(t.teamId)}`,
-              `Compare ${t.name}`,
-            )
-          }
-          className="px-3 py-2.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98] transition hover:text-white"
-        >
-          Compare
         </button>
       </div>
     </aside>

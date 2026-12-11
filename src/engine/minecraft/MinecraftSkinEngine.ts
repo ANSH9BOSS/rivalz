@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PlayerSkinContract, SkinModelVariant } from '../../types/rivalzCore';
 import { sanitizeSafeAssetUrl } from '../../utils/security';
-import { RIVALZ_CORE_CONFIG } from '../../services/rivalzContractConfig';
+import { RIVALZ_API_PATHS, RIVALZ_CORE_CONFIG } from '../../services/rivalzContractConfig';
 
 export type CharacterPoseMode =
   | 'standing_idle'
@@ -16,6 +16,8 @@ export interface MinecraftSkinRigHandle {
   leftArmPivot: THREE.Group;
   rightLegPivot: THREE.Group;
   leftLegPivot: THREE.Group;
+  capePivot: THREE.Group;
+  hitboxMesh: THREE.Mesh;
   updateAnimation: (opts: {
     elapsedSec: number;
     dt: number;
@@ -23,13 +25,44 @@ export interface MinecraftSkinRigHandle {
     pointerX?: number;
     pointerY?: number;
     subdued?: boolean;
+    highlightBoost?: number;
+    phaseOffset?: number;
   }) => void;
   setSkin: (skin: PlayerSkinContract) => void;
+  setCastShadow: (castShadow: boolean) => void;
+  setHitboxMemberUuid: (uuid: string) => void;
   dispose: () => void;
 }
 
 const SKIN_TEXTURE_CACHE = new Map<string, Promise<THREE.Texture>>();
 const SKIN_CANVAS_CACHE = new Map<string, Promise<HTMLCanvasElement>>();
+const CAPE_TEXTURE_CACHE = new Map<string, Promise<THREE.Texture | null>>();
+
+const SHARED_HITBOX_MAT = new THREE.MeshBasicMaterial({
+  transparent: true,
+  opacity: 0,
+  depthWrite: false,
+  colorWrite: false,
+});
+
+interface SharedRigGeometrySet {
+  rightLeg: THREE.BoxGeometry;
+  rightPants: THREE.BoxGeometry;
+  leftLeg: THREE.BoxGeometry;
+  leftPants: THREE.BoxGeometry;
+  torso: THREE.BoxGeometry;
+  jacket: THREE.BoxGeometry;
+  head: THREE.BoxGeometry;
+  hat: THREE.BoxGeometry;
+  rightArm: THREE.BoxGeometry;
+  rightSleeve: THREE.BoxGeometry;
+  leftArm: THREE.BoxGeometry;
+  leftSleeve: THREE.BoxGeometry;
+  cape: THREE.BoxGeometry;
+  hitbox: THREE.BoxGeometry;
+}
+
+const SHARED_RIG_GEOMETRIES: Partial<Record<SkinModelVariant, SharedRigGeometrySet>> = {};
 
 function hashString(input: string): number {
   let h = 2166136261 >>> 0;
@@ -236,49 +269,89 @@ function normalizeSkinImageTo64x64Canvas(img: HTMLImageElement): HTMLCanvasEleme
   return canvas;
 }
 
-export function loadCachedMinecraftSkinCanvas(
-  skin: PlayerSkinContract,
-): Promise<HTMLCanvasElement> {
-  const safeUrl = sanitizeSafeAssetUrl(skin.skinUrl, RIVALZ_CORE_CONFIG.apiBaseUrl);
-  const cacheKey = safeUrl || `fallback:${skin.uuid || skin.username}`;
-  const existing = SKIN_CANVAS_CACHE.get(cacheKey);
-  if (existing) return existing;
-
-  const promise = new Promise<HTMLCanvasElement>((resolve) => {
-    if (!safeUrl || typeof Image === 'undefined') {
-      resolve(createFallbackSkinCanvas(skin.uuid || skin.username));
-      return;
-    }
+function loadImageWithTimeout(url: string, timeoutMs = 4500): Promise<HTMLImageElement | null> {
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+  return new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     let settled = false;
-    const timeout = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       if (!settled) {
         settled = true;
-        resolve(createFallbackSkinCanvas(skin.uuid || skin.username));
+        resolve(null);
       }
-    }, 4000);
+    }, timeoutMs);
 
     img.onload = () => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timeout);
-      try {
-        resolve(normalizeSkinImageTo64x64Canvas(img));
-      } catch {
-        resolve(createFallbackSkinCanvas(skin.uuid || skin.username));
-      }
+      window.clearTimeout(timer);
+      resolve(img);
     };
 
     img.onerror = () => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timeout);
-      resolve(createFallbackSkinCanvas(skin.uuid || skin.username));
+      window.clearTimeout(timer);
+      resolve(null);
     };
 
-    img.src = safeUrl;
+    img.src = url;
   });
+}
+
+function buildSkinUrlCandidates(skin: PlayerSkinContract): string[] {
+  const candidates: string[] = [];
+  const officialProxyUrl =
+    skin.uuid
+      ? `${RIVALZ_CORE_CONFIG.apiBaseUrl}${RIVALZ_API_PATHS.playerSkinTexture(skin.uuid)}`
+      : null;
+  const directSafeUrl = sanitizeSafeAssetUrl(
+    skin.skinUrl,
+    RIVALZ_CORE_CONFIG.apiBaseUrl,
+  );
+
+  // Prefer the official HTTPS proxy texture endpoint when cached texture is available,
+  // avoiding unnecessary 400 calls when backend reports cachedTextureAvailable === false.
+  if (skin.cachedTextureAvailable === true && officialProxyUrl) {
+    candidates.push(officialProxyUrl);
+  }
+  if (directSafeUrl && !candidates.includes(directSafeUrl)) {
+    candidates.push(directSafeUrl);
+  }
+  if (
+    skin.cachedTextureAvailable !== false &&
+    officialProxyUrl &&
+    !candidates.includes(officialProxyUrl)
+  ) {
+    candidates.push(officialProxyUrl);
+  }
+
+  return candidates;
+}
+
+export function loadCachedMinecraftSkinCanvas(
+  skin: PlayerSkinContract,
+): Promise<HTMLCanvasElement> {
+  const candidates = buildSkinUrlCandidates(skin);
+  const cacheKey =
+    candidates[0] || `fallback:${skin.uuid || skin.username}`;
+  const existing = SKIN_CANVAS_CACHE.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<HTMLCanvasElement> => {
+    for (const url of candidates) {
+      const img = await loadImageWithTimeout(url);
+      if (img) {
+        try {
+          return normalizeSkinImageTo64x64Canvas(img);
+        } catch {
+          // try next candidate
+        }
+      }
+    }
+    return createFallbackSkinCanvas(skin.uuid || skin.username);
+  })();
 
   SKIN_CANVAS_CACHE.set(cacheKey, promise);
   return promise;
@@ -287,8 +360,9 @@ export function loadCachedMinecraftSkinCanvas(
 export function loadCachedMinecraftSkinTexture(
   skin: PlayerSkinContract,
 ): Promise<THREE.Texture> {
-  const safeUrl = sanitizeSafeAssetUrl(skin.skinUrl, RIVALZ_CORE_CONFIG.apiBaseUrl);
-  const cacheKey = safeUrl || `fallback:${skin.uuid || skin.username}`;
+  const candidates = buildSkinUrlCandidates(skin);
+  const cacheKey =
+    candidates[0] || `fallback:${skin.uuid || skin.username}`;
   const existing = SKIN_TEXTURE_CACHE.get(cacheKey);
   if (existing) return existing;
 
@@ -301,19 +375,46 @@ export function loadCachedMinecraftSkinTexture(
   return promise;
 }
 
+export function loadCachedMinecraftCapeTexture(
+  capeUrl: string | null | undefined,
+): Promise<THREE.Texture | null> {
+  const safeUrl = sanitizeSafeAssetUrl(capeUrl, RIVALZ_CORE_CONFIG.apiBaseUrl);
+  if (!safeUrl) return Promise.resolve(null);
+
+  const existing = CAPE_TEXTURE_CACHE.get(safeUrl);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<THREE.Texture | null> => {
+    const img = await loadImageWithTimeout(safeUrl);
+    if (!img) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, 64, 32);
+    ctx.drawImage(img, 0, 0, Math.min(64, img.width), Math.min(32, img.height), 0, 0, 64, 32);
+    const tex = new THREE.CanvasTexture(canvas);
+    return configureMinecraftTexture(tex);
+  })();
+
+  CAPE_TEXTURE_CACHE.set(safeUrl, promise);
+  return promise;
+}
+
 /**
- * Exact Mojang 64x64 skin UV mapping onto Three.js BoxGeometry.
+ * Exact Mojang skin/cape UV mapping onto Three.js BoxGeometry.
  */
-function applyBoxSkinUVs64(
+function applyBoxUVs(
   geo: THREE.BoxGeometry,
   u: number,
   v: number,
   w: number,
   h: number,
   d: number,
+  texW = 64,
+  texH = 64,
 ): THREE.BoxGeometry {
-  const texW = 64;
-  const texH = 64;
   const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
 
   const setFace = (
@@ -349,32 +450,116 @@ function applyBoxSkinUVs64(
 }
 
 /**
+ * Builds and caches unit-scale (blockUnit = 1.0) BoxGeometries per model variant
+ * so multi-member team formations share all mesh buffers without allocating duplicate
+ * BoxGeometries per character.
+ */
+function getSharedRigGeometries(model: SkinModelVariant): SharedRigGeometrySet {
+  const existing = SHARED_RIG_GEOMETRIES[model];
+  if (existing) return existing;
+
+  const px = 1 / 16;
+  const armW = model === 'alex' ? 3 : 4;
+
+  // Cape outer side faces -Z (away from player's back) -> swap front/back faces so
+  // Mojang's primary cape graphic at (1, 1, 10, 16) renders on the outward -Z side.
+  const capeGeo = new THREE.BoxGeometry(10 * px, 16 * px, 1 * px);
+  const capeUv = capeGeo.attributes.uv as THREE.BufferAttribute;
+  const setCapeFace = (faceIdx: number, pxX: number, pyY: number, pw: number, ph: number) => {
+    const eps = 0.0002;
+    const u0 = pxX / 64 + eps;
+    const u1 = (pxX + pw) / 64 - eps;
+    const vTop = 1 - pyY / 32 - eps;
+    const vBot = 1 - (pyY + ph) / 32 + eps;
+    const base = faceIdx * 4;
+    capeUv.setXY(base + 0, u0, vTop);
+    capeUv.setXY(base + 1, u1, vTop);
+    capeUv.setXY(base + 2, u0, vBot);
+    capeUv.setXY(base + 3, u1, vBot);
+  };
+  setCapeFace(0, 11, 1, 1, 16);
+  setCapeFace(1, 0, 1, 1, 16);
+  setCapeFace(2, 1, 0, 10, 1);
+  setCapeFace(3, 11, 0, 10, 1);
+  setCapeFace(4, 12, 1, 10, 16); // inner side facing torso
+  setCapeFace(5, 1, 1, 10, 16); // outer side visible from behind
+  capeUv.needsUpdate = true;
+
+  const set: SharedRigGeometrySet = {
+    rightLeg: applyBoxUVs(new THREE.BoxGeometry(4 * px, 12 * px, 4 * px), 0, 16, 4, 12, 4),
+    rightPants: applyBoxUVs(new THREE.BoxGeometry(4.5 * px, 12.5 * px, 4.5 * px), 0, 32, 4, 12, 4),
+    leftLeg: applyBoxUVs(new THREE.BoxGeometry(4 * px, 12 * px, 4 * px), 16, 48, 4, 12, 4),
+    leftPants: applyBoxUVs(new THREE.BoxGeometry(4.5 * px, 12.5 * px, 4.5 * px), 0, 48, 4, 12, 4),
+    torso: applyBoxUVs(new THREE.BoxGeometry(8 * px, 12 * px, 4 * px), 16, 16, 8, 12, 4),
+    jacket: applyBoxUVs(new THREE.BoxGeometry(8.5 * px, 12.5 * px, 4.5 * px), 16, 32, 8, 12, 4),
+    head: applyBoxUVs(new THREE.BoxGeometry(8 * px, 8 * px, 8 * px), 0, 0, 8, 8, 8),
+    hat: applyBoxUVs(new THREE.BoxGeometry(8.9 * px, 8.9 * px, 8.9 * px), 32, 0, 8, 8, 8),
+    rightArm: applyBoxUVs(
+      new THREE.BoxGeometry(armW * px, 12 * px, 4 * px),
+      40,
+      16,
+      armW,
+      12,
+      4,
+    ),
+    rightSleeve: applyBoxUVs(
+      new THREE.BoxGeometry((armW + 0.5) * px, 12.5 * px, 4.5 * px),
+      40,
+      32,
+      armW,
+      12,
+      4,
+    ),
+    leftArm: applyBoxUVs(
+      new THREE.BoxGeometry(armW * px, 12 * px, 4 * px),
+      32,
+      48,
+      armW,
+      12,
+      4,
+    ),
+    leftSleeve: applyBoxUVs(
+      new THREE.BoxGeometry((armW + 0.5) * px, 12.5 * px, 4.5 * px),
+      48,
+      48,
+      armW,
+      12,
+      4,
+    ),
+    cape: capeGeo,
+    hitbox: new THREE.BoxGeometry(13 * px, 33 * px, 8 * px),
+  };
+
+  SHARED_RIG_GEOMETRIES[model] = set;
+  return set;
+}
+
+/**
  * Builds an articulated Steve (4px arms) or Alex (3px arms) Minecraft player rig
- * with crisp alpha-cutout overlays, nearest-neighbor filtering, grounded feet at y=0,
- * and smooth damped motion without floating or clipping.
+ * with crisp alpha-cutout outer layers, optional cape, shared geometry reuse,
+ * layer-1 proxy raycast hitbox, nearest-neighbor filtering, and grounded feet at y=0.
  */
 export function createMinecraftSkinRig(opts: {
   skin: PlayerSkinContract;
   blockUnit?: number;
   initialPose?: CharacterPoseMode;
+  castShadow?: boolean;
+  memberUuid?: string;
 }): MinecraftSkinRigHandle {
   const unit = opts.blockUnit ?? 0.92;
-  const px = unit / 16; // 32px = 2 blocks tall = ~1.84 units
+  const px = 1 / 16; // Geometry is unit-normalized; root scale applies blockUnit
   const model: SkinModelVariant = opts.skin.model === 'alex' ? 'alex' : 'steve';
   const armW = model === 'alex' ? 3 : 4;
+  const geos = getSharedRigGeometries(model);
 
   const root = new THREE.Group();
+  root.scale.setScalar(unit);
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
   const fallbackTex = createFallbackSkinTexture(
     opts.skin.uuid || opts.skin.username,
   );
-  const ownedGeos: THREE.BufferGeometry[] = [];
-  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
-    ownedGeos.push(g);
-    return g;
-  };
 
   const baseMat = new THREE.MeshStandardMaterial({
     map: fallbackTex,
@@ -393,181 +578,159 @@ export function createMinecraftSkinRig(opts: {
     side: THREE.DoubleSide,
   });
 
-  let alive = true;
-  const applySkinTexture = (skinContract: PlayerSkinContract) => {
-    void loadCachedMinecraftSkinTexture(skinContract).then((tex) => {
-      if (!alive) return;
-      baseMat.map = tex;
-      baseMat.needsUpdate = true;
-      overlayMat.map = tex;
-      overlayMat.needsUpdate = true;
-    });
-  };
-  applySkinTexture(opts.skin);
+  const capeMat = new THREE.MeshStandardMaterial({
+    map: fallbackTex,
+    roughness: 0.8,
+    metalness: 0.05,
+  });
+
+  const shadowDefault = opts.castShadow ?? true;
+  const shadowMeshes: THREE.Mesh[] = [];
+  const overlayMeshes: THREE.Mesh[] = [];
 
   // Right Leg (-2px) + Right Pants Overlay
   const rightLegPivot = new THREE.Group();
   rightLegPivot.position.set(-2 * px, 12 * px, 0);
-  const rightLeg = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(4 * px, 12 * px, 4 * px), 0, 16, 4, 12, 4),
-    ),
-    baseMat,
-  );
+  const rightLeg = new THREE.Mesh(geos.rightLeg, baseMat);
   rightLeg.position.y = -6 * px;
-  rightLeg.castShadow = true;
   rightLeg.receiveShadow = true;
-  const rightPants = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(4.5 * px, 12.5 * px, 4.5 * px), 0, 32, 4, 12, 4),
-    ),
-    overlayMat,
-  );
+  const rightPants = new THREE.Mesh(geos.rightPants, overlayMat);
   rightPants.position.y = -6 * px;
-  rightPants.castShadow = true;
   rightLegPivot.add(rightLeg, rightPants);
   bodyPivot.add(rightLegPivot);
+  shadowMeshes.push(rightLeg, rightPants);
+  overlayMeshes.push(rightPants);
 
   // Left Leg (+2px) + Left Pants Overlay
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(2 * px, 12 * px, 0);
-  const leftLeg = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(4 * px, 12 * px, 4 * px), 16, 48, 4, 12, 4),
-    ),
-    baseMat,
-  );
+  const leftLeg = new THREE.Mesh(geos.leftLeg, baseMat);
   leftLeg.position.y = -6 * px;
-  leftLeg.castShadow = true;
   leftLeg.receiveShadow = true;
-  const leftPants = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(4.5 * px, 12.5 * px, 4.5 * px), 0, 48, 4, 12, 4),
-    ),
-    overlayMat,
-  );
+  const leftPants = new THREE.Mesh(geos.leftPants, overlayMat);
   leftPants.position.y = -6 * px;
-  leftPants.castShadow = true;
   leftLegPivot.add(leftLeg, leftPants);
   bodyPivot.add(leftLegPivot);
+  shadowMeshes.push(leftLeg, leftPants);
+  overlayMeshes.push(leftPants);
 
   // Torso + Jacket Overlay
-  const torso = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(8 * px, 12 * px, 4 * px), 16, 16, 8, 12, 4),
-    ),
-    baseMat,
-  );
+  const torso = new THREE.Mesh(geos.torso, baseMat);
   torso.position.set(0, 18 * px, 0);
-  torso.castShadow = true;
   torso.receiveShadow = true;
-  const jacket = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(8.5 * px, 12.5 * px, 4.5 * px), 16, 32, 8, 12, 4),
-    ),
-    overlayMat,
-  );
+  const jacket = new THREE.Mesh(geos.jacket, overlayMat);
   jacket.position.set(0, 18 * px, 0);
-  jacket.castShadow = true;
   bodyPivot.add(torso, jacket);
+  shadowMeshes.push(torso, jacket);
+  overlayMeshes.push(jacket);
+
+  // Cape Pivot attached at upper shoulders (-Z back)
+  const capePivot = new THREE.Group();
+  capePivot.position.set(0, 23.6 * px, -2.15 * px);
+  const capeMesh = new THREE.Mesh(geos.cape, capeMat);
+  capeMesh.position.set(0, -8 * px, -0.5 * px);
+  capeMesh.visible = false;
+  capePivot.rotation.x = 0.14;
+  capePivot.add(capeMesh);
+  bodyPivot.add(capePivot);
+  shadowMeshes.push(capeMesh);
 
   // Head + Hat Overlay
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 24 * px, 0);
-  const head = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(8 * px, 8 * px, 8 * px), 0, 0, 8, 8, 8),
-    ),
-    baseMat,
-  );
+  const head = new THREE.Mesh(geos.head, baseMat);
   head.position.set(0, 4 * px, 0);
-  head.castShadow = true;
   head.receiveShadow = true;
-  const hat = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(new THREE.BoxGeometry(8.9 * px, 8.9 * px, 8.9 * px), 32, 0, 8, 8, 8),
-    ),
-    overlayMat,
-  );
+  const hat = new THREE.Mesh(geos.hat, overlayMat);
   hat.position.set(0, 4 * px, 0);
-  hat.castShadow = true;
   headPivot.add(head, hat);
   bodyPivot.add(headPivot);
+  shadowMeshes.push(head, hat);
+  overlayMeshes.push(hat);
 
   // Right Arm + Right Sleeve (4px Steve / 3px Alex) flush against torso side
   const armPivotX = (4 + armW / 2) * px;
   const rightArmPivot = new THREE.Group();
   rightArmPivot.position.set(-armPivotX, 22 * px, 0);
-  const rightArm = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(
-        new THREE.BoxGeometry(armW * px, 12 * px, 4 * px),
-        40,
-        16,
-        armW,
-        12,
-        4,
-      ),
-    ),
-    baseMat,
-  );
+  const rightArm = new THREE.Mesh(geos.rightArm, baseMat);
   rightArm.position.y = -4 * px;
-  rightArm.castShadow = true;
   rightArm.receiveShadow = true;
-  const rightSleeve = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(
-        new THREE.BoxGeometry((armW + 0.5) * px, 12.5 * px, 4.5 * px),
-        40,
-        32,
-        armW,
-        12,
-        4,
-      ),
-    ),
-    overlayMat,
-  );
+  const rightSleeve = new THREE.Mesh(geos.rightSleeve, overlayMat);
   rightSleeve.position.y = -4 * px;
-  rightSleeve.castShadow = true;
   rightArmPivot.add(rightArm, rightSleeve);
   bodyPivot.add(rightArmPivot);
+  shadowMeshes.push(rightArm, rightSleeve);
+  overlayMeshes.push(rightSleeve);
 
   // Left Arm + Left Sleeve
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(armPivotX, 22 * px, 0);
-  const leftArm = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(
-        new THREE.BoxGeometry(armW * px, 12 * px, 4 * px),
-        32,
-        48,
-        armW,
-        12,
-        4,
-      ),
-    ),
-    baseMat,
-  );
+  const leftArm = new THREE.Mesh(geos.leftArm, baseMat);
   leftArm.position.y = -4 * px;
-  leftArm.castShadow = true;
   leftArm.receiveShadow = true;
-  const leftSleeve = new THREE.Mesh(
-    trackGeo(
-      applyBoxSkinUVs64(
-        new THREE.BoxGeometry((armW + 0.5) * px, 12.5 * px, 4.5 * px),
-        48,
-        48,
-        armW,
-        12,
-        4,
-      ),
-    ),
-    overlayMat,
-  );
+  const leftSleeve = new THREE.Mesh(geos.leftSleeve, overlayMat);
   leftSleeve.position.y = -4 * px;
-  leftSleeve.castShadow = true;
   leftArmPivot.add(leftArm, leftSleeve);
   bodyPivot.add(leftArmPivot);
+  shadowMeshes.push(leftArm, leftSleeve);
+  overlayMeshes.push(leftSleeve);
+
+  // Dedicated invisible proxy hitbox on layer 1 for smooth, jitter-free hovering/picking
+  const hitboxMesh = new THREE.Mesh(geos.hitbox, SHARED_HITBOX_MAT);
+  hitboxMesh.position.set(0, 16.5 * px, 0);
+  hitboxMesh.layers.set(1);
+  hitboxMesh.userData.memberUuid = opts.memberUuid || opts.skin.uuid;
+  root.add(hitboxMesh);
+
+  const applyShadowSetting = (enabled: boolean) => {
+    for (const m of shadowMeshes) {
+      m.castShadow = enabled;
+    }
+  };
+  applyShadowSetting(shadowDefault);
+
+  let alive = true;
+  let skinSignature = '';
+  let capeSignature = '';
+
+  const applySkinTexture = (skinContract: PlayerSkinContract) => {
+    const showOuter = skinContract.outerLayersSupported !== false;
+    for (const om of overlayMeshes) {
+      om.visible = showOuter;
+    }
+
+    const nextSig = `${skinContract.uuid}|${skinContract.skinUrl ?? ''}|${String(skinContract.cachedTextureAvailable)}`;
+    if (nextSig !== skinSignature) {
+      skinSignature = nextSig;
+      void loadCachedMinecraftSkinTexture(skinContract).then((tex) => {
+        if (!alive) return;
+        baseMat.map = tex;
+        baseMat.needsUpdate = true;
+        overlayMat.map = tex;
+        overlayMat.needsUpdate = true;
+      });
+    }
+
+    const nextCapeSig = skinContract.capeUrl || '';
+    if (nextCapeSig !== capeSignature) {
+      capeSignature = nextCapeSig;
+      if (!nextCapeSig) {
+        capeMesh.visible = false;
+      } else {
+        void loadCachedMinecraftCapeTexture(nextCapeSig).then((tex) => {
+          if (!alive) return;
+          if (tex) {
+            capeMat.map = tex;
+            capeMat.needsUpdate = true;
+            capeMesh.visible = true;
+          } else {
+            capeMesh.visible = false;
+          }
+        });
+      }
+    }
+  };
+  applySkinTexture(opts.skin);
 
   const animState = {
     bodyY: 0,
@@ -579,6 +742,7 @@ export function createMinecraftSkinRig(opts: {
     headY: 0,
     headX: 0,
     torsoRotY: opts.initialPose === 'combat_pose' ? -0.18 : 0.06,
+    capeX: 0.14,
   };
 
   const updateAnimation: MinecraftSkinRigHandle['updateAnimation'] = ({
@@ -588,17 +752,21 @@ export function createMinecraftSkinRig(opts: {
     pointerX = 0,
     pointerY = 0,
     subdued = false,
+    highlightBoost = 0,
+    phaseOffset = 0,
   }) => {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
-    const breath = Math.sin(elapsedSec * 1.65);
-    const sway = Math.sin(elapsedSec * 0.95);
+    const t = elapsedSec + phaseOffset;
+    const breath = Math.sin(t * 1.65);
+    const sway = Math.sin(t * 0.95);
 
     let tLegX = 0.03 + breath * 0.012;
     let tRightArmX = -0.05 + breath * 0.025;
     let tLeftArmX = 0.05 - breath * 0.025;
     let tRightArmZ = 0.045 + Math.abs(breath) * 0.02;
     let tLeftArmZ = -0.045 - Math.abs(breath) * 0.02;
-    let tTorsoRotY = 0.06 + sway * 0.035;
+    let tTorsoRotY = 0.04 + sway * 0.035;
+    let tCapeX = 0.12 + Math.abs(sway) * 0.05;
 
     if (pose === 'selected_inspect') {
       tLegX = 0.06;
@@ -606,14 +774,16 @@ export function createMinecraftSkinRig(opts: {
       tLeftArmX = 0.1 - breath * 0.025;
       tRightArmZ = 0.09;
       tLeftArmZ = -0.07;
-      tTorsoRotY = 0.12 + sway * 0.03;
+      tTorsoRotY = 0.1 + sway * 0.03;
+      tCapeX = 0.16 + Math.abs(breath) * 0.04;
     } else if (pose === 'combat_pose') {
       tLegX = 0.22;
-      tRightArmX = -0.76 + Math.sin(elapsedSec * 2.1) * 0.05;
+      tRightArmX = -0.76 + Math.sin(t * 2.1) * 0.05;
       tLeftArmX = -0.38;
       tRightArmZ = 0.14;
       tLeftArmZ = -0.16;
       tTorsoRotY = -0.2;
+      tCapeX = 0.24 + Math.abs(breath) * 0.06;
     }
 
     // Keep soles grounded on y=0 regardless of stride angle
@@ -635,6 +805,7 @@ export function createMinecraftSkinRig(opts: {
     animState.headY = THREE.MathUtils.damp(animState.headY, tHeadY, 6.5, safeDt);
     animState.headX = THREE.MathUtils.damp(animState.headX, tHeadX, 6.5, safeDt);
     animState.torsoRotY = THREE.MathUtils.damp(animState.torsoRotY, tTorsoRotY, 5.5, safeDt);
+    animState.capeX = THREE.MathUtils.damp(animState.capeX, tCapeX, 5.5, safeDt);
 
     bodyPivot.position.y = animState.bodyY;
     bodyPivot.rotation.y = animState.torsoRotY;
@@ -645,11 +816,18 @@ export function createMinecraftSkinRig(opts: {
     rightArmPivot.rotation.set(animState.rightArmX, 0, animState.rightArmZ);
     leftArmPivot.rotation.set(animState.leftArmX, 0, animState.leftArmZ);
     headPivot.rotation.set(animState.headX, animState.headY, 0);
+    capePivot.rotation.set(animState.capeX, 0, 0);
 
-    // Subtle tonal attenuation for background team members without purple tint
-    const tintTarget = subdued ? 0.68 : 1.0;
+    // Controlled studio luminance without purple wash
+    const baseBrightness = subdued ? 0.68 : 1.0;
+    const tintTarget = baseBrightness + highlightBoost * 0.2;
     baseMat.color.setRGB(tintTarget, tintTarget, tintTarget);
     overlayMat.color.setRGB(tintTarget, tintTarget, tintTarget);
+    capeMat.color.setRGB(tintTarget, tintTarget, tintTarget);
+
+    const emissiveVal = highlightBoost > 0 ? highlightBoost * 0.08 : 0;
+    baseMat.emissive.setRGB(emissiveVal, emissiveVal, emissiveVal);
+    overlayMat.emissive.setRGB(emissiveVal, emissiveVal, emissiveVal);
   };
 
   return {
@@ -660,13 +838,19 @@ export function createMinecraftSkinRig(opts: {
     leftArmPivot,
     rightLegPivot,
     leftLegPivot,
+    capePivot,
+    hitboxMesh,
     updateAnimation,
     setSkin: applySkinTexture,
+    setCastShadow: applyShadowSetting,
+    setHitboxMemberUuid: (uuid: string) => {
+      hitboxMesh.userData.memberUuid = uuid;
+    },
     dispose: () => {
       alive = false;
-      ownedGeos.forEach((g) => g.dispose());
       baseMat.dispose();
       overlayMat.dispose();
+      capeMat.dispose();
       fallbackTex.dispose();
     },
   };

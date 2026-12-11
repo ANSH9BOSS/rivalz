@@ -118,6 +118,8 @@ export const RIVALZ_API_PATHS = {
     `/api/v1/players/${encodeURIComponent(uuid)}/rivalries`,
   playerSkin: (uuid: string) =>
     `/api/v1/players/${encodeURIComponent(uuid)}/skin`,
+  playerSkinTexture: (uuid: string) =>
+    `/api/v1/players/${encodeURIComponent(uuid)}/skin/texture.png`,
 
   teams: (search = '', includeArchived = true, limit = 50, offset = 0) => {
     const params = new URLSearchParams();

@@ -15,10 +15,12 @@ import type {
   MinecraftStatRegistryEntry,
   PlayerComparisonBundle,
   PlayerProfileFull,
+  PlayerSkinContract,
   RankedLeaderboardBundle,
   RegisteredPlayersPage,
   RegisteredTeamsPage,
   TeamComparisonBundle,
+  TeamMemberProfileRef,
   TeamProfileFull,
 } from '../types/rivalzCore';
 import {
@@ -40,6 +42,7 @@ import {
   validateRegisteredTeamsPage,
   validateSearchResultsFromPages,
   validateServerTelemetry,
+  validateSkinContract,
   validateStatisticsRegistry,
 } from './rivalzValidators';
 
@@ -648,6 +651,43 @@ class RivalzApiClient {
     );
   }
 
+  public async getPlayerSkin(
+    uuid: string,
+    fallbackUsername = 'Player',
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<PlayerSkinContract>> {
+    return this.fetchWithRetry(
+      `player:skin:${uuid.toLowerCase()}`,
+      RIVALZ_API_PATHS.playerSkin(uuid),
+      (raw) => validateSkinContract(raw, uuid, fallbackUsername),
+      {
+        signal,
+        bypassCache,
+        ttlMs: 60_000,
+      },
+    );
+  }
+
+  public async getTeamMembers(
+    teamId: string,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<TeamMemberProfileRef[]>> {
+    return this.fetchWithRetry(
+      `team:members:${teamId.toLowerCase()}`,
+      RIVALZ_API_PATHS.teamMembers(teamId),
+      (raw) => {
+        const assembled = assembleTeamProfileFromEndpoints({
+          core: { id: teamId, name: 'Team' },
+          members: raw,
+        });
+        return assembled ? assembled.roster : null;
+      },
+      { signal, bypassCache, ttlMs: 15_000 },
+    );
+  }
+
   public async resolvePlayerUuid(
     identifier: string,
     signal?: AbortSignal,
@@ -990,6 +1030,7 @@ class RivalzApiClient {
 
     const [
       membersRes,
+      statsRes,
       combatRes,
       eloHistRes,
       mhRes,
@@ -998,6 +1039,7 @@ class RivalzApiClient {
       compRes,
     ] = await Promise.allSettled([
       this.fetchRawJson(RIVALZ_API_PATHS.teamMembers(teamId), signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.teamStatistics(teamId), signal),
       this.fetchRawJson(RIVALZ_API_PATHS.teamCombat(teamId), signal),
       this.fetchRawJson(RIVALZ_API_PATHS.teamEloHistory(teamId), signal),
       this.fetchRawJson(RIVALZ_API_PATHS.teamMembershipHistory(teamId), signal),
@@ -1012,6 +1054,7 @@ class RivalzApiClient {
     const assembled = assembleTeamProfileFromEndpoints({
       core: coreRes.data,
       members: unwrap(membersRes),
+      statistics: unwrap(statsRes),
       combat: unwrap(combatRes),
       eloHistory: unwrap(eloHistRes),
       membershipHistory: unwrap(mhRes),
@@ -1050,6 +1093,127 @@ class RivalzApiClient {
       errorMessage: null,
       meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
     };
+  }
+
+  /**
+   * Hydrates member skin contracts (/api/v1/players/:uuid/skin) and missing
+   * ELO/Ranked summary metrics with bounded concurrency so full rosters
+   * (of any size) display accurate skins, capes, and tooltips cleanly.
+   */
+  public async enrichTeamShowcaseMembers(
+    roster: TeamMemberProfileRef[],
+    signal?: AbortSignal,
+    maxPlayersToHydrateRatings = 24,
+  ): Promise<TeamMemberProfileRef[]> {
+    if (roster.length === 0) return roster;
+
+    // Fetch up to 100 players once if multiple members lack ELO/ranked data
+    const ratingIndex = new Map<
+      string,
+      { rating: number | null; currentRank: number | null; online: boolean }
+    >();
+    const needsAnyRating = roster.some(
+      (m) => m.playerElo === null || m.rankedPosition === null,
+    );
+    if (needsAnyRating) {
+      try {
+        const pageRes = await this.getPlayersList('', 100, 0, signal);
+        if (pageRes.ok && pageRes.data) {
+          for (const item of pageRes.data.items) {
+            ratingIndex.set(item.uuid.toLowerCase(), {
+              rating: item.rating,
+              currentRank: item.currentRank,
+              online: item.online,
+            });
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      }
+    }
+
+    const results: TeamMemberProfileRef[] = new Array(roster.length);
+    const concurrency = 4;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (cursor < roster.length) {
+        if (signal?.aborted) return;
+        const idx = cursor++;
+        const member = roster[idx];
+        const summary = ratingIndex.get(member.uuid.toLowerCase());
+        let nextSkin = member.skin;
+
+        try {
+          const skinRes = await this.getPlayerSkin(
+            member.uuid,
+            member.username,
+            signal,
+          );
+          if (skinRes.ok && skinRes.data) {
+            nextSkin = {
+              ...skinRes.data,
+              username: member.username || skinRes.data.username,
+            };
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        }
+
+        let nextElo = member.playerElo ?? summary?.rating ?? null;
+        let nextRank = member.rankedPosition ?? summary?.currentRank ?? null;
+
+        // If player was outside first 100 directory page and still missing stats,
+        // inspect individual profile core cleanly within budget.
+        if (
+          idx < maxPlayersToHydrateRatings &&
+          !summary &&
+          nextElo === null &&
+          nextRank === null &&
+          member.uuid
+        ) {
+          try {
+            const core = await this.fetchRawJson(
+              RIVALZ_API_PATHS.playerProfile(member.uuid),
+              signal,
+            );
+            if (core.ok && core.data && typeof core.data === 'object') {
+              const obj = core.data as Record<string, unknown>;
+              const eloObj =
+                obj.elo && typeof obj.elo === 'object'
+                  ? (obj.elo as Record<string, unknown>)
+                  : null;
+              const rankedObj =
+                obj.rankedSmp && typeof obj.rankedSmp === 'object'
+                  ? (obj.rankedSmp as Record<string, unknown>)
+                  : null;
+              if (eloObj && typeof eloObj.rating === 'number') {
+                nextElo = eloObj.rating;
+              }
+              if (rankedObj && typeof rankedObj.currentRank === 'number') {
+                nextRank = rankedObj.currentRank;
+              }
+            }
+          } catch (err) {
+            if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          }
+        }
+
+        results[idx] = {
+          ...member,
+          skin: nextSkin,
+          playerElo: nextElo,
+          rankedPosition: nextRank,
+        };
+      }
+    };
+
+    const workers = Array.from(
+      { length: Math.min(concurrency, roster.length) },
+      () => worker(),
+    );
+    await Promise.all(workers);
+    return results;
   }
 
   public async comparePlayers(

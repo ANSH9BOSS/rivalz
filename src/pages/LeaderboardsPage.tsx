@@ -9,6 +9,7 @@ import {
   List,
   RotateCcw,
   Search,
+  Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -18,15 +19,21 @@ import type {
   LeaderboardPlayerEntry,
   LeaderboardTeamEntry,
   RankedSlotEntry,
+  RegisteredTeamSummary,
+  TeamProfileFull,
 } from '../types/rivalzCore';
 import { rivalzApiClient } from '../services/rivalzApiClient';
+import { buildSkinFromFlatFields } from '../services/rivalzValidators';
 import { rivalzWsClient, type WsConnectionState } from '../services/rivalzWsClient';
 import {
+  buildFallbackRosterFromTeamEntry,
   DominionStage3D,
   getDominionRankAccent,
   type DominionEntry,
 } from '../components/leaderboards/DominionStage3D';
 import { QuickProfileOverlay } from '../components/leaderboards/QuickProfileOverlay';
+import { TeamRosterModal } from '../components/leaderboards/TeamRosterModal';
+import { resolveLeaderMember } from '../engine/minecraft/teamFormationLayout';
 import { BackendStateNotice } from '../components/common/BackendStateNotice';
 import { MinecraftBannerView } from '../components/minecraft/MinecraftBannerView';
 import { MinecraftHeadAvatar } from '../components/minecraft/MinecraftHeadAvatar';
@@ -137,10 +144,14 @@ export const LeaderboardsPage: React.FC = () => {
 
   const [playerEntries, setPlayerEntries] = useState<LeaderboardPlayerEntry[]>([]);
   const [teamEntries, setTeamEntries] = useState<LeaderboardTeamEntry[]>([]);
+  const [directoryTeams, setDirectoryTeams] = useState<LeaderboardTeamEntry[]>([]);
   const [rankedSlots, setRankedSlots] = useState<RankedSlotEntry[]>([]);
   const [ratingEngineActive, setRatingEngineActive] = useState<boolean | undefined>(
     undefined,
   );
+  const [teamSourceMode, setTeamSourceMode] = useState<'ranked' | 'directory'>('ranked');
+  const [activeTeamProfile, setActiveTeamProfile] = useState<TeamProfileFull | null>(null);
+  const [teamProfileCache, setTeamProfileCache] = useState<Record<string, TeamProfileFull>>({});
   const [status, setStatus] = useState<
     'loading' | 'ready' | 'stale' | 'unavailable'
   >('loading');
@@ -157,11 +168,45 @@ export const LeaderboardsPage: React.FC = () => {
   const [isCharacterRotated, setIsCharacterRotated] = useState(false);
   const [resetYawSignal, setResetYawSignal] = useState(0);
   const [showStandingsDrawer, setShowStandingsDrawer] = useState(false);
+  const [showTeamRosterModal, setShowTeamRosterModal] = useState(false);
 
   const dirRowRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const wheelAccumRef = useRef(0);
   const wheelLockUntilRef = useRef(0);
   const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const mapRegisteredTeamToEntry = useCallback(
+    (t: RegisteredTeamSummary, idx: number): LeaderboardTeamEntry => {
+      const lu = t.leaderUuid || '';
+      const ln = t.leaderUsername || 'Team Leader';
+      return {
+        position: idx + 1,
+        teamId: t.id,
+        name: t.name,
+        tag: t.tag,
+        colorHex: t.colorHex ?? null,
+        banner: t.banner,
+        teamElo: t.teamElo ?? 1000,
+        peakRating: null,
+        ratedWins: null,
+        ratedLosses: null,
+        matchesPlayed: null,
+        division: null,
+        leader: {
+          uuid: lu,
+          username: ln,
+          skin: buildSkinFromFlatFields(lu, ln, 'UNKNOWN', null),
+        },
+        memberCount: t.memberCount,
+        onlineCount: null,
+        membersPreview: [],
+        kills: null,
+        deaths: null,
+        kdRatio: null,
+      };
+    },
+    [],
+  );
 
   const fetchLeaderboard = useCallback(
     async (
@@ -171,21 +216,42 @@ export const LeaderboardsPage: React.FC = () => {
     ) => {
       setStatus((prev) => (prev === 'ready' ? 'ready' : 'loading'));
       if (cat === 'team_elo') {
-        const res = await rivalzApiClient.getTeamLeaderboardBundle(
-          signal,
-          bypassCache,
-        );
+        const [lbSettled, dirSettled] = await Promise.allSettled([
+          rivalzApiClient.getTeamLeaderboardBundle(signal, bypassCache),
+          rivalzApiClient.getTeamsList('', false, 50, 0, signal, bypassCache),
+        ]);
         if (signal?.aborted) return;
-        setMeta(res.meta);
-        if (res.ok && res.data) {
-          setTeamEntries(res.data.entries);
-          setRatingEngineActive(res.data.ratingEngineActive);
-          setStatus(res.status === 'stale' ? 'stale' : 'ready');
-          setErrorMsg(res.errorMessage);
+
+        const lbRes = lbSettled.status === 'fulfilled' ? lbSettled.value : null;
+        const dirRes = dirSettled.status === 'fulfilled' ? dirSettled.value : null;
+
+        const dirItems: LeaderboardTeamEntry[] =
+          dirRes?.ok && dirRes.data
+            ? dirRes.data.items.map((t, i) => mapRegisteredTeamToEntry(t, i))
+            : [];
+        setDirectoryTeams(dirItems);
+
+        if (lbRes && lbRes.ok && lbRes.data) {
+          setMeta(lbRes.meta);
+          setTeamEntries(lbRes.data.entries);
+          setRatingEngineActive(lbRes.data.ratingEngineActive);
+          setStatus(lbRes.status === 'stale' ? 'stale' : 'ready');
+          setErrorMsg(lbRes.errorMessage);
+          if (lbRes.data.entries.length === 0 && dirItems.length > 0) {
+            setTeamSourceMode('directory');
+          }
+        } else if (dirRes?.ok && dirItems.length > 0) {
+          setMeta(dirRes.meta);
+          setTeamEntries([]);
+          setRatingEngineActive(false);
+          setTeamSourceMode('directory');
+          setStatus(dirRes.status === 'stale' ? 'stale' : 'ready');
+          setErrorMsg(null);
         } else {
+          setMeta(lbRes?.meta ?? dirRes?.meta ?? null);
           setTeamEntries([]);
           setStatus('unavailable');
-          setErrorMsg(res.errorMessage);
+          setErrorMsg(lbRes?.errorMessage ?? dirRes?.errorMessage ?? null);
         }
       } else if (cat === 'ranked') {
         const res = await rivalzApiClient.getRankedBoardSnapshot(
@@ -243,7 +309,7 @@ export const LeaderboardsPage: React.FC = () => {
         }
       }
     },
-    [],
+    [mapRegisteredTeamToEntry],
   );
 
   useEffect(() => {
@@ -261,9 +327,12 @@ export const LeaderboardsPage: React.FC = () => {
         ev.type === 'ranked_update' ||
         ev.type === 'elo_update' ||
         ev.type === 'team_elo_update' ||
+        ev.type === 'team_membership' ||
+        ev.type === 'player_presence' ||
         ev.type === 'revision_gap'
       ) {
         rivalzApiClient.invalidateCache('lb:');
+        rivalzApiClient.invalidateCache('team-full:');
         void fetchLeaderboard(category, true);
       }
     });
@@ -279,9 +348,28 @@ export const LeaderboardsPage: React.FC = () => {
     };
   }, [category, fetchLeaderboard]);
 
+  const effectiveTeamEntries = useMemo<LeaderboardTeamEntry[]>(() => {
+    if (teamSourceMode === 'directory' && directoryTeams.length > 0) {
+      return directoryTeams.map((dirItem, idx) => {
+        const rankedMatch = teamEntries.find((e) => e.teamId === dirItem.teamId);
+        return rankedMatch
+          ? { ...rankedMatch, position: idx + 1 }
+          : { ...dirItem, position: idx + 1 };
+      });
+    }
+    if (teamEntries.length > 0) return teamEntries;
+    return directoryTeams;
+  }, [teamSourceMode, teamEntries, directoryTeams]);
+
+  const isTeamDirectoryActive =
+    category === 'team_elo' &&
+    (ratingEngineActive === false ||
+      teamSourceMode === 'directory' ||
+      teamEntries.length === 0);
+
   const dominionEntries = useMemo<DominionEntry[]>(() => {
     if (category === 'team_elo') {
-      return teamEntries.map((entry) => ({
+      return effectiveTeamEntries.map((entry) => ({
         kind: 'team',
         key: entry.teamId,
         rank: entry.position,
@@ -294,7 +382,7 @@ export const LeaderboardsPage: React.FC = () => {
       rank: entry.position,
       entry,
     }));
-  }, [category, playerEntries, teamEntries]);
+  }, [category, playerEntries, effectiveTeamEntries]);
 
   // Clamp index cleanly whenever dataset length changes
   useEffect(() => {
@@ -335,6 +423,83 @@ export const LeaderboardsPage: React.FC = () => {
       ? Math.max(0, Math.min(dominionEntries.length - 1, activeIndex))
       : 0;
   const activeEntry = dominionEntries[safeIndex] ?? null;
+
+  // Hydrate full team roster (/members), /statistics, /analytics, /elo-history,
+  // and per-member skins + capes (/players/:uuid/skin) whenever a Team is active on stage.
+  useEffect(() => {
+    if (!activeEntry || activeEntry.kind !== 'team') {
+      setActiveTeamProfile(null);
+      return;
+    }
+
+    const teamId = activeEntry.entry.teamId;
+    const cached = teamProfileCache[teamId] ?? null;
+    if (cached) {
+      setActiveTeamProfile(cached);
+    } else {
+      setActiveTeamProfile(null);
+    }
+
+    const ctrl = new AbortController();
+    let cancelled = false;
+
+    const loadTeamShowcase = async () => {
+      const profileRes = await rivalzApiClient.getTeamProfile(teamId, ctrl.signal);
+      if (cancelled || ctrl.signal.aborted) return;
+
+      if (profileRes.ok && profileRes.data) {
+        const profile = profileRes.data;
+        setActiveTeamProfile(profile);
+        setTeamProfileCache((prev) => ({ ...prev, [teamId]: profile }));
+
+        try {
+          const enrichedRoster = await rivalzApiClient.enrichTeamShowcaseMembers(
+            profile.roster,
+            ctrl.signal,
+          );
+          if (cancelled || ctrl.signal.aborted) return;
+          const resolvedLeader = resolveLeaderMember(
+            enrichedRoster,
+            profile.leader.uuid,
+          );
+          const hydratedProfile: TeamProfileFull = {
+            ...profile,
+            leader: resolvedLeader
+              ? {
+                  uuid: resolvedLeader.uuid,
+                  username: resolvedLeader.username,
+                  skin: resolvedLeader.skin,
+                }
+              : profile.leader,
+            roster: enrichedRoster,
+          };
+          setActiveTeamProfile(hydratedProfile);
+          setTeamProfileCache((prev) => ({ ...prev, [teamId]: hydratedProfile }));
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+        }
+      }
+    };
+
+    void loadTeamShowcase();
+    return () => {
+      cancelled = true;
+      ctrl.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeEntry?.kind, activeEntry?.key]);
+
+  const activeTeamRoster = useMemo(() => {
+    if (!activeEntry || activeEntry.kind !== 'team') return [];
+    if (
+      activeTeamProfile &&
+      activeTeamProfile.id === activeEntry.entry.teamId &&
+      activeTeamProfile.roster.length > 0
+    ) {
+      return activeTeamProfile.roster;
+    }
+    return buildFallbackRosterFromTeamEntry(activeEntry.entry);
+  }, [activeEntry, activeTeamProfile]);
 
   const selectIndex = useCallback(
     (nextIdx: number, openInspect?: boolean) => {
@@ -380,6 +545,7 @@ export const LeaderboardsPage: React.FC = () => {
     setDirection(1);
     setInspecting(false);
     setFocusedMemberUuid(null);
+    setShowTeamRosterModal(false);
     setActiveIndex(0);
     setIsCharacterRotated(false);
     updatePreservedState({
@@ -390,22 +556,26 @@ export const LeaderboardsPage: React.FC = () => {
     setSearchParams({ category: nextCat });
   };
 
-  // Keyboard navigation: ArrowUp/ArrowDown traverse ranks, Escape exits inspect or drawer
+  // Keyboard navigation: ArrowUp/ArrowDown traverse ranks, Escape exits modal/focus/inspect
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
       if (e.key === 'Escape') {
-        if (showStandingsDrawer) {
+        if (showTeamRosterModal) {
+          setShowTeamRosterModal(false);
+        } else if (showStandingsDrawer) {
           setShowStandingsDrawer(false);
+        } else if (focusedMemberUuid) {
+          setFocusedMemberUuid(null);
         } else if (inspecting) {
           setInspecting(false);
         }
         return;
       }
 
-      if (showStandingsDrawer) return;
+      if (showStandingsDrawer || showTeamRosterModal) return;
 
       if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
         e.preventDefault();
@@ -417,11 +587,11 @@ export const LeaderboardsPage: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inspecting, showStandingsDrawer, stepIndex]);
+  }, [inspecting, focusedMemberUuid, showStandingsDrawer, showTeamRosterModal, stepIndex]);
 
   // Smooth wheel step over the stage (yields to scrollable directory / drawers)
   const handleStageWheel = (e: React.WheelEvent) => {
-    if (inspecting || showStandingsDrawer || dominionEntries.length <= 1) return;
+    if (inspecting || showStandingsDrawer || showTeamRosterModal || dominionEntries.length <= 1) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-scroll-isolated="true"]')) return;
 
@@ -442,6 +612,15 @@ export const LeaderboardsPage: React.FC = () => {
     setInspecting(false);
     setFocusedMemberUuid(null);
   };
+
+  const handleSelectTeamMember = useCallback((uuid: string) => {
+    setFocusedMemberUuid(uuid);
+    setInspecting(true);
+  }, []);
+
+  const handleReturnToFormation = useCallback(() => {
+    setFocusedMemberUuid(null);
+  }, []);
 
   const currentMeta = CATEGORIES.find((c) => c.id === category)!;
   const reduced = capabilities.reducedMotion;
@@ -593,8 +772,13 @@ export const LeaderboardsPage: React.FC = () => {
             </tr>
           </thead>
           <tbody className="divide-y divide-white/[0.06] tabular-nums">
-            {teamEntries.map((t, idx) => {
+            {effectiveTeamEntries.map((t, idx) => {
               const isSelected = activeEntry?.key === t.teamId;
+              const hydrated = teamProfileCache[t.teamId];
+              const leaderName = hydrated?.leader.username || t.leader.username;
+              const memberTotal = hydrated?.roster.length ?? t.memberCount;
+              const kills = hydrated?.combat.lifetimeKills ?? hydrated?.combat.currentRosterKills ?? t.kills;
+              const deaths = hydrated?.combat.lifetimeDeaths ?? hydrated?.combat.currentRosterDeaths ?? t.deaths;
               return (
                 <tr
                   key={t.teamId}
@@ -619,7 +803,7 @@ export const LeaderboardsPage: React.FC = () => {
                       className="flex items-center gap-3 font-semibold text-white hover:text-[#A855F7]"
                     >
                       <MinecraftBannerView
-                        banner={t.banner}
+                        banner={hydrated?.banner ?? t.banner}
                         alt={`${t.name} banner`}
                         widthPx={13}
                         heightPx={26}
@@ -631,22 +815,22 @@ export const LeaderboardsPage: React.FC = () => {
                     </button>
                   </td>
                   <td className="px-4 py-3 text-xs text-[#C8C4D0]">
-                    {t.leader.username}
+                    {leaderName}
                   </td>
                   <td className="px-4 py-3 font-mono text-[11px]">
-                    <span style={{ color: t.division?.colorHex || '#8E8B98' }}>
-                      {t.division?.name || '—'}
+                    <span style={{ color: (hydrated?.division ?? t.division)?.colorHex || '#8E8B98' }}>
+                      {(hydrated?.division ?? t.division)?.name || 'Unranked'}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right font-mono font-semibold text-white">
-                    {formatNullableNumber(t.teamElo)}
+                    {formatNullableNumber(hydrated?.teamElo ?? t.teamElo)}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-[#C8C4D0]">
-                    {t.memberCount}
+                    {memberTotal}
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-[#C8C4D0]">
-                    {formatNullableNumber(t.kills)} /{' '}
-                    {formatNullableNumber(t.deaths)}
+                    {formatNullableNumber(kills)} /{' '}
+                    {formatNullableNumber(deaths)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex justify-end gap-3">
@@ -750,11 +934,21 @@ export const LeaderboardsPage: React.FC = () => {
           <DominionStage3D
             category={category}
             activeEntry={activeEntry}
+            teamRosterMembers={
+              activeEntry.kind === 'team' ? activeTeamRoster : undefined
+            }
             direction={direction}
             inspecting={inspecting}
             focusedMemberUuid={focusedMemberUuid}
             resetYawSignal={resetYawSignal}
-            onToggleInspect={() => setInspecting((prev) => !prev)}
+            onSelectTeamMember={handleSelectTeamMember}
+            onToggleInspect={() => {
+              if (activeEntry.kind === 'team' && focusedMemberUuid) {
+                setFocusedMemberUuid(null);
+              } else {
+                setInspecting((prev) => !prev);
+              }
+            }}
             onRotatedChange={setIsCharacterRotated}
             fallback={
               <div className="flex h-full w-full items-center justify-center bg-black px-6 pt-20">
@@ -991,8 +1185,27 @@ export const LeaderboardsPage: React.FC = () => {
         <div className="pointer-events-none relative z-10 mx-auto hidden h-[calc(100%-120px)] max-w-[1440px] grid-cols-12 items-center px-10 pb-8 lg:grid lg:px-14">
           {/* LEFT: Oversized Rank Number, Identity, Essential Hairline Stats, View Profile */}
           <div className="pointer-events-auto col-span-4 flex flex-col justify-center pr-6">
-            <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#726E7C]">
-              {currentMeta.subtitle}
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] uppercase tracking-[0.22em] text-[#726E7C]">
+              <span>
+                {isTeamDirectoryActive
+                  ? 'Teams Directory · Unranked'
+                  : currentMeta.subtitle}
+              </span>
+              {category === 'team_elo' &&
+                teamEntries.length > 0 &&
+                directoryTeams.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTeamSourceMode((prev) =>
+                        prev === 'ranked' ? 'directory' : 'ranked',
+                      )
+                    }
+                    className="underline text-[#A4A0AC] transition-colors hover:text-white"
+                  >
+                    {teamSourceMode === 'ranked' ? 'All Teams' : 'Ranked Only'}
+                  </button>
+                )}
             </div>
 
             <MaskedSlideText
@@ -1054,31 +1267,71 @@ export const LeaderboardsPage: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center gap-3.5">
-                  <MinecraftBannerView
-                    banner={activeEntry.entry.banner}
-                    alt={`${activeEntry.entry.name} banner`}
-                    widthPx={20}
-                    heightPx={40}
-                  />
-                  <div>
-                    <h1 className="font-display text-3xl xl:text-4xl font-bold tracking-[-0.025em] text-white">
-                      {activeEntry.entry.tag
-                        ? `[${activeEntry.entry.tag}] `
-                        : ''}
-                      {activeEntry.entry.name}
-                    </h1>
-                    <div className="mt-1 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98]">
-                      Led by {activeEntry.entry.leader.username} ·{' '}
-                      {activeEntry.entry.memberCount} Members
+                (() => {
+                  const t = activeEntry.entry;
+                  const hydrated =
+                    activeTeamProfile && activeTeamProfile.id === t.teamId
+                      ? activeTeamProfile
+                      : null;
+                  const leaderObj = resolveLeaderMember(
+                    activeTeamRoster,
+                    hydrated?.leader.uuid ?? t.leader.uuid,
+                  );
+                  const leaderName =
+                    hydrated?.leader.username ||
+                    leaderObj?.username ||
+                    t.leader.username;
+                  const totalMembers = Math.max(
+                    activeTeamRoster.length,
+                    t.memberCount,
+                  );
+                  const onlineCount =
+                    hydrated?.onlineMemberCount ??
+                    activeTeamRoster.filter((m) => m.online).length;
+                  const divObj = hydrated?.division ?? t.division;
+                  return (
+                    <div className="flex items-center gap-3.5">
+                      <MinecraftBannerView
+                        banner={hydrated?.banner ?? t.banner}
+                        alt={`${t.name} banner`}
+                        widthPx={20}
+                        heightPx={40}
+                      />
+                      <div className="min-w-0">
+                        <h1 className="truncate font-display text-3xl xl:text-4xl font-bold tracking-[-0.025em] text-white">
+                          {t.tag ? `[${t.tag}] ` : ''}
+                          {t.name}
+                        </h1>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] uppercase tracking-[0.14em] text-[#8E8B98] tabular-nums">
+                          <span>Led by {leaderName}</span>
+                          <span className="text-[#45414F]">·</span>
+                          <span>{totalMembers} Members</span>
+                          <span className="text-[#45414F]">·</span>
+                          <span
+                            className={
+                              onlineCount > 0 ? 'text-emerald-400' : 'text-[#8E8B98]'
+                            }
+                          >
+                            {onlineCount} Online
+                          </span>
+                          {divObj && (
+                            <>
+                              <span className="text-[#45414F]">·</span>
+                              <span style={{ color: divObj.colorHex }}>
+                                {divObj.name}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()
               )}
             </MaskedSlideText>
 
             {/* Minimal Hairline Stat Rows (zero boxes) */}
-            <dl className="mt-6 max-w-[300px] divide-y divide-white/[0.08] border-t border-b border-white/[0.08] text-xs tabular-nums">
+            <dl className="mt-5 max-w-[330px] divide-y divide-white/[0.08] border-t border-b border-white/[0.08] text-xs tabular-nums">
               {activeEntry.kind === 'player' ? (
                 <>
                   <div className="flex items-baseline justify-between py-2.5">
@@ -1125,38 +1378,118 @@ export const LeaderboardsPage: React.FC = () => {
                   </div>
                 </>
               ) : (
-                <>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
-                      Team ELO
-                    </dt>
-                    <dd className="font-mono text-sm font-bold text-white">
-                      {formatNullableNumber(activeEntry.entry.teamElo)}
-                    </dd>
-                  </div>
-                  <div className="flex items-baseline justify-between py-2.5">
-                    <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
-                      Lifetime K / D
-                    </dt>
-                    <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
-                      {formatNullableNumber(activeEntry.entry.kills)} /{' '}
-                      {formatNullableNumber(activeEntry.entry.deaths)}
-                    </dd>
-                  </div>
-                </>
+                (() => {
+                  const t = activeEntry.entry;
+                  const hydrated =
+                    activeTeamProfile && activeTeamProfile.id === t.teamId
+                      ? activeTeamProfile
+                      : null;
+                  const elo = hydrated?.teamElo ?? t.teamElo;
+                  const kills =
+                    hydrated?.combat.lifetimeKills ??
+                    hydrated?.combat.currentRosterKills ??
+                    t.kills;
+                  const deaths =
+                    hydrated?.combat.lifetimeDeaths ??
+                    hydrated?.combat.currentRosterDeaths ??
+                    t.deaths;
+                  const kdRatio = hydrated?.combat.lifetimeKd ?? t.kdRatio;
+                  const wins = hydrated?.combat.ratedVictories ?? t.ratedWins ?? null;
+                  const losses = hydrated?.combat.ratedDefeats ?? t.ratedLosses ?? null;
+                  const recentForm =
+                    hydrated?.recentPerformanceSummary?.recentForm ?? [];
+
+                  return (
+                    <>
+                      <div className="flex items-baseline justify-between py-2">
+                        <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                          Team ELO
+                        </dt>
+                        <dd className="font-mono text-sm font-bold text-white">
+                          {formatNullableNumber(elo)}
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between py-2">
+                        <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                          Kills / Deaths (K/D)
+                        </dt>
+                        <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                          {formatNullableNumber(kills)} / {formatNullableNumber(deaths)}
+                          <span className="ml-2 text-xs text-[#8E8B98]">
+                            ({formatNullableNumber(kdRatio, 2)})
+                          </span>
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between py-2">
+                        <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                          Rated Wins / Losses
+                        </dt>
+                        <dd className="font-mono text-sm font-medium text-[#D5D1DF]">
+                          {formatNullableNumber(wins)} / {formatNullableNumber(losses)}
+                        </dd>
+                      </div>
+                      <div className="flex items-baseline justify-between py-2">
+                        <dt className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C]">
+                          Recent Form
+                        </dt>
+                        <dd className="font-mono text-xs">
+                          {recentForm.length > 0 ? (
+                            <span className="flex items-center gap-1.5 font-bold">
+                              {recentForm.map((r, i) => (
+                                <span
+                                  key={i}
+                                  className={
+                                    r === 'W'
+                                      ? 'text-emerald-400'
+                                      : r === 'L'
+                                        ? 'text-rose-400'
+                                        : 'text-[#8E8B98]'
+                                  }
+                                >
+                                  {r}
+                                </span>
+                              ))}
+                            </span>
+                          ) : (
+                            <span className="text-[#726E7C]">No rated matches</span>
+                          )}
+                        </dd>
+                      </div>
+                    </>
+                  );
+                })()
               )}
             </dl>
 
             {/* Primary Action */}
-            <div className="mt-6 flex items-center gap-5">
+            <div className="mt-5 flex flex-wrap items-center gap-3.5">
               <button
                 type="button"
                 onClick={() => setInspecting((prev) => !prev)}
-                className="inline-flex items-center gap-2.5 border border-white/25 px-5 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-white transition-colors hover:border-[#8429E8] hover:bg-[#8429E8]/15"
+                className="inline-flex items-center gap-2 border border-white/25 px-4 py-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-white transition-colors hover:border-[#8429E8] hover:bg-[#8429E8]/15"
               >
-                <span>{inspecting ? 'Close Profile' : 'View Profile'}</span>
+                <span>
+                  {inspecting
+                    ? 'Close Inspect'
+                    : activeEntry.kind === 'team'
+                      ? 'Inspect Team'
+                      : 'View Profile'}
+                </span>
                 <ArrowUpRight className="h-3.5 w-3.5 text-[#A855F7]" />
               </button>
+
+              {activeEntry.kind === 'team' && (
+                <button
+                  type="button"
+                  onClick={() => setShowTeamRosterModal(true)}
+                  className="inline-flex items-center gap-1.5 border border-white/15 px-3.5 py-2.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#D5D1DF] transition-colors hover:border-[#8429E8] hover:text-white"
+                >
+                  <Users className="h-3.5 w-3.5 text-[#A855F7]" />
+                  <span>
+                    Roster ({Math.max(activeTeamRoster.length, activeEntry.entry.memberCount)})
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1215,11 +1548,22 @@ export const LeaderboardsPage: React.FC = () => {
                 <ChevronDown className="h-4 w-4" />
               </button>
 
-              {(isCharacterRotated || inspecting) && (
+              {activeEntry.kind === 'team' && focusedMemberUuid && (
+                <button
+                  type="button"
+                  onClick={handleReturnToFormation}
+                  className="ml-1 inline-flex items-center gap-1.5 border border-white/20 bg-black/75 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.15em] text-white transition-colors hover:border-[#8429E8]"
+                >
+                  <ArrowLeft className="h-3 w-3 text-[#A855F7]" />
+                  Full Formation
+                </button>
+              )}
+
+              {(isCharacterRotated || inspecting || Boolean(focusedMemberUuid)) && (
                 <button
                   type="button"
                   onClick={handleResetView}
-                  className="ml-2 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
+                  className="ml-1 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Reset View
@@ -1228,7 +1572,9 @@ export const LeaderboardsPage: React.FC = () => {
             </div>
 
             <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-[#5C5866]">
-              Drag to rotate · Scroll or keys to browse · Click character to inspect
+              {activeEntry.kind === 'team'
+                ? 'Drag to rotate · Hover or click any member · Scroll or keys to browse'
+                : 'Drag to rotate · Scroll or keys to browse · Click character to inspect'}
             </p>
           </div>
 
@@ -1249,9 +1595,18 @@ export const LeaderboardsPage: React.FC = () => {
                 >
                   <QuickProfileOverlay
                     selected={activeEntry}
+                    teamProfile={
+                      activeEntry.kind === 'team' ? activeTeamProfile : null
+                    }
+                    isDirectoryMode={isTeamDirectoryActive}
                     focusedMemberUuid={focusedMemberUuid}
-                    onSelectTeamMember={(uuid) => setFocusedMemberUuid(uuid)}
-                    onClose={() => setInspecting(false)}
+                    onSelectTeamMember={handleSelectTeamMember}
+                    onReturnToFormation={handleReturnToFormation}
+                    onOpenFullRoster={() => setShowTeamRosterModal(true)}
+                    onClose={() => {
+                      setInspecting(false);
+                      setFocusedMemberUuid(null);
+                    }}
                     onInspectFullProfile={(path) => {
                       updatePreservedState({
                         leaderboardCategory: category,
@@ -1413,13 +1768,22 @@ export const LeaderboardsPage: React.FC = () => {
               </span>
             </MaskedSlideText>
 
-            <div className="pointer-events-auto flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+            <div className="pointer-events-auto flex items-center gap-2.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8B98]">
+              {activeEntry.kind === 'team' && (
+                <button
+                  type="button"
+                  onClick={() => setShowTeamRosterModal(true)}
+                  className="border border-white/15 px-2.5 py-1.5 text-white"
+                >
+                  Members
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowStandingsDrawer(true)}
                 className="border border-white/15 px-2.5 py-1.5 text-white"
               >
-                Roster
+                {category === 'team_elo' ? 'Teams' : 'Roster'}
               </button>
               <button
                 type="button"
@@ -1447,7 +1811,7 @@ export const LeaderboardsPage: React.FC = () => {
             <div className="flex items-end justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8E8B98]">
-                  {currentMeta.label} · #{activeEntry.rank}
+                  {isTeamDirectoryActive ? 'Teams Directory' : currentMeta.label} · #{activeEntry.rank}
                 </div>
                 <h1 className="mt-0.5 truncate font-display text-2xl font-bold text-white">
                   {activeEntry.kind === 'player'
@@ -1457,20 +1821,30 @@ export const LeaderboardsPage: React.FC = () => {
                 <div className="mt-1 font-mono text-xs text-[#C8C4D0] tabular-nums">
                   {getEntryPrimaryMetric(activeEntry, category)}
                   {' · '}
-                  K/D{' '}
                   {activeEntry.kind === 'player'
-                    ? `${formatNullableNumber(activeEntry.entry.kills)}/${formatNullableNumber(activeEntry.entry.deaths)}`
-                    : `${formatNullableNumber(activeEntry.entry.kills)}/${formatNullableNumber(activeEntry.entry.deaths)}`}
+                    ? `K/D ${formatNullableNumber(activeEntry.entry.kills)}/${formatNullableNumber(activeEntry.entry.deaths)}`
+                    : `${Math.max(activeTeamRoster.length, activeEntry.entry.memberCount)} Members`}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setInspecting(true)}
-                className="shrink-0 border border-white/25 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white"
-              >
-                View Profile
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {activeEntry.kind === 'team' && focusedMemberUuid && (
+                  <button
+                    type="button"
+                    onClick={handleReturnToFormation}
+                    className="border border-white/25 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white"
+                  >
+                    Formation
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInspecting(true)}
+                  className="border border-white/25 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-white"
+                >
+                  Inspect
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1484,13 +1858,21 @@ export const LeaderboardsPage: React.FC = () => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ duration: reduced ? 0.01 : 0.24 }}
-            className="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-white/[0.15] bg-[#050508] p-5 lg:hidden"
+            className="fixed inset-x-0 bottom-0 z-30 flex max-h-[82dvh] justify-center overflow-y-auto border-t border-white/[0.15] bg-[#050508] p-5 lg:hidden"
+            data-scroll-isolated="true"
           >
             <QuickProfileOverlay
               selected={activeEntry}
+              teamProfile={activeEntry.kind === 'team' ? activeTeamProfile : null}
+              isDirectoryMode={isTeamDirectoryActive}
               focusedMemberUuid={focusedMemberUuid}
-              onSelectTeamMember={(uuid) => setFocusedMemberUuid(uuid)}
-              onClose={() => setInspecting(false)}
+              onSelectTeamMember={handleSelectTeamMember}
+              onReturnToFormation={handleReturnToFormation}
+              onOpenFullRoster={() => setShowTeamRosterModal(true)}
+              onClose={() => {
+                setInspecting(false);
+                setFocusedMemberUuid(null);
+              }}
               onInspectFullProfile={(path) => {
                 updatePreservedState({
                   leaderboardCategory: category,
@@ -1502,6 +1884,37 @@ export const LeaderboardsPage: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Complete Team Roster Modal (Unrestricted Roster Size) */}
+      {activeEntry?.kind === 'team' && (
+        <TeamRosterModal
+          isOpen={showTeamRosterModal}
+          teamId={activeEntry.entry.teamId}
+          teamName={activeEntry.entry.name}
+          teamTag={activeEntry.entry.tag}
+          banner={activeTeamProfile?.banner ?? activeEntry.entry.banner}
+          leaderUuid={activeTeamProfile?.leader.uuid ?? activeEntry.entry.leader.uuid}
+          teamElo={activeTeamProfile?.teamElo ?? activeEntry.entry.teamElo}
+          divisionName={
+            (activeTeamProfile?.division ?? activeEntry.entry.division)?.name ?? null
+          }
+          divisionColorHex={
+            (activeTeamProfile?.division ?? activeEntry.entry.division)?.colorHex
+          }
+          members={activeTeamRoster}
+          focusedMemberUuid={focusedMemberUuid}
+          onFocusMemberIn3D={handleSelectTeamMember}
+          onOpenPlayerProfile={(uuid) => {
+            setShowTeamRosterModal(false);
+            updatePreservedState({
+              leaderboardCategory: category,
+              leaderboardScrollIndex: safeIndex,
+            });
+            navigateWithTransition(`/players/${encodeURIComponent(uuid)}`);
+          }}
+          onClose={() => setShowTeamRosterModal(false)}
+        />
+      )}
 
       {/* Accessible Full Standings Drawer */}
       <AnimatePresence>
@@ -1524,7 +1937,8 @@ export const LeaderboardsPage: React.FC = () => {
                     Rivalz Dominion · Verified Telemetry
                   </p>
                   <h2 className="mt-1 font-display text-2xl font-bold text-white">
-                    {currentMeta.label} — All {dominionEntries.length} Entries
+                    {isTeamDirectoryActive ? 'Teams Directory' : currentMeta.label} — All{' '}
+                    {dominionEntries.length} Entries
                   </h2>
                 </div>
                 <button

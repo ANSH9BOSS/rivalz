@@ -20,6 +20,8 @@ export interface PlayerSkinContract {
   skinUrl: string | null;
   capeUrl: string | null;
   updatedAt: string | null;
+  cachedTextureAvailable?: boolean;
+  outerLayersSupported?: boolean;
 }
 
 export interface DivisionDefinition {
@@ -120,6 +122,7 @@ export interface TeamBannerLayer {
 
 export interface TeamBannerSpec {
   baseColor: string;
+  colorHex?: string | null;
   layers: TeamBannerLayer[];
 }
 
@@ -212,8 +215,13 @@ export interface LeaderboardTeamEntry {
   teamId: string;
   name: string;
   tag: string | null;
+  colorHex?: string | null;
   banner: TeamBannerSpec | null;
   teamElo: number;
+  peakRating?: number | null;
+  ratedWins?: number | null;
+  ratedLosses?: number | null;
+  matchesPlayed?: number | null;
   division: DivisionDefinition | null;
   leader: {
     uuid: string;
@@ -221,6 +229,7 @@ export interface LeaderboardTeamEntry {
     skin: PlayerSkinContract;
   };
   memberCount: number;
+  onlineCount?: number | null;
   membersPreview: Array<{
     uuid: string;
     username: string;
@@ -258,7 +267,11 @@ export interface RegisteredTeamSummary {
   id: string;
   name: string;
   tag: string | null;
+  colorHex?: string | null;
+  status?: string | null;
   archived: boolean;
+  leaderUuid?: string | null;
+  leaderUsername?: string | null;
   teamElo: number | null;
   memberCount: number;
   banner: TeamBannerSpec | null;
@@ -510,20 +523,28 @@ export interface TeamMemberProfileRef {
   uuid: string;
   username: string;
   role: string;
+  title?: string | null;
   online: boolean;
   skin: PlayerSkinContract;
   joinedAtIso: string | null;
   playerElo: number | null;
+  rankedPosition?: number | null;
   contributionKills: number | null;
   contributionDeaths: number | null;
   contributionEloDelta: number | null;
   contributionActiveSeconds: number | null;
+  contributionEncounters?: number | null;
+  contributionVictories?: number | null;
+  contributionDefeats?: number | null;
+  contributionDamageDealt?: number | null;
+  contributionBlocksMined?: number | null;
 }
 
 export interface TeamProfileFull {
   id: string;
   name: string;
   tag: string | null;
+  colorHex?: string | null;
   archived: boolean;
   createdAtIso: string | null;
   trackingStartedAtIso: string | null;
@@ -537,6 +558,7 @@ export interface TeamProfileFull {
   highestTeamElo: number | null;
   lowestTeamElo: number | null;
   division: DivisionDefinition | null;
+  onlineMemberCount?: number | null;
   roster: TeamMemberProfileRef[];
   membershipHistory: Array<{
     uuid: string;
@@ -557,6 +579,11 @@ export interface TeamProfileFull {
   };
   eloHistory: EloHistoryPoint[];
   recentEncounters: CombatEncounterSummary[];
+  recentPerformanceSummary?: {
+    matchesPlayed: number | null;
+    recentForm: Array<'W' | 'L' | 'D'>;
+    latestDelta: number | null;
+  };
   activity: {
     combinedActiveSeconds: number | null;
     dailySeconds: Array<{ dateIso: string; activeSeconds: number }>;
