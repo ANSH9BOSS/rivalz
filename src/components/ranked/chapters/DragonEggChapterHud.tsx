@@ -70,10 +70,7 @@ export const DragonEggChapterHud: React.FC<DragonEggChapterHudProps> = ({
           </span>
         </div>
 
-        <h2
-          className="text-[clamp(2.4rem,5.4vw,4.5rem)] leading-[0.92] tracking-[-0.02em] uppercase text-[#F4F2F7]"
-          style={{ fontFamily: "'Anton', var(--font-display)" }}
-        >
+        <h2 className="font-minecraft font-bold text-[clamp(2.35rem,5vw,4.25rem)] leading-[0.96] tracking-[-0.01em] text-[#F5F3F8]">
           Dragon Egg
         </h2>
 

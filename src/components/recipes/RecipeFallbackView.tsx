@@ -1,11 +1,11 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
 import {
   getSlotStackCount,
   ITEMS_BY_ID,
   summarizeRecipeIngredients,
   type RecipeDefinition,
 } from '../../data/recipes.data';
+import { CraftingTransformSymbol } from './CraftingTransformSymbol';
 import { MinecraftItemIcon } from './MinecraftItemIcon';
 
 interface RecipeFallbackViewProps {
@@ -82,10 +82,10 @@ export const RecipeFallbackView: React.FC<RecipeFallbackViewProps> = ({
             })}
           </div>
 
-          <ArrowRight
-            size={20}
-            className="text-[#A855F7] rotate-90 sm:rotate-0 shrink-0"
-            aria-hidden="true"
+          <CraftingTransformSymbol
+            phase="READY"
+            orientation="fallback"
+            className="shrink-0"
           />
 
           {/* Output Result Slot */}

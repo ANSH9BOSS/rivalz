@@ -36,8 +36,8 @@ export interface DirectorFrameSnapshot {
   transition: WeaponTransitionState;
 }
 
-const ARRIVAL_DURATION_SEC = 3.25;
-const WEAPON_TRANSITION_DURATION_SEC = 0.88;
+const ARRIVAL_DURATION_SEC = 1.45;
+const WEAPON_TRANSITION_DURATION_SEC = 0.56;
 
 export class ArsenalDirector {
   public experienceState: ExperienceState = 'ARRIVAL';

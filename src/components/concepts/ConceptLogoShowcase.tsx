@@ -168,15 +168,15 @@ const ConceptLogoStage: React.FC<ConceptCardProps> = ({
             </div>
             <div className="space-y-1.5">
               <h3
-                className="font-display text-3xl md:text-4xl font-bold tracking-[-0.03em] uppercase transition-colors duration-300"
+                className="font-minecraft text-3xl md:text-[34px] font-bold tracking-[-0.01em] transition-colors duration-300"
                 style={{
-                  color: isHovered ? spec.palette.highlight : '#F0EDF5',
+                  color: isHovered ? spec.palette.highlight : '#F5F3F8',
                 }}
               >
                 {spec.title}
               </h3>
               <p
-                className="font-mono-tech text-[10px] tracking-[0.2em] uppercase"
+                className="font-mono-tech text-[10px] tracking-[0.18em] uppercase"
                 style={{ color: spec.palette.accent }}
               >
                 {spec.uploaded ? 'Official Identity' : 'Concept Direction'}

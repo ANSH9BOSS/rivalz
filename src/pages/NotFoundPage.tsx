@@ -23,17 +23,17 @@ export const NotFoundPage: React.FC = () => {
   }, []);
 
   return (
-    <div className="relative flex min-h-[100dvh] w-full items-center justify-center bg-[#000000] px-5 pt-[calc(84px+var(--safe-top))] pb-[max(3rem,var(--safe-bottom))] text-[#F4F2F7]">
-      <div className="mx-auto w-full max-w-2xl border border-white/[0.12] bg-[#050408] p-7 sm:p-10">
-        <div className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#A855F7]">
+    <div className="relative flex min-h-[100dvh] w-full items-center justify-center bg-[#07060A] px-5 pt-[calc(84px+var(--safe-top))] pb-[max(3rem,var(--safe-bottom))] text-[#F5F3F8]">
+      <div className="mx-auto w-full max-w-2xl border border-white/[0.09] bg-[#0B0A10] p-7 sm:p-10">
+        <div className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#A855F7]">
           Rivalz Core · Navigation Fault
         </div>
 
         <div className="mt-4 flex items-baseline gap-4">
-          <span className="font-display text-6xl font-extrabold leading-none tracking-[-0.05em] text-white tabular-nums sm:text-7xl">
+          <span className="font-minecraft text-6xl font-bold leading-none tracking-[-0.02em] text-white tabular-nums sm:text-7xl">
             404
           </span>
-          <span className="font-mono text-xs uppercase tracking-[0.2em] text-[#726E7C]">
+          <span className="font-mono text-xs uppercase tracking-[0.18em] text-[#726E7C]">
             Route Not Indexed
           </span>
         </div>

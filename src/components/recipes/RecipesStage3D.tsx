@@ -12,6 +12,7 @@ import {
 } from '../../data/recipes.data';
 import { minecraftAbilitySoundSynth } from '../../engine/abilities/MinecraftSoundSynth';
 import {
+  computeCraftingSlotTransform,
   CraftingParticleCloud,
   type RecipeDirector,
   type RecipeExperiencePhase,
@@ -184,45 +185,18 @@ const ReactiveSlotItem: React.FC<{
 
     const targetCoord = getSlotLocalCoords(item.slotIndex);
     const fromCoord = getSlotLocalCoords(item.fromSlotIndex);
-
-    // Base matrix coordinates in crafting table local space
-    let lx = targetCoord.x * 1.12;
-    let lz = targetCoord.z * 1.12;
-    let ly = 0.72;
-    let scale = 1;
-
-    // Shared-element migration / entry curve when switching recipes
-    if (director.isSwitching) {
-      const ease = 1 - Math.pow(1 - switchP, 3);
-      if (item.kind === 'migrated') {
-        lx = THREE.MathUtils.lerp(fromCoord.x * 1.12, lx, ease);
-        lz = THREE.MathUtils.lerp(fromCoord.z * 1.12, lz, ease);
-        ly += Math.sin(ease * Math.PI) * 0.24;
-      } else if (item.kind === 'entering') {
-        scale *= Math.max(0.001, ease);
-        ly += (1 - ease) * 0.28;
-      }
-    }
-
-    // Craft sequence choreography: simultaneous lift -> converge into center apex -> dissolve
     const phase = director.phase;
-    if (phase === 'CRAFTING_LIFT') {
-      const p = THREE.MathUtils.clamp(director.craftProgress / 0.28, 0, 1);
-      const liftEase = 1 - Math.pow(1 - p, 2);
-      ly += liftEase * 0.26;
-      scale *= 1 + liftEase * 0.08;
-    } else if (phase === 'CRAFTING_CONVERGE') {
-      const p = THREE.MathUtils.clamp((director.craftProgress - 0.28) / 0.42, 0, 1);
-      const convEase = p * p * (3 - 2 * p);
-      lx = THREE.MathUtils.lerp(lx, 0, convEase);
-      lz = THREE.MathUtils.lerp(lz, 0, convEase);
-      ly = THREE.MathUtils.lerp(ly + 0.26, 0.94, convEase);
-      scale *= Math.max(0.001, 1 - THREE.MathUtils.smoothstep(p, 0.52, 0.96));
-    } else if (phase === 'CRAFTING_MATERIALIZE' || phase === 'CRAFTED') {
-      // Crafted preview leaves grid cleanly empty/ghosted gently until Reset or new selection
-      scale *= phase === 'CRAFTING_MATERIALIZE' ? 0.001 : 0.36;
-      ly -= phase === 'CRAFTED' ? 0.04 : 0;
-    }
+
+    const { lx, ly, lz, scale } = computeCraftingSlotTransform({
+      phase,
+      targetCoord,
+      fromCoord,
+      itemKind: item.kind,
+      isSwitching: director.isSwitching,
+      switchProgress: switchP,
+      craftProgress: director.craftProgress,
+      postCraftRestoreProgress: director.getPostCraftRestoreProgress(),
+    });
 
     const inspectHide = 1 - THREE.MathUtils.smoothstep(director.inspectBlend, 0.05, 0.55);
     const bob = Math.sin(elapsed * 2.1 + item.slotIndex * 0.85) * 0.022;

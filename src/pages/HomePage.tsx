@@ -361,7 +361,7 @@ export const HomePage: React.FC<{
           {/* Subtle Atmospheric Film Grain */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1] rivalz-grain opacity-60"
+            className="pointer-events-none absolute inset-0 z-[1] rivalz-grain opacity-25"
           />
 
           {/* Unified WebGL Stage: Void Backdrop + Particles + Ribbons + Rivalz 3D Logo + Concept Carousel */}
@@ -476,20 +476,19 @@ export const HomePage: React.FC<{
           {/* SEQUENCE 02 — INTRODUCTION OVERLAY (Logo shifted right) */}
           <div
             ref={firstPanelRef}
-            className="pointer-events-none absolute z-20 left-5 right-5 bottom-20 md:bottom-auto md:right-auto md:left-40 lg:left-48 md:top-1/2 md:-translate-y-1/2 max-w-[390px] will-change-transform"
+            className="pointer-events-none absolute z-20 left-5 right-5 bottom-20 md:bottom-auto md:right-auto md:left-40 lg:left-48 md:top-1/2 md:-translate-y-1/2 max-w-[420px] will-change-transform"
             style={{ opacity: 0, visibility: 'hidden' }}
           >
-            <p className="font-mono-tech text-[11px] tracking-[0.18em] uppercase text-[#932EFF] mb-2.5">
+            <p className="font-mono-tech text-[11px] tracking-[0.16em] uppercase text-[#A855F7] mb-3">
               Semi-Private SMP
             </p>
             <h2
               data-motion-fragment-text="true"
-              className="text-[clamp(1.75rem,3.4vw,3.05rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
-              style={{ fontFamily: "'Anton', var(--font-display)" }}
+              className="font-editorial text-[clamp(1.65rem,3.1vw,2.75rem)] leading-[1.06] tracking-[0.01em] font-normal text-[#F5F3F8]"
             >
               A Semi-Private Minecraft SMP Built For Rivals.
             </h2>
-            <div className="mt-5 pt-4 border-t border-white/12 text-xs font-mono-tech tracking-[0.06em] text-[#A8A3B5]">
+            <div className="mt-5 pt-4 border-t border-white/[0.08] text-xs font-mono-tech tracking-[0.06em] text-[#A4A0AC]">
               <span>{BRAND_CONFIG.serverAddress}</span>
             </div>
           </div>
@@ -536,10 +535,7 @@ export const HomePage: React.FC<{
               direction={conceptDirection}
               reducedMotion={capabilities.reducedMotion}
             >
-              <h2
-                className="text-[clamp(1.9rem,3.6vw,3.15rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
-                style={{ fontFamily: "'Anton', var(--font-display)" }}
-              >
+              <h2 className="font-editorial text-[clamp(1.85rem,3.4vw,3rem)] leading-[1.04] tracking-[0.01em] font-normal text-[#F5F3F8]">
                 {activeConceptTheme.name}
               </h2>
             </MaskedSlideText>
@@ -550,19 +546,19 @@ export const HomePage: React.FC<{
               reducedMotion={capabilities.reducedMotion}
               className="mt-3"
             >
-              <p className="rivalz-prose max-w-[38ch] text-xs sm:text-sm leading-relaxed text-[#A8A3B5]">
+              <p className="rivalz-prose max-w-[38ch] text-xs sm:text-sm leading-relaxed text-[#A4A0AC]">
                 {CONCEPT_DESCRIPTIONS[activeConceptTheme.id] ?? activeConceptTheme.tagline}
               </p>
             </MaskedSlideText>
 
             {/* Local Concept Selector Controls + Explore Concept Action */}
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <div className="inline-flex items-center border border-white/15 bg-[#0A0910]/90">
+              <div className="inline-flex items-center border border-white/[0.10] bg-[#09080E]/90 backdrop-blur-sm rounded-[2px]">
                 <button
                   type="button"
                   onClick={() => selectConcept(activeConceptIndex - 1)}
                   aria-label="Previous concept"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 py-2 text-[#A4A0AC] hover:text-[#F5F3F8] transition-colors rivalz-focus"
                 >
                   <ChevronLeft size={14} />
                 </button>
@@ -577,7 +573,7 @@ export const HomePage: React.FC<{
                       aria-label={`Select ${c.name}`}
                       aria-pressed={selected}
                       className={`min-h-[44px] min-w-[38px] px-2.5 py-2 font-mono-tech text-[11px] tracking-[0.1em] transition-colors rivalz-focus ${
-                        selected ? 'text-[#F5F2F8] bg-white/[0.06]' : 'text-[#8E8899] hover:text-[#F5F2F8]'
+                        selected ? 'text-[#FFFFFF] bg-white/[0.06]' : 'text-[#8E8899] hover:text-[#F5F3F8]'
                       }`}
                       style={selected ? { borderBottom: `2px solid ${cLight.accent}` } : undefined}
                     >
@@ -589,7 +585,7 @@ export const HomePage: React.FC<{
                   type="button"
                   onClick={() => selectConcept(activeConceptIndex + 1)}
                   aria-label="Next concept"
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 py-2 text-[#A8A3B5] hover:text-[#F5F2F8] transition-colors rivalz-focus"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center px-2.5 py-2 text-[#A4A0AC] hover:text-[#F5F3F8] transition-colors rivalz-focus"
                 >
                   <ChevronRight size={14} />
                 </button>
@@ -607,7 +603,7 @@ export const HomePage: React.FC<{
                 }
                 data-cursor="explore"
                 data-cursor-label={`Explore ${activeConceptTheme.name}`}
-                className="group min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[#050507] transition-colors rivalz-focus"
+                className="group min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-[0.08em] text-[#050507] rounded-[2px] transition-colors rivalz-focus"
                 style={{ backgroundColor: activeConceptLighting.accent }}
               >
                 <span>Explore Concept</span>
@@ -625,17 +621,16 @@ export const HomePage: React.FC<{
             className="pointer-events-none absolute z-30 left-5 right-5 bottom-16 md:bottom-auto md:left-auto md:right-12 lg:right-20 md:top-1/2 md:-translate-y-1/2 max-w-[460px] will-change-transform"
             style={{ opacity: 0, visibility: 'hidden' }}
           >
-            <p className="font-mono-tech text-[11px] tracking-[0.18em] uppercase text-[#932EFF] mb-2.5">
+            <p className="font-mono-tech text-[11px] tracking-[0.16em] uppercase text-[#A855F7] mb-3">
               Ready to Compete
             </p>
             <h2
               data-motion-fragment-text="true"
-              className="text-[clamp(1.95rem,3.8vw,3.35rem)] leading-[0.98] tracking-[-0.015em] uppercase text-[#F5F2F8]"
-              style={{ fontFamily: "'Anton', var(--font-display)" }}
+              className="font-editorial text-[clamp(2rem,3.8vw,3.35rem)] leading-[1.02] tracking-[0.01em] font-normal text-[#F5F3F8]"
             >
               Built For Rivals.
             </h2>
-            <p className="rivalz-prose mt-3 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A8A3B5]">
+            <p className="rivalz-prose mt-3 max-w-[38ch] text-sm md:text-base leading-relaxed text-[#A4A0AC]">
               Enter {BRAND_CONFIG.name} across three evolving competitive SMP formats.
             </p>
 

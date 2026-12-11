@@ -34,7 +34,7 @@ export async function waitForAntonFont(): Promise<void> {
       new Promise<void>((resolve) => window.setTimeout(resolve, 1400)),
     ]);
   } catch {
-    // Proceed cleanly using fallback condensed geometric font if blocked offline
+    // Proceed cleanly using fallback condensed display font if blocked offline
   }
 }
 
@@ -125,7 +125,7 @@ export function buildHeroTypographyAtlas(
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
-    const fontFamily = `"Anton", "Antonio", "Barlow Condensed", "Impact", sans-serif`;
+    const fontFamily = `"Anton", "Impact", sans-serif`;
     ctx.font = `400 ${fontSize}px ${fontFamily}`;
 
     const horizontalPad = Math.max(96, Math.round(width * 0.045));

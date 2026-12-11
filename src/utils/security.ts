@@ -120,6 +120,83 @@ export function sanitizeSafeExternalUrl(raw: unknown): string | null {
   }
 }
 
+const ALLOWED_DISCORD_MEDIA_HOSTS = new Set([
+  'cdn.discordapp.com',
+  'media.discordapp.net',
+  'images-ext-1.discordapp.net',
+  'images-ext-2.discordapp.net',
+  'cdn.discord.com',
+  'api.rivalzsmp.fun',
+  'cdn.rivalzsmp.fun',
+  'rivalzsmp.fun',
+  'www.rivalzsmp.fun',
+  'textures.minecraft.net',
+  'crafatar.com',
+  'minotar.net',
+  'mc-heads.net',
+]);
+
+export function sanitizeSafeMediaUrl(
+  raw: unknown,
+  extraAllowedOrigin?: string | null,
+): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    if (trimmed.includes('..') || trimmed.includes('\\')) return null;
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const localHost = isLocalHostname(parsed.hostname);
+    if (parsed.protocol !== 'https:' && !(localHost && parsed.protocol === 'http:')) {
+      return null;
+    }
+    if (ALLOWED_DISCORD_MEDIA_HOSTS.has(parsed.hostname)) {
+      return parsed.toString();
+    }
+    if (extraAllowedOrigin) {
+      try {
+        const apiUrl = new URL(extraAllowedOrigin);
+        if (parsed.hostname === apiUrl.hostname) {
+          return parsed.toString();
+        }
+      } catch {
+        // ignore invalid origin
+      }
+    }
+    if (typeof window !== 'undefined' && parsed.origin === window.location.origin) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function sanitizeDiscordSnowflake(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim();
+  return /^\d{15,25}$/.test(cleaned) ? cleaned : '';
+}
+
+export function sanitizeRichBodyText(
+  raw: unknown,
+  fallback = '',
+  maxLen = 4000,
+): string {
+  if (typeof raw !== 'string') return fallback;
+  // Preserve newlines while stripping unsafe ASCII control chars
+  const cleaned = raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
+  if (!cleaned) return fallback;
+  return cleaned.length > maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
 export function stripMinecraftFormatting(raw: unknown, maxLen = 48): string {
   if (typeof raw !== 'string') return '';
   return raw

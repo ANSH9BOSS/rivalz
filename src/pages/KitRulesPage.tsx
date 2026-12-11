@@ -7,14 +7,14 @@ import { KIT_RULE_SECTIONS, KIT_RULES_INTRO } from '../data/kit-rules.data';
 
 export const KitRulesPage: React.FC = () => {
   return (
-    <div className="min-h-screen bg-[#000000] text-[#F4F2F7]">
+    <div className="min-h-screen bg-[#07060A] text-[#F5F3F8]">
       {/* Compact Editorial Opening matching RulesPage */}
-      <header className="mx-auto max-w-[1360px] px-5 pt-24 pb-8 md:px-10 md:pt-28 md:pb-10 border-b border-white/[0.10]">
+      <header className="mx-auto max-w-[1360px] px-5 pt-24 pb-8 md:px-10 md:pt-28 md:pb-10 border-b border-white/[0.07]">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-4">
             <RivalzLogo size="sm" />
-            <span className="h-4 w-px bg-white/[0.14]" aria-hidden="true" />
-            <span className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#A855F7]">
+            <span className="h-4 w-px bg-white/[0.12]" aria-hidden="true" />
+            <span className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#A855F7]">
               Competitive Kit Rules · 01–07
             </span>
           </div>
@@ -33,7 +33,7 @@ export const KitRulesPage: React.FC = () => {
               personality="experimental"
               splitBy="char"
               staggerSec={0.032}
-              className="font-['Anton',sans-serif] text-[clamp(4.25rem,11vw,8.5rem)] leading-[0.86] tracking-[-0.02em] text-[#FFFFFF] uppercase"
+              className="font-minecraft font-bold text-[clamp(3.5rem,9vw,7rem)] leading-[0.88] tracking-[-0.01em] text-[#FFFFFF] uppercase"
               fragmentOnExit
             />
           </div>
@@ -90,18 +90,18 @@ export const KitRulesPage: React.FC = () => {
                 aria-labelledby={`kit-heading-${section.slug}`}
                 className="scroll-mt-28 border-t border-white/[0.10] pt-12 first:border-t-0 first:pt-0"
               >
-                <div className="flex items-end gap-5 border-b border-white/[0.10] pb-6">
-                  <span className="block font-['Anton',sans-serif] text-[4rem] sm:text-[5rem] leading-[0.84] tracking-[-0.02em] text-[#FFFFFF] tabular-nums select-none">
+                <div className="flex items-end gap-5 border-b border-white/[0.08] pb-6">
+                  <span className="block font-minecraft font-bold text-[3.5rem] sm:text-[4.5rem] leading-[0.86] tracking-[-0.02em] text-[#FFFFFF] tabular-nums select-none">
                     {section.number}
                   </span>
 
                   <div className="pb-1">
-                    <div className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#A855F7] mb-1.5">
+                    <div className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#A855F7] mb-1.5">
                       Section {section.number}
                     </div>
                     <h2
                       id={`kit-heading-${section.slug}`}
-                      className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[#FFFFFF]"
+                      className="font-minecraft text-2xl sm:text-3xl font-bold tracking-[-0.01em] text-[#FFFFFF]"
                     >
                       {section.title}
                     </h2>

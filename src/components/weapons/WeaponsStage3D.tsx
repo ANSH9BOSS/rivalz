@@ -826,6 +826,25 @@ const ArsenalSceneContent: React.FC<{
 export const WeaponsStage3D: React.FC<WeaponsStage3DProps> = (props) => {
   const { capabilities, profile, isPageVisible } = usePerformance();
   const [contextLost, setContextLost] = useState(false);
+  const [isInView, setIsInView] = useState(true);
+  const stageContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = stageContainerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target === el) {
+            setIsInView(entry.isIntersecting);
+          }
+        }
+      },
+      { threshold: 0.02 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const qualityManager = useMemo(() => new AdaptiveQualityManager(), []);
   const budget = useMemo(
@@ -842,49 +861,51 @@ export const WeaponsStage3D: React.FC<WeaponsStage3DProps> = (props) => {
   }
 
   return (
-    <WebGLErrorBoundary
-      fallback={
-        <div className="w-full h-full flex items-center justify-center bg-[#000000] text-xs font-mono-tech uppercase tracking-[0.22em] text-[#8E8A96]">
-          Arsenal X requires WebGL hardware acceleration.
-        </div>
-      }
-    >
-      <Canvas
-        frameloop={isPageVisible ? 'always' : 'never'}
-        shadows={budget.enableShadows}
-        dpr={budget.dpr}
-        gl={{
-          antialias: !budget.isSoftwareGl,
-          powerPreference: 'high-performance',
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: profile.toneMappingExposure,
-        }}
-        camera={{ fov: 38, near: 0.1, far: 60, position: [0, 0.24, 7.35] }}
-        onCreated={({ gl }) => {
-          gl.setClearColor('#000000', 1);
-          const canvas = gl.domElement;
-          canvas.addEventListener('webglcontextlost', (e) => {
-            e.preventDefault();
-            setContextLost(true);
-          });
-          canvas.addEventListener('webglcontextrestored', () => {
-            setContextLost(false);
-          });
-        }}
+    <div ref={stageContainerRef} className="relative w-full h-full">
+      <WebGLErrorBoundary
+        fallback={
+          <div className="w-full h-full flex items-center justify-center bg-[#000000] text-xs font-mono-tech uppercase tracking-[0.22em] text-[#8E8A96]">
+            Arsenal X requires WebGL hardware acceleration.
+          </div>
+        }
       >
-        <ArsenalSceneContent
-          {...props}
-          qualityManager={qualityManager}
-          budget={budget}
-        />
-
-        {budget.enableBloom && !budget.isSoftwareGl && (
-          <ThreeRealmsPostProcessing
-            profile={profile}
-            isSoftwareGl={budget.isSoftwareGl}
+        <Canvas
+          frameloop={isPageVisible && isInView ? 'always' : 'never'}
+          shadows={budget.enableShadows}
+          dpr={budget.dpr}
+          gl={{
+            antialias: !budget.isSoftwareGl,
+            powerPreference: 'high-performance',
+            toneMapping: THREE.ACESFilmicToneMapping,
+            toneMappingExposure: profile.toneMappingExposure,
+          }}
+          camera={{ fov: 38, near: 0.1, far: 60, position: [0, 0.24, 7.35] }}
+          onCreated={({ gl }) => {
+            gl.setClearColor('#000000', 1);
+            const canvas = gl.domElement;
+            canvas.addEventListener('webglcontextlost', (e) => {
+              e.preventDefault();
+              setContextLost(true);
+            });
+            canvas.addEventListener('webglcontextrestored', () => {
+              setContextLost(false);
+            });
+          }}
+        >
+          <ArsenalSceneContent
+            {...props}
+            qualityManager={qualityManager}
+            budget={budget}
           />
-        )}
-      </Canvas>
-    </WebGLErrorBoundary>
+
+          {budget.enableBloom && !budget.isSoftwareGl && (
+            <ThreeRealmsPostProcessing
+              profile={profile}
+              isSoftwareGl={budget.isSoftwareGl}
+            />
+          )}
+        </Canvas>
+      </WebGLErrorBoundary>
+    </div>
   );
 };

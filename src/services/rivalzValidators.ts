@@ -3,8 +3,17 @@ import type {
   CombatEncounterSummary,
   CompetitiveConfigSnapshot,
   CompetitivePolicySnapshot,
+  DiscordAttachment,
+  DiscordAuthor,
+  DiscordChannelSummary,
+  DiscordEmbed,
+  DiscordMessage,
+  DiscordMessagePage,
+  DiscordReactionCount,
+  DiscordSyncStatus,
   DivisionDefinition,
   EloHistoryPoint,
+  GlobalActivityItem,
   GlobalSearchResults,
   HallOfFameBundle,
   HallOfFameEntry,
@@ -26,7 +35,12 @@ import type {
   RegisteredPlayersPage,
   RegisteredTeamsPage,
   RivalryRecord,
+  RivalzEventDetail,
+  RivalzEventStatus,
+  RivalzEventSummary,
+  RivalzEventsPage,
   RivalzWsEvent,
+  ServerHistoryPoint,
   TeamBannerSpec,
   TeamProfileFull,
   VerifiedPersonalRecord,
@@ -34,13 +48,18 @@ import type {
 import {
   formatDisplayStatKey,
   formatPlaytimeSeconds,
+  sanitizeDiscordSnowflake,
   sanitizeDisplayText,
   sanitizeIdentifier,
+  sanitizeRichBodyText,
   sanitizeSafeAssetUrl,
+  sanitizeSafeExternalUrl,
+  sanitizeSafeMediaUrl,
   stripMinecraftFormatting,
 } from '../utils/security';
 import { RIVALZ_CORE_CONFIG } from './rivalzContractConfig';
 import { getRankSpec } from '../data/rankedSmpRegistry';
+import { OFFICIAL_RIVALZ_CONFIG } from '../config/officialConfig';
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -687,19 +706,32 @@ export function validateLeaderboardTeamsEnvelope(
 export function validateRegisteredPlayersPage(
   raw: unknown,
 ): RegisteredPlayersPage | null {
-  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
-  const items = raw.items
+  const envelope = isRecord(raw) && isRecord(raw.data) ? raw.data : raw;
+  const rawItems = Array.isArray(envelope)
+    ? envelope
+    : isRecord(envelope)
+      ? Array.isArray(envelope.items)
+        ? envelope.items
+        : Array.isArray(envelope.players)
+          ? envelope.players
+          : Array.isArray(envelope.entries)
+            ? envelope.entries
+            : null
+      : null;
+  if (!rawItems) return null;
+
+  const items = rawItems
     .filter(isRecord)
     .map((p) => {
-      const uuid = sanitizeIdentifier(p.uuid);
+      const uuid = sanitizeIdentifier(p.uuid ?? p.playerUuid);
       const username = sanitizeDisplayText(p.username, '', 24);
       if (!uuid || !username) return null;
       return {
         uuid,
         uuidKind: asStrOrNull(p.uuidKind, 24),
         username,
-        firstJoinedAtIso: asStrOrNull(p.firstJoinedAt, 64),
-        lastSeenAtIso: asStrOrNull(p.lastSeenAt, 64),
+        firstJoinedAtIso: asStrOrNull(p.firstJoinedAt ?? p.firstJoinedAtIso, 64),
+        lastSeenAtIso: asStrOrNull(p.lastSeenAt ?? p.lastSeenAtIso, 64),
         online: asBool(p.online, false),
         currentRank: asNumOrNull(p.currentRank),
         currentTeamId: asStrOrNull(p.currentTeamId, 64),
@@ -709,16 +741,19 @@ export function validateRegisteredPlayersPage(
           p.skinModel,
           p.skinTextureUrl,
         ),
-        rating: asNumOrNull(p.rating),
-        activePlaytimeSeconds: msToSeconds(p.activePlaytimeMs),
+        rating: asNumOrNull(p.rating ?? p.elo),
+        activePlaytimeSeconds:
+          msToSeconds(p.activePlaytimeMs) ?? asNumOrNull(p.activePlaytimeSeconds),
+        division: validateDivision(p.division),
+        currentTeamName: asStrOrNull(p.currentTeamName ?? p.teamName, 40),
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return {
-    total: asNumOrNull(raw.total) ?? items.length,
-    limit: asNumOrNull(raw.limit) ?? 50,
-    offset: asNumOrNull(raw.offset) ?? 0,
+    total: isRecord(envelope) ? (asNumOrNull(envelope.total) ?? items.length) : items.length,
+    limit: isRecord(envelope) ? (asNumOrNull(envelope.limit) ?? 50) : 50,
+    offset: isRecord(envelope) ? (asNumOrNull(envelope.offset) ?? 0) : 0,
     items,
   };
 }
@@ -726,12 +761,25 @@ export function validateRegisteredPlayersPage(
 export function validateRegisteredTeamsPage(
   raw: unknown,
 ): RegisteredTeamsPage | null {
-  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
-  const items = raw.items
+  const envelope = isRecord(raw) && isRecord(raw.data) ? raw.data : raw;
+  const rawItems = Array.isArray(envelope)
+    ? envelope
+    : isRecord(envelope)
+      ? Array.isArray(envelope.items)
+        ? envelope.items
+        : Array.isArray(envelope.teams)
+          ? envelope.teams
+          : Array.isArray(envelope.entries)
+            ? envelope.entries
+            : null
+      : null;
+  if (!rawItems) return null;
+
+  const items = rawItems
     .filter(isRecord)
     .map((t) => {
       const id = sanitizeIdentifier(t.id ?? t.teamId);
-      const name = sanitizeDisplayText(t.name, '', 40);
+      const name = sanitizeDisplayText(t.name ?? t.teamName, '', 40);
       if (!id || !name) return null;
       const colorHex = asValidHexColor(t.colorHex);
       const status = asStrOrNull(t.status, 24);
@@ -751,14 +799,15 @@ export function validateRegisteredTeamsPage(
         teamElo: asNumOrNull(t.rating ?? t.teamElo),
         memberCount: asNumOrNull(t.memberCount) ?? 0,
         banner: validateBanner(t.banner, colorHex),
+        division: validateDivision(t.division),
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return {
-    total: asNumOrNull(raw.total) ?? items.length,
-    limit: asNumOrNull(raw.limit) ?? 50,
-    offset: asNumOrNull(raw.offset) ?? 0,
+    total: isRecord(envelope) ? (asNumOrNull(envelope.total) ?? items.length) : items.length,
+    limit: isRecord(envelope) ? (asNumOrNull(envelope.limit) ?? 50) : 50,
+    offset: isRecord(envelope) ? (asNumOrNull(envelope.offset) ?? 0) : 0,
     items,
   };
 }
@@ -2145,7 +2194,525 @@ export function validateWsEvent(raw: unknown): RivalzWsEvent | null {
         payload: { uuid, statKeys },
       };
     }
+    case 'discord_message_created': {
+      const msg = validateDiscordMessage(p);
+      return msg ? { type: 'discord_message_created', revision: rev, payload: msg } : null;
+    }
+    case 'discord_message_updated': {
+      const msg = validateDiscordMessage(p);
+      return msg ? { type: 'discord_message_updated', revision: rev, payload: msg } : null;
+    }
+    case 'discord_message_deleted': {
+      const channelId = sanitizeDiscordSnowflake(p.channelId);
+      const messageId = sanitizeDiscordSnowflake(p.messageId);
+      if (!channelId || !messageId) return null;
+      return {
+        type: 'discord_message_deleted',
+        revision: rev,
+        payload: { channelId, messageId },
+      };
+    }
+    case 'discord_channel_updated': {
+      const ch = validateDiscordChannelSummary(p);
+      return ch ? { type: 'discord_channel_updated', revision: rev, payload: ch } : null;
+    }
+    case 'discord_pins_updated': {
+      const channelId = sanitizeDiscordSnowflake(p.channelId);
+      if (!channelId) return null;
+      return {
+        type: 'discord_pins_updated',
+        revision: rev,
+        payload: { channelId },
+      };
+    }
+    case 'event_created': {
+      const evt = validateEventSummary(p);
+      return evt ? { type: 'event_created', revision: rev, payload: evt } : null;
+    }
+    case 'event_updated': {
+      const evt = validateEventSummary(p);
+      return evt ? { type: 'event_updated', revision: rev, payload: evt } : null;
+    }
     default:
       return null;
   }
 }
+
+function normalizeEventStatus(raw: unknown): RivalzEventStatus {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (
+    s === 'upcoming' ||
+    s === 'live' ||
+    s === 'completed' ||
+    s === 'cancelled' ||
+    s === 'archived'
+  ) {
+    return s;
+  }
+  if (s === 'scheduled') return 'upcoming';
+  if (s === 'active' || s === 'ongoing') return 'live';
+  if (s === 'finished' || s === 'ended') return 'completed';
+  return 'upcoming';
+}
+
+export function validateEventSummary(raw: unknown): RivalzEventSummary | null {
+  if (!isRecord(raw)) return null;
+  const id = sanitizeIdentifier(raw.id ?? raw.eventId);
+  const title = sanitizeDisplayText(raw.title ?? raw.name, '', 96);
+  if (!id || !title) return null;
+  return {
+    id,
+    slug: asStrOrNull(raw.slug, 80),
+    title,
+    summary: asStrOrNull(raw.summary ?? raw.shortDescription, 280),
+    category: sanitizeDisplayText(raw.category ?? raw.type, 'Tournament', 32),
+    status: normalizeEventStatus(raw.status),
+    startsAtIso: asStrOrNull(raw.startsAtIso ?? raw.startsAt ?? raw.scheduledAt, 64),
+    endsAtIso: asStrOrNull(raw.endsAtIso ?? raw.endsAt, 64),
+    timezoneLabel: asStrOrNull(raw.timezoneLabel ?? raw.timezone, 32),
+    formatLabel: asStrOrNull(raw.formatLabel ?? raw.format, 48),
+    locationOrArena: asStrOrNull(raw.locationOrArena ?? raw.arena ?? raw.location, 64),
+    prizeSummary: asStrOrNull(raw.prizeSummary ?? raw.prizePool, 96),
+    participantCount: asNumOrNull(raw.participantCount),
+    maxParticipants: asNumOrNull(raw.maxParticipants),
+    featured: asBool(raw.featured, false),
+    bannerImageUrl: sanitizeSafeMediaUrl(
+      raw.bannerImageUrl ?? raw.bannerUrl,
+      RIVALZ_CORE_CONFIG.apiBaseUrl,
+    ),
+    discordAnnouncementUrl: sanitizeSafeExternalUrl(
+      raw.discordAnnouncementUrl ?? raw.discordUrl,
+    ),
+    rulesUrl: sanitizeSafeExternalUrl(raw.rulesUrl),
+    updatedAtIso: asStrOrNull(raw.updatedAtIso ?? raw.updatedAt, 64),
+  };
+}
+
+export function validateEventsPage(raw: unknown): RivalzEventsPage | null {
+  const arr = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.items)
+      ? raw.items
+      : isRecord(raw) && Array.isArray(raw.events)
+        ? raw.events
+        : null;
+  if (!arr) return null;
+  const items = arr
+    .map(validateEventSummary)
+    .filter((e): e is RivalzEventSummary => e !== null);
+  return {
+    availability:
+      isRecord(raw) && typeof raw.availability === 'string'
+        ? sanitizeDisplayText(raw.availability, 'AVAILABLE', 24)
+        : 'AVAILABLE',
+    total:
+      isRecord(raw) && typeof raw.total === 'number'
+        ? raw.total
+        : items.length,
+    items,
+    freshnessAt:
+      isRecord(raw) && typeof raw.freshnessAt === 'string'
+        ? raw.freshnessAt
+        : null,
+  };
+}
+
+export function validateEventDetail(raw: unknown): RivalzEventDetail | null {
+  const base = validateEventSummary(raw);
+  if (!base || !isRecord(raw)) return null;
+  const rulesRaw = Array.isArray(raw.rules) ? raw.rules : [];
+  const rules = rulesRaw
+    .map((r) => sanitizeDisplayText(r, '', 240))
+    .filter(Boolean);
+
+  const phasesRaw = Array.isArray(raw.bracketsOrPhases)
+    ? raw.bracketsOrPhases
+    : Array.isArray(raw.phases)
+      ? raw.phases
+      : [];
+  const bracketsOrPhases = phasesRaw.filter(isRecord).map((ph) => ({
+    label: sanitizeDisplayText(ph.label ?? ph.name, 'Stage', 64),
+    timeIso: asStrOrNull(ph.timeIso ?? ph.startsAt, 64),
+    note: asStrOrNull(ph.note ?? ph.description, 160),
+  }));
+
+  const partsRaw = Array.isArray(raw.participants) ? raw.participants : [];
+  const participants = partsRaw
+    .filter(isRecord)
+    .map((p) => {
+      const id = sanitizeIdentifier(p.id ?? p.uuid ?? p.teamId);
+      const name = sanitizeDisplayText(p.name ?? p.username, '', 40);
+      if (!id || !name) return null;
+      return {
+        id,
+        name,
+        kind: p.kind === 'team' ? ('team' as const) : ('player' as const),
+        seed: asNumOrNull(p.seed),
+        result: asStrOrNull(p.result, 48),
+      };
+    })
+    .filter((p): p is NonNullable<typeof p> => p !== null);
+
+  return {
+    ...base,
+    description: raw.description
+      ? sanitizeRichBodyText(raw.description, '', 4000) || null
+      : base.summary,
+    rules,
+    bracketsOrPhases,
+    participants,
+    resultsSummary: asStrOrNull(raw.resultsSummary, 320),
+  };
+}
+
+export function validateDiscordAuthor(raw: unknown): DiscordAuthor {
+  const r = isRecord(raw) ? raw : {};
+  const id = sanitizeDiscordSnowflake(r.id) || sanitizeIdentifier(r.id) || '0';
+  const username = sanitizeDisplayText(r.username, 'member', 48);
+  const displayName = sanitizeDisplayText(
+    r.displayName ?? r.globalName ?? r.nick ?? r.username,
+    username,
+    48,
+  );
+  return {
+    id,
+    username,
+    displayName,
+    avatarUrl: sanitizeSafeMediaUrl(r.avatarUrl, RIVALZ_CORE_CONFIG.apiBaseUrl),
+    roleColorHex: asValidHexColor(r.roleColorHex ?? r.colorHex),
+    roleLabel: asStrOrNull(r.roleLabel, 32),
+    isBot: asBool(r.isBot ?? r.bot, false),
+    isSystem: asBool(r.isSystem ?? r.system, false),
+  };
+}
+
+export function validateDiscordAttachment(raw: unknown): DiscordAttachment | null {
+  if (!isRecord(raw)) return null;
+  const id = sanitizeIdentifier(raw.id) || `att-${Math.random().toString(36).slice(2, 8)}`;
+  const filename = sanitizeDisplayText(raw.filename ?? raw.name, 'attachment', 120);
+  const contentType = asStrOrNull(raw.contentType, 64);
+  const url = sanitizeSafeMediaUrl(raw.url, RIVALZ_CORE_CONFIG.apiBaseUrl);
+  const proxyUrl = sanitizeSafeMediaUrl(
+    raw.proxyUrl ?? raw.proxy_url,
+    RIVALZ_CORE_CONFIG.apiBaseUrl,
+  );
+  if (!url && !proxyUrl) return null;
+  const lowerName = filename.toLowerCase();
+  const isImage =
+    Boolean(contentType?.startsWith('image/')) ||
+    /\.(png|jpe?g|webp|gif)$/i.test(lowerName);
+  const isVideo =
+    Boolean(contentType?.startsWith('video/')) ||
+    /\.(mp4|webm|mov)$/i.test(lowerName);
+  return {
+    id,
+    filename,
+    contentType,
+    sizeBytes: asNumOrNull(raw.sizeBytes ?? raw.size),
+    url,
+    proxyUrl,
+    width: asNumOrNull(raw.width),
+    height: asNumOrNull(raw.height),
+    isImage,
+    isVideo,
+  };
+}
+
+export function validateDiscordEmbed(raw: unknown): DiscordEmbed | null {
+  if (!isRecord(raw)) return null;
+  const title = raw.title ? sanitizeRichBodyText(raw.title, '', 256) || null : null;
+  const description = raw.description
+    ? sanitizeRichBodyText(raw.description, '', 4000) || null
+    : null;
+  const fieldsRaw = Array.isArray(raw.fields) ? raw.fields : [];
+  const fields = fieldsRaw
+    .filter(isRecord)
+    .slice(0, 25)
+    .map((f) => ({
+      name: sanitizeRichBodyText(f.name, '', 256),
+      value: sanitizeRichBodyText(f.value, '', 1024),
+      inline: asBool(f.inline, false),
+    }))
+    .filter((f) => f.name || f.value);
+  const authorObj = isRecord(raw.author) ? raw.author : null;
+  const footerObj = isRecord(raw.footer) ? raw.footer : null;
+  const thumbObj = isRecord(raw.thumbnail) ? raw.thumbnail : null;
+  const imageObj = isRecord(raw.image) ? raw.image : null;
+
+  const thumbnailUrl = sanitizeSafeMediaUrl(
+    thumbObj?.url ?? raw.thumbnailUrl,
+    RIVALZ_CORE_CONFIG.apiBaseUrl,
+  );
+  const imageUrl = sanitizeSafeMediaUrl(
+    imageObj?.url ?? raw.imageUrl,
+    RIVALZ_CORE_CONFIG.apiBaseUrl,
+  );
+  if (!title && !description && fields.length === 0 && !imageUrl && !thumbnailUrl) {
+    return null;
+  }
+
+  let colorHex = asValidHexColor(raw.colorHex);
+  if (!colorHex && typeof raw.color === 'number' && Number.isFinite(raw.color)) {
+    colorHex = `#${Math.max(0, Math.min(0xffffff, Math.floor(raw.color)))
+      .toString(16)
+      .padStart(6, '0')}`;
+  }
+
+  return {
+    title,
+    description,
+    url: sanitizeSafeExternalUrl(raw.url),
+    colorHex,
+    timestampIso: asStrOrNull(raw.timestampIso ?? raw.timestamp, 64),
+    authorName: authorObj
+      ? asStrOrNull(authorObj.name, 96)
+      : asStrOrNull(raw.authorName, 96),
+    authorIconUrl: sanitizeSafeMediaUrl(
+      authorObj?.iconUrl ?? authorObj?.icon_url ?? raw.authorIconUrl,
+      RIVALZ_CORE_CONFIG.apiBaseUrl,
+    ),
+    thumbnailUrl,
+    imageUrl,
+    footerText: footerObj
+      ? asStrOrNull(footerObj.text, 160)
+      : asStrOrNull(raw.footerText, 160),
+    fields,
+  };
+}
+
+export function validateDiscordMessage(raw: unknown): DiscordMessage | null {
+  if (!isRecord(raw)) return null;
+  const id = sanitizeDiscordSnowflake(raw.id ?? raw.messageId) || sanitizeIdentifier(raw.id);
+  const channelId =
+    sanitizeDiscordSnowflake(raw.channelId) ||
+    OFFICIAL_RIVALZ_CONFIG.discord.initialAuthorizedChannelId;
+  const guildId =
+    sanitizeDiscordSnowflake(raw.guildId) || OFFICIAL_RIVALZ_CONFIG.discord.guildId;
+  if (!id) return null;
+
+  // Enforce authorized Discord guild identity boundary on all rendered messages
+  if (guildId !== OFFICIAL_RIVALZ_CONFIG.discord.guildId) {
+    return null;
+  }
+
+  const attachments = (Array.isArray(raw.attachments) ? raw.attachments : [])
+    .map(validateDiscordAttachment)
+    .filter((a): a is DiscordAttachment => a !== null);
+
+  const embeds = (Array.isArray(raw.embeds) ? raw.embeds : [])
+    .map(validateDiscordEmbed)
+    .filter((e): e is DiscordEmbed => e !== null);
+
+  const reactions: DiscordReactionCount[] = (
+    Array.isArray(raw.reactions) ? raw.reactions : []
+  )
+    .filter(isRecord)
+    .slice(0, 24)
+    .map((rx) => ({
+      emoji: sanitizeDisplayText(rx.emoji ?? rx.name, '•', 24),
+      emojiUrl: sanitizeSafeMediaUrl(rx.emojiUrl, RIVALZ_CORE_CONFIG.apiBaseUrl),
+      count: Math.max(0, asNumOrNull(rx.count) ?? 0),
+    }))
+    .filter((rx) => rx.count > 0);
+
+  const replyRaw = isRecord(raw.replyPreview) ? raw.replyPreview : null;
+
+  return {
+    id,
+    channelId,
+    guildId,
+    author: validateDiscordAuthor(raw.author),
+    content: sanitizeRichBodyText(raw.content, '', 4000),
+    createdAtIso: sanitizeDisplayText(
+      raw.createdAtIso ?? raw.createdAt ?? raw.timestamp,
+      new Date().toISOString(),
+      64,
+    ),
+    editedAtIso: asStrOrNull(raw.editedAtIso ?? raw.editedTimestamp, 64),
+    pinned: asBool(raw.pinned, false),
+    type: sanitizeDisplayText(raw.type, 'default', 24).toLowerCase(),
+    replyToMessageId: sanitizeDiscordSnowflake(raw.replyToMessageId) || null,
+    replyPreview: replyRaw
+      ? {
+          authorName: sanitizeDisplayText(replyRaw.authorName, 'Member', 48),
+          excerpt: sanitizeDisplayText(replyRaw.excerpt, '', 140),
+        }
+      : null,
+    attachments,
+    embeds,
+    reactions,
+    discordJumpUrl: sanitizeSafeExternalUrl(raw.discordJumpUrl ?? raw.jumpUrl),
+  };
+}
+
+export function validateDiscordChannelSummary(
+  raw: unknown,
+): DiscordChannelSummary | null {
+  if (!isRecord(raw)) return null;
+  const id = sanitizeDiscordSnowflake(raw.id ?? raw.channelId);
+  const guildId =
+    sanitizeDiscordSnowflake(raw.guildId) || OFFICIAL_RIVALZ_CONFIG.discord.guildId;
+  if (!id || guildId !== OFFICIAL_RIVALZ_CONFIG.discord.guildId) return null;
+  const authorized = asBool(raw.authorized, true);
+  if (!authorized) return null;
+
+  const publicLinks = (Array.isArray(raw.publicLinks) ? raw.publicLinks : [])
+    .filter(isRecord)
+    .map((l) => {
+      const url = sanitizeSafeExternalUrl(l.url);
+      const label = sanitizeDisplayText(l.label, '', 48);
+      return url && label ? { label, url } : null;
+    })
+    .filter((l): l is { label: string; url: string } => l !== null);
+
+  return {
+    id,
+    guildId,
+    name: sanitizeDisplayText(raw.name, 'announcements', 64),
+    topic: raw.topic ? sanitizeRichBodyText(raw.topic, '', 1024) || null : null,
+    categoryName: asStrOrNull(raw.categoryName ?? raw.category, 48),
+    type: sanitizeDisplayText(raw.type, 'announcement', 24).toLowerCase(),
+    authorized: true,
+    readOnly: true,
+    pinnedCount: asNumOrNull(raw.pinnedCount),
+    lastMessageAtIso: asStrOrNull(raw.lastMessageAtIso ?? raw.lastMessageAt, 64),
+    discordUrl:
+      sanitizeSafeExternalUrl(raw.discordUrl) ||
+      `https://discord.com/channels/${OFFICIAL_RIVALZ_CONFIG.discord.guildId}/${id}`,
+    description: asStrOrNull(raw.description, 320),
+    publicLinks,
+  };
+}
+
+export function validateDiscordChannelsList(
+  raw: unknown,
+): DiscordChannelSummary[] | null {
+  const arr = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.channels)
+      ? raw.channels
+      : isRecord(raw) && Array.isArray(raw.items)
+        ? raw.items
+        : null;
+  if (!arr) return null;
+  return arr
+    .map(validateDiscordChannelSummary)
+    .filter((c): c is DiscordChannelSummary => c !== null);
+}
+
+export function validateDiscordMessagePage(
+  raw: unknown,
+): DiscordMessagePage | null {
+  if (!isRecord(raw)) return null;
+  const arr = Array.isArray(raw.messages)
+    ? raw.messages
+    : Array.isArray(raw.items)
+      ? raw.items
+      : null;
+  if (!arr) return null;
+  const messages = arr
+    .map(validateDiscordMessage)
+    .filter((m): m is DiscordMessage => m !== null);
+  return {
+    channel: raw.channel ? validateDiscordChannelSummary(raw.channel) : null,
+    messages,
+    hasMoreBefore: asBool(raw.hasMoreBefore ?? raw.hasMore, false),
+    oldestCursor: sanitizeDiscordSnowflake(raw.oldestCursor) || null,
+    newestCursor: sanitizeDiscordSnowflake(raw.newestCursor) || null,
+    syncedAtIso: asStrOrNull(raw.syncedAtIso ?? raw.syncedAt, 64),
+  };
+}
+
+export function validateDiscordSyncStatus(raw: unknown): DiscordSyncStatus | null {
+  if (!isRecord(raw)) return null;
+  const guildId =
+    sanitizeDiscordSnowflake(raw.guildId) || OFFICIAL_RIVALZ_CONFIG.discord.guildId;
+  const authorizedChannelIds = Array.isArray(raw.authorizedChannelIds)
+    ? raw.authorizedChannelIds
+        .map((id) => sanitizeDiscordSnowflake(id))
+        .filter(Boolean)
+    : [];
+  return {
+    available: asBool(raw.available, false),
+    state: sanitizeDisplayText(raw.state, 'UNAVAILABLE', 24).toUpperCase(),
+    guildId,
+    authorizedChannelIds,
+    lastSyncAtIso: asStrOrNull(raw.lastSyncAtIso ?? raw.lastSyncAt, 64),
+    wsConnected: asBool(raw.wsConnected, false),
+  };
+}
+
+export function validateServerHistoryPoints(
+  raw: unknown,
+): ServerHistoryPoint[] | null {
+  const arr = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.points)
+      ? raw.points
+      : isRecord(raw) && Array.isArray(raw.history)
+        ? raw.history
+        : null;
+  if (!arr) return null;
+  return arr
+    .filter(isRecord)
+    .map((pt) => {
+      const ts = asStrOrNull(pt.timestampIso ?? pt.timestamp ?? pt.recordedAt, 64);
+      if (!ts) return null;
+      return {
+        timestampIso: ts,
+        online: asBool(pt.online, true),
+        playersOnline: asNumOrNull(pt.playersOnline ?? pt.currentPlayers) ?? 0,
+        playersMax: asNumOrNull(pt.playersMax ?? pt.maxPlayers),
+        tps: asNumOrNull(pt.tps ?? pt.tps1m),
+        mspt: asNumOrNull(pt.mspt),
+      };
+    })
+    .filter((pt): pt is ServerHistoryPoint => pt !== null);
+}
+
+export function validateGlobalActivityItems(
+  raw: unknown,
+): GlobalActivityItem[] | null {
+  const arr = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.items)
+      ? raw.items
+      : null;
+  if (!arr) return null;
+  return arr
+    .filter(isRecord)
+    .map((item, idx) => {
+      const id = sanitizeIdentifier(item.id) || `act-${idx}`;
+      const title = sanitizeDisplayText(item.title, '', 140);
+      if (!title) return null;
+      const catRaw = typeof item.category === 'string' ? item.category.toLowerCase() : 'server';
+      const category =
+        catRaw === 'combat' ||
+        catRaw === 'elo' ||
+        catRaw === 'players' ||
+        catRaw === 'teams'
+          ? catRaw
+          : 'server';
+      return {
+        id,
+        revision: asNumOrNull(item.revision) ?? 0,
+        category,
+        eventType: sanitizeDisplayText(item.eventType ?? item.type, 'event', 32),
+        title,
+        detail: sanitizeDisplayText(item.detail ?? item.summary, '', 200),
+        accentHex: asValidHexColor(item.accentHex) ?? '#8429E8',
+        timestampIso:
+          asStrOrNull(item.timestampIso ?? item.occurredAt, 64) ||
+          new Date().toISOString(),
+        actorUuid: sanitizeIdentifier(item.actorUuid ?? item.uuid) || null,
+        actorUsername: asStrOrNull(item.actorUsername ?? item.username, 24),
+        targetPath:
+          typeof item.targetPath === 'string' && item.targetPath.startsWith('/')
+            ? item.targetPath
+            : null,
+        targetLabel: asStrOrNull(item.targetLabel, 32),
+      };
+    })
+    .filter((i): i is GlobalActivityItem => i !== null);
+}
+

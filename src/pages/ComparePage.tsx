@@ -30,6 +30,7 @@ import {
 import type {
   ApiMeta,
   CombatEncounterSummary,
+  DivisionDefinition,
   GlobalSearchResults,
   PlayerComparisonBundle,
   PlayerProfileFull,
@@ -300,14 +301,33 @@ const ComparativeStatDeltaBars: React.FC<{
   </div>
 );
 
+function resolveDirectoryDivision(
+  rating: number | null,
+  explicit: DivisionDefinition | null | undefined,
+  divisions: DivisionDefinition[],
+): DivisionDefinition | null {
+  if (explicit) return explicit;
+  if (rating === null || divisions.length === 0) return null;
+  const sorted = [...divisions].sort((a, b) => a.minElo - b.minElo);
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    const d = sorted[i];
+    if (rating >= d.minElo && (d.maxElo === null || rating <= d.maxElo)) {
+      return d;
+    }
+  }
+  return null;
+}
+
 interface SelectorChoice {
   id: string;
   name: string;
   meta: string;
+  subMeta?: string | null;
+  divisionName?: string | null;
+  divisionHex?: string | null;
   online?: boolean;
   skin?: PlayerSkinContract;
   banner?: TeamBannerSpec | null;
-  teamTag?: string | null;
 }
 
 const EntitySelectorBox: React.FC<{
@@ -320,10 +340,17 @@ const EntitySelectorBox: React.FC<{
   selectedSubline?: string;
   selectedSkin?: PlayerSkinContract | null;
   selectedBanner?: TeamBannerSpec | null;
-  defaultPlayers: RegisteredPlayerSummary[];
-  defaultTeams: RegisteredTeamSummary[];
+  directoryPlayers: RegisteredPlayerSummary[];
+  directoryTeams: RegisteredTeamSummary[];
+  directoryTotal: number;
+  directoryLoading: boolean;
+  directoryHasMore: boolean;
+  directoryLoadingMore: boolean;
+  divisions: DivisionDefinition[];
+  teamNameById: Map<string, string>;
   recentPlayers: RecentPlayerRef[];
   recentTeams: RecentTeamRef[];
+  onLoadMore: () => void;
   onPickId: (id: string) => void;
   onClear: () => void;
 }> = ({
@@ -336,79 +363,191 @@ const EntitySelectorBox: React.FC<{
   selectedSubline,
   selectedSkin,
   selectedBanner,
-  defaultPlayers,
-  defaultTeams,
+  directoryPlayers,
+  directoryTeams,
+  directoryTotal,
+  directoryLoading,
+  directoryHasMore,
+  directoryLoadingMore,
+  divisions,
+  teamNameById,
   recentPlayers,
   recentTeams,
+  onLoadMore,
   onPickId,
   onClear,
 }) => {
   const [q, setQ] = useState('');
   const [results, setResults] = useState<GlobalSearchResults | null>(null);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     const trimmed = q.trim();
     if (!trimmed) {
       setResults(null);
+      setSearching(false);
       return;
     }
     const ctrl = new AbortController();
+    setSearching(true);
     const timer = window.setTimeout(() => {
       void rivalzApiClient.searchGlobal(trimmed, ctrl.signal).then((res) => {
-        if (!ctrl.signal.aborted && res.ok && res.data) {
+        if (ctrl.signal.aborted) return;
+        setSearching(false);
+        if (res.ok && res.data) {
           setResults(res.data);
         }
       });
-    }, 220);
+    }, 200);
     return () => {
       window.clearTimeout(timer);
       ctrl.abort();
     };
   }, [q]);
 
-  const choices: SelectorChoice[] = q.trim()
-    ? mode === 'players'
-      ? (results?.players ?? []).map((p) => ({
-          id: p.uuid,
-          name: p.username,
-          online: p.online,
-          skin: p.skin,
-          teamTag: p.teamName,
-          meta:
-            p.playerElo !== null
-              ? `${p.playerElo} ELO`
-              : p.activePlaytimeSeconds !== null
-                ? formatPlaytimeSeconds(p.activePlaytimeSeconds)
-                : 'Unranked',
-        }))
-      : (results?.teams ?? []).map((t) => ({
+  const queryTrimmed = q.trim().toLowerCase();
+
+  const choices: SelectorChoice[] = useMemo(() => {
+    if (queryTrimmed) {
+      if (mode === 'players') {
+        const merged = new Map<string, SelectorChoice>();
+        for (const p of results?.players ?? []) {
+          const div = resolveDirectoryDivision(p.playerElo, null, divisions);
+          merged.set(p.uuid.toLowerCase(), {
+            id: p.uuid,
+            name: p.username,
+            online: p.online,
+            skin: p.skin,
+            divisionName: div?.shortName ?? div?.name ?? null,
+            divisionHex: div?.accentHex ?? null,
+            subMeta: p.teamName || null,
+            meta:
+              p.playerElo !== null
+                ? `${p.playerElo} ELO`
+                : p.activePlaytimeSeconds !== null
+                  ? formatPlaytimeSeconds(p.activePlaytimeSeconds)
+                  : 'Unranked',
+          });
+        }
+        for (const p of directoryPlayers) {
+          const key = p.uuid.toLowerCase();
+          if (merged.has(key)) continue;
+          const resolvedTeam =
+            p.currentTeamName ||
+            (p.currentTeamId ? teamNameById.get(p.currentTeamId.toLowerCase()) ?? p.currentTeamId : null);
+          if (
+            p.username.toLowerCase().includes(queryTrimmed) ||
+            p.uuid.toLowerCase().includes(queryTrimmed) ||
+            (resolvedTeam && resolvedTeam.toLowerCase().includes(queryTrimmed))
+          ) {
+            const div = resolveDirectoryDivision(p.rating, p.division, divisions);
+            merged.set(key, {
+              id: p.uuid,
+              name: p.username,
+              online: p.online,
+              skin: p.skin,
+              divisionName: div?.shortName ?? div?.name ?? null,
+              divisionHex: div?.accentHex ?? null,
+              subMeta: resolvedTeam,
+              meta:
+                p.rating !== null
+                  ? `${p.rating} ELO`
+                  : p.activePlaytimeSeconds !== null
+                    ? formatPlaytimeSeconds(p.activePlaytimeSeconds)
+                    : 'Unranked',
+            });
+          }
+        }
+        return Array.from(merged.values());
+      }
+
+      const merged = new Map<string, SelectorChoice>();
+      for (const t of results?.teams ?? []) {
+        const div = resolveDirectoryDivision(t.teamElo, null, divisions);
+        merged.set(t.id.toLowerCase(), {
           id: t.id,
           name: t.tag ? `[${t.tag}] ${t.name}` : t.name,
           banner: t.banner,
+          divisionName: div?.shortName ?? div?.name ?? null,
+          divisionHex: div?.accentHex ?? null,
+          subMeta: `${t.memberCount} members`,
           meta: t.teamElo !== null ? `${t.teamElo} ELO` : `${t.memberCount} mem`,
-        }))
-    : mode === 'players'
-      ? defaultPlayers.slice(0, 8).map((p) => ({
+        });
+      }
+      for (const t of directoryTeams) {
+        const key = t.id.toLowerCase();
+        if (merged.has(key)) continue;
+        if (
+          t.name.toLowerCase().includes(queryTrimmed) ||
+          (t.tag && t.tag.toLowerCase().includes(queryTrimmed)) ||
+          (t.leaderUsername && t.leaderUsername.toLowerCase().includes(queryTrimmed))
+        ) {
+          const div = resolveDirectoryDivision(t.teamElo, t.division, divisions);
+          merged.set(key, {
+            id: t.id,
+            name: t.tag ? `[${t.tag}] ${t.name}` : t.name,
+            banner: t.banner,
+            divisionName: div?.shortName ?? div?.name ?? null,
+            divisionHex: div?.accentHex ?? null,
+            subMeta: t.leaderUsername ? `Owner ${t.leaderUsername} · ${t.memberCount} mem` : `${t.memberCount} members`,
+            meta: t.teamElo !== null ? `${t.teamElo} ELO` : `${t.memberCount} mem`,
+          });
+        }
+      }
+      return Array.from(merged.values());
+    }
+
+    if (mode === 'players') {
+      return directoryPlayers.map((p) => {
+        const resolvedTeam =
+          p.currentTeamName ||
+          (p.currentTeamId ? teamNameById.get(p.currentTeamId.toLowerCase()) ?? p.currentTeamId : null);
+        const div = resolveDirectoryDivision(p.rating, p.division, divisions);
+        return {
           id: p.uuid,
           name: p.username,
           online: p.online,
           skin: p.skin,
-          teamTag: p.currentTeamId,
+          divisionName: div?.shortName ?? div?.name ?? null,
+          divisionHex: div?.accentHex ?? null,
+          subMeta: resolvedTeam,
           meta:
             p.rating !== null
               ? `${p.rating} ELO`
               : p.activePlaytimeSeconds !== null
                 ? formatPlaytimeSeconds(p.activePlaytimeSeconds)
                 : 'Unranked',
-        }))
-      : defaultTeams.slice(0, 8).map((t) => ({
-          id: t.id,
-          name: t.tag ? `[${t.tag}] ${t.name}` : t.name,
-          banner: t.banner,
-          meta: t.teamElo !== null ? `${t.teamElo} ELO` : `${t.memberCount} mem`,
-        }));
+        };
+      });
+    }
+
+    return directoryTeams.map((t) => {
+      const div = resolveDirectoryDivision(t.teamElo, t.division, divisions);
+      return {
+        id: t.id,
+        name: t.tag ? `[${t.tag}] ${t.name}` : t.name,
+        banner: t.banner,
+        divisionName: div?.shortName ?? div?.name ?? null,
+        divisionHex: div?.accentHex ?? null,
+        subMeta: t.leaderUsername
+          ? `Owner ${t.leaderUsername} · ${t.memberCount} mem`
+          : `${t.memberCount} members`,
+        meta: t.teamElo !== null ? `${t.teamElo} ELO` : `${t.memberCount} mem`,
+      };
+    });
+  }, [
+    directoryPlayers,
+    directoryTeams,
+    divisions,
+    mode,
+    queryTrimmed,
+    results,
+    teamNameById,
+  ]);
 
   const recentItems = mode === 'players' ? recentPlayers : recentTeams;
+  const loadedCount =
+    mode === 'players' ? directoryPlayers.length : directoryTeams.length;
 
   return (
     <div
@@ -469,9 +608,22 @@ const EntitySelectorBox: React.FC<{
           type="text"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={`Search ${mode === 'players' ? 'IGN or UUID' : 'team name or tag'}...`}
-          className="min-h-[42px] w-full border border-white/10 bg-[#0B0911] py-2 pr-3 pl-8 text-xs text-white placeholder-[#726E7C] outline-none focus:border-[#8429E8]"
+          placeholder={`Filter ${mode === 'players' ? 'IGN, UUID, or team' : 'team name, tag, or owner'}...`}
+          className="min-h-[42px] w-full border border-white/10 bg-[#0B0911] py-2 pr-8 pl-8 text-xs text-white placeholder-[#726E7C] outline-none focus:border-[#8429E8]"
         />
+        {q && (
+          <button
+            type="button"
+            onClick={() => {
+              setQ('');
+              setResults(null);
+            }}
+            aria-label="Clear filter"
+            className="absolute top-1/2 right-2 -translate-y-1/2 p-1 text-[#726E7C] hover:text-white"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        )}
       </div>
 
       {!q.trim() && recentItems.length > 0 && (
@@ -505,64 +657,123 @@ const EntitySelectorBox: React.FC<{
         </div>
       )}
 
-      {choices.length > 0 && (
-        <ul className="mt-2.5 max-h-44 divide-y divide-white/[0.06] overflow-y-auto border border-white/10 bg-[#030206]">
-          {choices.map((c) => {
-            const isDuplicate =
-              oppositeId && c.id.toLowerCase() === oppositeId.toLowerCase();
-            const isActive =
-              selectedId && c.id.toLowerCase() === selectedId.toLowerCase();
-            return (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  disabled={Boolean(isDuplicate)}
-                  onClick={() => {
-                    if (isDuplicate) return;
-                    onPickId(c.id);
-                    setQ('');
-                    setResults(null);
-                  }}
-                  className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-[#8429E8]/15 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    {c.skin && (
-                      <MinecraftHeadAvatar
-                        skin={c.skin}
-                        sizePx={22}
-                        alt={c.name}
-                      />
-                    )}
-                    {c.banner && (
-                      <MinecraftBannerView
-                        banner={c.banner}
-                        widthPx={14}
-                        heightPx={26}
-                        alt={c.name}
-                      />
-                    )}
-                    <span className="truncate font-semibold text-white">
-                      {c.name}
+      <div className="mt-2.5 flex items-center justify-between px-0.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#726E7C]">
+        <span>
+          {q.trim()
+            ? searching
+              ? 'Searching...'
+              : `${choices.length} match${choices.length === 1 ? '' : 'es'}`
+            : directoryLoading && loadedCount === 0
+              ? `Loading ${mode} directory...`
+              : `${mode === 'players' ? 'Players' : 'Teams'} Directory · ${loadedCount}${directoryTotal > loadedCount ? ` of ${directoryTotal}` : ''}`}
+        </span>
+        {!q.trim() && loadedCount > 0 && (
+          <span className="text-[#8E8B98]">Scroll to browse</span>
+        )}
+      </div>
+
+      {choices.length > 0 ? (
+        <div className="mt-1.5 border border-white/10 bg-[#030206]">
+          <ul className="max-h-64 divide-y divide-white/[0.06] overflow-y-auto">
+            {choices.map((c) => {
+              const isDuplicate =
+                oppositeId && c.id.toLowerCase() === oppositeId.toLowerCase();
+              const isActive =
+                selectedId && c.id.toLowerCase() === selectedId.toLowerCase();
+              return (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    disabled={Boolean(isDuplicate)}
+                    onClick={() => {
+                      if (isDuplicate) return;
+                      onPickId(c.id);
+                      setQ('');
+                      setResults(null);
+                    }}
+                    className={`flex min-h-[44px] w-full items-center justify-between gap-2.5 px-3 py-2 text-left text-xs transition-colors hover:bg-[#8429E8]/15 disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isActive ? 'bg-[#8429E8]/20' : ''
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      {c.skin && (
+                        <MinecraftHeadAvatar
+                          skin={c.skin}
+                          sizePx={24}
+                          alt={c.name}
+                        />
+                      )}
+                      {c.banner && (
+                        <MinecraftBannerView
+                          banner={c.banner}
+                          widthPx={14}
+                          heightPx={26}
+                          alt={c.name}
+                        />
+                      )}
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5">
+                          <span className="truncate font-semibold text-white">
+                            {c.name}
+                          </span>
+                          {c.online && (
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"
+                              title="Online"
+                            />
+                          )}
+                        </span>
+                        {c.subMeta && (
+                          <span className="block truncate font-mono text-[10px] text-[#726E7C]">
+                            {c.subMeta}
+                          </span>
+                        )}
+                      </span>
                     </span>
-                    {c.online && (
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 bg-emerald-400"
-                        title="Online"
-                      />
-                    )}
-                  </span>
-                  <span className="shrink-0 font-mono text-[11px] text-[#A4A0AC] tabular-nums">
-                    {isDuplicate
-                      ? 'Opposite Slot'
-                      : isActive
-                        ? 'Selected'
-                        : c.meta}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                    <span className="flex shrink-0 flex-col items-end font-mono text-[10.5px] tabular-nums">
+                      <span className={isActive ? 'text-white' : 'text-[#C8C4D4]'}>
+                        {isDuplicate
+                          ? 'Opposite Slot'
+                          : isActive
+                            ? 'Selected'
+                            : c.meta}
+                      </span>
+                      {c.divisionName && !isDuplicate && (
+                        <span
+                          className="text-[9px] uppercase tracking-[0.12em]"
+                          style={{ color: c.divisionHex || '#8E8B98' }}
+                        >
+                          {c.divisionName}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {!q.trim() && directoryHasMore && (
+            <button
+              type="button"
+              disabled={directoryLoadingMore}
+              onClick={onLoadMore}
+              className="flex min-h-[38px] w-full items-center justify-center border-t border-white/10 bg-[#08060D] px-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#C8C4D4] transition-colors hover:bg-[#8429E8]/15 hover:text-white disabled:opacity-50"
+            >
+              {directoryLoadingMore
+                ? 'Loading more...'
+                : `Load More (${Math.max(0, directoryTotal - loadedCount)} remaining)`}
+            </button>
+          )}
+        </div>
+      ) : (
+        !directoryLoading &&
+        !searching && (
+          <div className="mt-1.5 border border-white/10 bg-[#030206] px-3 py-4 text-center font-mono text-[10.5px] text-[#726E7C]">
+            {q.trim()
+              ? `No matching ${mode} found for "${q.trim()}".`
+              : `No registered ${mode} currently listed by Rivalz Core.`}
+          </div>
+        )
       )}
     </div>
   );
@@ -622,8 +833,17 @@ export const ComparePage: React.FC = () => {
 
   const [playerCmp, setPlayerCmp] = useState<PlayerComparisonBundle | null>(null);
   const [teamCmp, setTeamCmp] = useState<TeamComparisonBundle | null>(null);
-  const [defaultPlayers, setDefaultPlayers] = useState<RegisteredPlayerSummary[]>([]);
-  const [defaultTeams, setDefaultTeams] = useState<RegisteredTeamSummary[]>([]);
+  const [divisions, setDivisions] = useState<DivisionDefinition[]>([]);
+  const [directoryPlayers, setDirectoryPlayers] = useState<RegisteredPlayerSummary[]>([]);
+  const [directoryPlayersTotal, setDirectoryPlayersTotal] = useState(0);
+  const [directoryPlayersLoading, setDirectoryPlayersLoading] = useState(true);
+  const [directoryPlayersLoadingMore, setDirectoryPlayersLoadingMore] = useState(false);
+
+  const [directoryTeams, setDirectoryTeams] = useState<RegisteredTeamSummary[]>([]);
+  const [directoryTeamsTotal, setDirectoryTeamsTotal] = useState(0);
+  const [directoryTeamsLoading, setDirectoryTeamsLoading] = useState(true);
+  const [directoryTeamsLoadingMore, setDirectoryTeamsLoadingMore] = useState(false);
+
   const [recentPlayers, setRecentPlayers] = useState<RecentPlayerRef[]>(() =>
     readRecentList<RecentPlayerRef>(RECENT_PLAYERS_KEY),
   );
@@ -654,20 +874,88 @@ export const ComparePage: React.FC = () => {
 
   useEffect(() => {
     const ctrl = new AbortController();
+    setDirectoryPlayersLoading(true);
+    setDirectoryTeamsLoading(true);
     void Promise.allSettled([
       rivalzApiClient.getPlayersList('', 25, 0, ctrl.signal),
       rivalzApiClient.getTeamsList('', true, 25, 0, ctrl.signal),
-    ]).then(([pRes, tRes]) => {
+      rivalzApiClient.getCompetitiveConfig(ctrl.signal),
+    ]).then(([pRes, tRes, cfgRes]) => {
       if (ctrl.signal.aborted) return;
       if (pRes.status === 'fulfilled' && pRes.value.ok && pRes.value.data) {
-        setDefaultPlayers(pRes.value.data.items);
+        setDirectoryPlayers(pRes.value.data.items);
+        setDirectoryPlayersTotal(pRes.value.data.total);
       }
+      setDirectoryPlayersLoading(false);
+
       if (tRes.status === 'fulfilled' && tRes.value.ok && tRes.value.data) {
-        setDefaultTeams(tRes.value.data.items);
+        setDirectoryTeams(tRes.value.data.items);
+        setDirectoryTeamsTotal(tRes.value.data.total);
+      }
+      setDirectoryTeamsLoading(false);
+
+      if (cfgRes.status === 'fulfilled' && cfgRes.value.ok && cfgRes.value.data) {
+        setDivisions(cfgRes.value.data.divisions);
       }
     });
     return () => ctrl.abort();
   }, []);
+
+  const handleLoadMorePlayers = useCallback(async () => {
+    if (directoryPlayersLoadingMore) return;
+    setDirectoryPlayersLoadingMore(true);
+    try {
+      const res = await rivalzApiClient.getPlayersList('', 25, directoryPlayers.length);
+      if (res.ok && res.data) {
+        setDirectoryPlayersTotal(res.data.total);
+        setDirectoryPlayers((prev) => {
+          const seen = new Set(prev.map((p) => p.uuid.toLowerCase()));
+          const next = [...prev];
+          for (const item of res.data!.items) {
+            if (!seen.has(item.uuid.toLowerCase())) {
+              seen.add(item.uuid.toLowerCase());
+              next.push(item);
+            }
+          }
+          return next;
+        });
+      }
+    } finally {
+      setDirectoryPlayersLoadingMore(false);
+    }
+  }, [directoryPlayers.length, directoryPlayersLoadingMore]);
+
+  const handleLoadMoreTeams = useCallback(async () => {
+    if (directoryTeamsLoadingMore) return;
+    setDirectoryTeamsLoadingMore(true);
+    try {
+      const res = await rivalzApiClient.getTeamsList('', true, 25, directoryTeams.length);
+      if (res.ok && res.data) {
+        setDirectoryTeamsTotal(res.data.total);
+        setDirectoryTeams((prev) => {
+          const seen = new Set(prev.map((t) => t.id.toLowerCase()));
+          const next = [...prev];
+          for (const item of res.data!.items) {
+            if (!seen.has(item.id.toLowerCase())) {
+              seen.add(item.id.toLowerCase());
+              next.push(item);
+            }
+          }
+          return next;
+        });
+      }
+    } finally {
+      setDirectoryTeamsLoadingMore(false);
+    }
+  }, [directoryTeams.length, directoryTeamsLoadingMore]);
+
+  const teamNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of directoryTeams) {
+      map.set(t.id.toLowerCase(), t.tag ? `[${t.tag}] ${t.name}` : t.name);
+    }
+    return map;
+  }, [directoryTeams]);
 
   const duplicateSelection =
     Boolean(leftId) &&
@@ -1334,10 +1622,10 @@ export const ComparePage: React.FC = () => {
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to Dominion
             </button>
-            <div className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#A855F7]">
-              Rivalz Nexus · Competitive Comparison Engine
+            <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#A855F7]">
+              Rivalz Nexus · Competitive Comparison
             </div>
-            <h1 className="mt-1 flex items-center gap-3 font-display text-3xl font-bold uppercase tracking-tight text-white sm:text-5xl">
+            <h1 className="mt-1 flex items-center gap-3 font-minecraft text-3xl font-bold tracking-[-0.01em] text-white sm:text-5xl">
               <GitCompare className="h-7 w-7 text-[#8429E8]" />
               {mode === 'players' ? 'Player vs Player' : 'Team vs Team'}
             </h1>
@@ -1427,10 +1715,25 @@ export const ComparePage: React.FC = () => {
             }
             selectedSkin={mode === 'players' ? playerCmp?.left.skin : null}
             selectedBanner={mode === 'teams' ? teamCmp?.left.banner : null}
-            defaultPlayers={defaultPlayers}
-            defaultTeams={defaultTeams}
+            directoryPlayers={directoryPlayers}
+            directoryTeams={directoryTeams}
+            directoryTotal={mode === 'players' ? directoryPlayersTotal : directoryTeamsTotal}
+            directoryLoading={mode === 'players' ? directoryPlayersLoading : directoryTeamsLoading}
+            directoryHasMore={
+              mode === 'players'
+                ? directoryPlayers.length < directoryPlayersTotal
+                : directoryTeams.length < directoryTeamsTotal
+            }
+            directoryLoadingMore={
+              mode === 'players' ? directoryPlayersLoadingMore : directoryTeamsLoadingMore
+            }
+            divisions={divisions}
+            teamNameById={teamNameById}
             recentPlayers={recentPlayers}
             recentTeams={recentTeams}
+            onLoadMore={() =>
+              void (mode === 'players' ? handleLoadMorePlayers() : handleLoadMoreTeams())
+            }
             onPickId={(id) => updateQuery({ a: id })}
             onClear={() => updateQuery({ a: '' })}
           />
@@ -1472,10 +1775,25 @@ export const ComparePage: React.FC = () => {
             }
             selectedSkin={mode === 'players' ? playerCmp?.right.skin : null}
             selectedBanner={mode === 'teams' ? teamCmp?.right.banner : null}
-            defaultPlayers={defaultPlayers}
-            defaultTeams={defaultTeams}
+            directoryPlayers={directoryPlayers}
+            directoryTeams={directoryTeams}
+            directoryTotal={mode === 'players' ? directoryPlayersTotal : directoryTeamsTotal}
+            directoryLoading={mode === 'players' ? directoryPlayersLoading : directoryTeamsLoading}
+            directoryHasMore={
+              mode === 'players'
+                ? directoryPlayers.length < directoryPlayersTotal
+                : directoryTeams.length < directoryTeamsTotal
+            }
+            directoryLoadingMore={
+              mode === 'players' ? directoryPlayersLoadingMore : directoryTeamsLoadingMore
+            }
+            divisions={divisions}
+            teamNameById={teamNameById}
             recentPlayers={recentPlayers}
             recentTeams={recentTeams}
+            onLoadMore={() =>
+              void (mode === 'players' ? handleLoadMorePlayers() : handleLoadMoreTeams())
+            }
             onPickId={(id) => updateQuery({ b: id })}
             onClear={() => updateQuery({ b: '' })}
           />
@@ -1630,19 +1948,13 @@ export const ComparePage: React.FC = () => {
               )}
 
               <div className="relative">
-                {/* Background Division Typography + Center VS */}
+                {/* Clean Centered VS Divider */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 z-10 flex items-center justify-between px-4 sm:px-10"
+                  className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
                 >
-                  <span className="max-w-[38%] truncate font-display text-3xl font-extrabold uppercase tracking-tighter text-white/[0.05] sm:text-6xl lg:text-7xl">
-                    {playerCmp.left.elo.division?.shortName || 'UNR'}
-                  </span>
-                  <span className="font-display text-5xl font-extrabold italic tracking-tighter text-white/[0.11] sm:text-8xl">
+                  <span className="font-minecraft text-lg font-bold tracking-[0.18em] text-white/30 px-3 py-1 border border-white/[0.08] bg-[#07060A]/75">
                     VS
-                  </span>
-                  <span className="max-w-[38%] truncate text-right font-display text-3xl font-extrabold uppercase tracking-tighter text-white/[0.05] sm:text-6xl lg:text-7xl">
-                    {playerCmp.right.elo.division?.shortName || 'UNR'}
                   </span>
                 </div>
 
@@ -1873,16 +2185,10 @@ export const ComparePage: React.FC = () => {
               <div className="relative">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 z-10 flex items-center justify-between px-4 sm:px-10"
+                  className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
                 >
-                  <span className="max-w-[38%] truncate font-display text-3xl font-extrabold uppercase tracking-tighter text-white/[0.05] sm:text-6xl">
-                    {teamCmp.left.tag || teamCmp.left.name}
-                  </span>
-                  <span className="font-display text-5xl font-extrabold italic tracking-tighter text-white/[0.11] sm:text-8xl">
+                  <span className="font-minecraft text-lg font-bold tracking-[0.18em] text-white/30 px-3 py-1 border border-white/[0.08] bg-[#07060A]/75">
                     VS
-                  </span>
-                  <span className="max-w-[38%] truncate text-right font-display text-3xl font-extrabold uppercase tracking-tighter text-white/[0.05] sm:text-6xl">
-                    {teamCmp.right.tag || teamCmp.right.name}
                   </span>
                 </div>
 

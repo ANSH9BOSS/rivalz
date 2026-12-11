@@ -72,9 +72,23 @@ export const PUBLIC_ROUTES: RouteDefinition[] = [
   {
     path: '/community',
     label: 'Community',
-    description: 'Survival, competition, and Discord community',
+    description: 'Verified read-only Rivalz SMP Discord community viewer and announcements',
     transition: 'support',
     showInMenu: true,
+  },
+  {
+    path: '/events',
+    label: 'Events',
+    description: 'Competitive tournaments, community showcases, and live Rivalz SMP schedules',
+    transition: 'competitive',
+    showInMenu: true,
+  },
+  {
+    path: '/events/:eventId',
+    label: 'Event Details',
+    description: 'Verified tournament schedule, phase brackets, rules, and roster details',
+    transition: 'competitive',
+    showInMenu: false,
   },
   {
     path: '/support',

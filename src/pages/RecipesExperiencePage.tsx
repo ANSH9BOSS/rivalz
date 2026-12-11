@@ -36,6 +36,7 @@ import { vanillaTextureManager } from '../engine/recipes/VanillaTextureManager';
 import { useAudio } from '../engine/audio/AudioContext';
 import { usePerformance } from '../engine/performance/PerformanceContext';
 import { MinecraftItemIcon } from '../components/recipes/MinecraftItemIcon';
+import { CraftingTransformSymbol } from '../components/recipes/CraftingTransformSymbol';
 import { RecipeFallbackView } from '../components/recipes/RecipeFallbackView';
 import {
   RecipesStage3D,
@@ -240,6 +241,16 @@ export const RecipesExperiencePage: React.FC = () => {
             <RecipeFallbackView
               recipe={activeRecipe}
               heading="2D Crafting Schematic"
+            />
+          </div>
+        )}
+
+        {/* Custom Metallic-White & Violet Transformation Emblem between Crafting Table & Output */}
+        {!isInspecting && !useStatic2DFallback && (
+          <div className="pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 md:left-[55%] md:top-[50%] z-10">
+            <CraftingTransformSymbol
+              phase={phase}
+              orientation="responsive-stage"
             />
           </div>
         )}

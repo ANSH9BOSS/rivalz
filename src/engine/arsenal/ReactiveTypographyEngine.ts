@@ -125,7 +125,7 @@ function renderLabelToTexture(
             ? 205
             : 176;
 
-    ctx.font = `400 ${fontSize}px "Anton", "Inter Tight", "Impact", sans-serif`;
+    ctx.font = `700 ${fontSize}px "Pixelify Sans", "Silkscreen", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#FFFFFF';
@@ -238,7 +238,7 @@ export function createReactiveTypographyEngine(): ReactiveTypographyResources {
   if (typeof document !== 'undefined' && document.fonts?.ready && !fontRefreshAttached) {
     fontRefreshAttached = true;
     void document.fonts.ready.then(() => {
-      // Clear pre-font fallback renders once Anton finishes loading
+      // Clear pre-font fallback renders once Pixelify Sans finishes loading
       const [curLabel, curSub] = currentKey.split('|');
       for (const [k, v] of textureCache.entries()) {
         v.tex.dispose();

@@ -34,7 +34,8 @@ export function drawBannerToCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
 
   const baseInput = banner?.baseColor?.trim()
     ? banner.baseColor
@@ -43,7 +44,7 @@ export function drawBannerToCanvas(
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, width, height);
 
-  const layers = banner?.layers ?? [];
+  const layers = Array.isArray(banner?.layers) ? banner.layers : [];
   if (layers.length === 0 && banner?.colorHex) {
     // Clean guild standard trim when a team has colorHex without custom banner layers
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
@@ -54,9 +55,10 @@ export function drawBannerToCanvas(
   }
 
   for (const layer of layers) {
-    const col = resolveDyeHex(layer.color);
+    if (!layer || typeof layer !== 'object') continue;
+    const col = resolveDyeHex(typeof layer.color === 'string' ? layer.color : undefined);
     ctx.fillStyle = col;
-    const p = layer.pattern.toLowerCase();
+    const p = typeof layer.pattern === 'string' ? layer.pattern.toLowerCase() : '';
 
     if (p === 'stripe_center' || p === 'stripe_middle') {
       ctx.fillRect(Math.round(width * 0.34), 0, Math.round(width * 0.32), height);

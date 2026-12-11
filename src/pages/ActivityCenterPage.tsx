@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
+  Calendar,
   GitCompare,
+  MessageSquare,
   Pause,
   Play,
   Radio,
@@ -17,7 +19,11 @@ import { rivalzWsClient, type WsConnectionState } from '../services/rivalzWsClie
 import { rivalzApiClient } from '../services/rivalzApiClient';
 import { useRouteTransition } from '../engine/transitions/TransitionContext';
 import { useAudio } from '../engine/audio/AudioContext';
-import type { LiveServerTelemetry, RivalzWsEvent } from '../types/rivalzCore';
+import type {
+  GlobalActivityItem,
+  LiveServerTelemetry,
+  RivalzWsEvent,
+} from '../types/rivalzCore';
 import {
   formatNullableNumber,
   sanitizeDisplayText,
@@ -29,7 +35,7 @@ interface LiveFeedEntry {
   id: string;
   revision: number;
   category: Exclude<FeedCategory, 'all'>;
-  eventType: RivalzWsEvent['type'];
+  eventType: string;
   title: string;
   detail: string;
   accentHex: string;
@@ -66,6 +72,25 @@ function formatClock(iso: string): string {
   }
 }
 
+function mapRestActivityToEntry(item: GlobalActivityItem): LiveFeedEntry {
+  return {
+    id: item.id,
+    revision: item.revision,
+    category: item.category,
+    eventType: item.eventType,
+    title: item.title,
+    detail: item.detail,
+    accentHex: item.accentHex,
+    timestampIso: item.timestampIso,
+    targetPath:
+      item.targetPath ||
+      (item.actorUuid
+        ? `/players/${encodeURIComponent(item.actorUuid)}`
+        : null),
+    targetLabel: item.targetLabel || (item.actorUuid ? 'Player Profile' : null),
+  };
+}
+
 function mapWsEventToEntry(
   ev: RivalzWsEvent,
   seq: number,
@@ -75,7 +100,48 @@ function mapWsEventToEntry(
   switch (ev.type) {
     case 'WELCOME':
     case 'hello':
+    case 'discord_message_updated':
+    case 'discord_message_deleted':
+    case 'discord_channel_updated':
+    case 'discord_pins_updated':
       return null;
+
+    case 'discord_message_created': {
+      const m = ev.payload;
+      return {
+        id: `disc-${m.id}`,
+        revision: ev.revision,
+        category: 'players',
+        eventType: ev.type,
+        title: `Discord Announcement — ${sanitizeDisplayText(m.author.displayName, 'Staff', 40)}`,
+        detail: sanitizeDisplayText(
+          m.content || m.embeds[0]?.title || 'New post synced in Discord mirror',
+          'Discord post synced',
+          120,
+        ),
+        accentHex: '#A855F7',
+        timestampIso: m.createdAtIso || nowIso,
+        targetPath: `/community?channel=${encodeURIComponent(m.channelId)}`,
+        targetLabel: 'Open Community',
+      };
+    }
+
+    case 'event_created':
+    case 'event_updated': {
+      const e = ev.payload;
+      return {
+        id: `ce-${e.id}-${ev.revision}`,
+        revision: ev.revision,
+        category: 'server',
+        eventType: ev.type,
+        title: `${ev.type === 'event_created' ? 'Event Scheduled' : 'Event Updated'} — ${sanitizeDisplayText(e.title, 'Competitive Event', 60)}`,
+        detail: `${sanitizeDisplayText(e.status, 'upcoming', 16).toUpperCase()} · ${sanitizeDisplayText(e.category, 'Tournament', 32)}`,
+        accentHex: '#F2BC45',
+        timestampIso: e.updatedAtIso || e.startsAtIso || nowIso,
+        targetPath: `/events/${encodeURIComponent(e.id)}`,
+        targetLabel: 'Inspect Event',
+      };
+    }
 
     case 'encounter_recorded': {
       const p = ev.payload;
@@ -267,6 +333,9 @@ export const ActivityCenterPage: React.FC = () => {
   const [filter, setFilter] = useState<FeedCategory>('all');
   const [paused, setPaused] = useState<boolean>(false);
   const [events, setEvents] = useState<LiveFeedEntry[]>([]);
+  const [historyRestAvailable, setHistoryRestAvailable] = useState<
+    boolean | null
+  >(null);
   const [nodeTelemetry, setNodeTelemetry] = useState<LiveServerTelemetry | null>(
     null,
   );
@@ -279,9 +348,28 @@ export const ActivityCenterPage: React.FC = () => {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    void rivalzApiClient.getServerStatus(ctrl.signal).then((res) => {
-      if (!ctrl.signal.aborted && res.ok && res.data) {
-        setNodeTelemetry(res.data);
+
+    void Promise.all([
+      rivalzApiClient.getServerStatus(ctrl.signal),
+      rivalzApiClient.getGlobalActivity('all', 50, 0, ctrl.signal),
+    ]).then(([statusRes, activityRes]) => {
+      if (ctrl.signal.aborted) return;
+      if (statusRes.ok && statusRes.data) {
+        setNodeTelemetry(statusRes.data);
+      }
+      if (activityRes.ok && activityRes.data) {
+        setHistoryRestAvailable(true);
+        const mapped = activityRes.data.map(mapRestActivityToEntry);
+        setEvents((prev) => {
+          const seen = new Set(prev.map((e) => e.id));
+          const merged = [...prev, ...mapped.filter((m) => !seen.has(m.id))];
+          merged.sort(
+            (a, b) => Date.parse(b.timestampIso) - Date.parse(a.timestampIso),
+          );
+          return merged.slice(0, MAX_FEED_ITEMS);
+        });
+      } else {
+        setHistoryRestAvailable(false);
       }
     });
 
@@ -298,7 +386,10 @@ export const ActivityCenterPage: React.FC = () => {
       seqRef.current += 1;
       const entry = mapWsEventToEntry(ev, seqRef.current);
       if (!entry) return;
-      setEvents((prev) => [entry, ...prev].slice(0, MAX_FEED_ITEMS));
+      setEvents((prev) => {
+        if (prev.some((p) => p.id === entry.id)) return prev;
+        return [entry, ...prev].slice(0, MAX_FEED_ITEMS);
+      });
     });
 
     return () => {
@@ -328,8 +419,14 @@ export const ActivityCenterPage: React.FC = () => {
     return counts;
   }, [events]);
 
-  const renderEventIcon = (category: LiveFeedEntry['category']) => {
-    switch (category) {
+  const renderEventIcon = (item: LiveFeedEntry) => {
+    if (item.eventType === 'discord_message_created') {
+      return <MessageSquare className="h-4 w-4 text-[#A855F7]" />;
+    }
+    if (item.eventType === 'event_created' || item.eventType === 'event_updated') {
+      return <Calendar className="h-4 w-4 text-[#F2BC45]" />;
+    }
+    switch (item.category) {
       case 'combat':
         return <Swords className="h-4 w-4 text-rose-400" />;
       case 'elo':
@@ -383,11 +480,14 @@ export const ActivityCenterPage: React.FC = () => {
                 </>
               )}
             </div>
-            <h1 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+            <h1 className="font-minecraft text-3xl font-bold tracking-[-0.01em] text-white sm:text-5xl">
               Live Activity Center
             </h1>
             <p className="max-w-2xl text-sm text-[#9A96A4]">
-              Real-time event monitor subscribed directly to Rivalz Core WebSocket broadcasts for player presence, ELO transitions, RankedSMPX shifts, team updates, and combat encounters.
+              Real-time event monitor subscribed directly to Rivalz Core
+              WebSocket broadcasts and activity history for player presence, ELO
+              transitions, RankedSMPX shifts, team updates, and combat
+              encounters.
             </p>
           </div>
 
@@ -516,13 +616,17 @@ export const ActivityCenterPage: React.FC = () => {
           })}
         </nav>
 
-        {/* Honest Real-Time Boundary Notice */}
-        <div className="flex items-start gap-3 border border-white/[0.1] bg-[#08070B] px-4 py-3.5 text-xs text-[#A4A0AC]">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#A855F7]" />
-          <p className="leading-relaxed">
-            Rivalz Core currently streams global activity over WebSocket without a historical global activity REST endpoint. Events below strictly reflect verified server broadcasts received during this session.
-          </p>
-        </div>
+        {/* Honest Real-Time Boundary Notice (shown only when REST history is pending Antigravity deployment) */}
+        {historyRestAvailable === false && (
+          <div className="flex items-start gap-3 border border-white/[0.1] bg-[#08070B] px-4 py-3.5 text-xs text-[#A4A0AC]">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#A855F7]" />
+            <p className="leading-relaxed">
+              Historical global activity REST (/api/v1/activity) is awaiting
+              deployment on Antigravity. Events below strictly reflect verified
+              Rivalz Core WebSocket broadcasts received during this session.
+            </p>
+          </div>
+        )}
 
         {/* Live Event Feed */}
         {filteredEvents.length === 0 ? (
@@ -572,7 +676,7 @@ export const ActivityCenterPage: React.FC = () => {
                     className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center border border-white/[0.1] bg-black"
                     style={{ borderLeftColor: item.accentHex, borderLeftWidth: 2 }}
                   >
-                    {renderEventIcon(item.category)}
+                    {renderEventIcon(item)}
                   </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#726E7C] tabular-nums">

@@ -50,10 +50,10 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
         </Button>
       </div>
 
-      <div className="max-w-4xl space-y-5 pb-14 border-b border-white/[0.08]">
+      <div className="max-w-4xl space-y-5 pb-12 border-b border-white/[0.07]">
         <div className="flex items-center gap-3">
           {minecraftAssetId && (
-            <div className="flex h-9 w-9 items-center justify-center border border-white/[0.12] bg-[#0B0A10]">
+            <div className="flex h-9 w-9 items-center justify-center border border-white/[0.10] bg-[#0B0A10]">
               <img
                 src={minecraftAssetEngine.getSpriteUrl(minecraftAssetId)}
                 alt={title}
@@ -64,16 +64,18 @@ export const PlaceholderRoutePage: React.FC<PlaceholderRoutePageProps> = ({
             </div>
           )}
           <EditorialReveal personality="experimental" fragmentOnExit>
-            <p className="text-sm font-medium text-[#8429E8]">{eyebrow}</p>
+            <p className="font-mono-tech text-xs uppercase tracking-[0.16em] text-[#A855F7]">
+              {eyebrow}
+            </p>
           </EditorialReveal>
         </div>
         <CharacterReveal
           text={title}
           as="h1"
           personality="luxury"
-          splitBy="char"
-          staggerSec={0.018}
-          className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]"
+          splitBy="word"
+          staggerSec={0.035}
+          className="font-minecraft text-[clamp(2.35rem,5vw,4.15rem)] font-bold tracking-[-0.01em] leading-[1.02] text-[#F5F3F8]"
           fragmentOnExit
         />
         <p className="rivalz-rules-copy max-w-[56ch] text-base md:text-lg leading-relaxed text-[#A4A0AC]">

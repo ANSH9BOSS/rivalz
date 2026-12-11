@@ -374,7 +374,7 @@ export function createPureRankNumeralTexture(spec: RankTierSpec): THREE.CanvasTe
     const fontSize = text.length >= 3 ? 214 : text.length === 2 ? 258 : 298;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `800 ${fontSize}px "Inter Tight", "Manrope", sans-serif`;
+    ctx.font = `700 ${fontSize}px "Pixelify Sans", "Silkscreen", monospace`;
 
     // Sculpted back-bevel offset for physical depth
     ctx.fillStyle = 'rgba(5, 6, 9, 0.94)';

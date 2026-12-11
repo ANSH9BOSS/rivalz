@@ -25,12 +25,12 @@ export const ApplyPage: React.FC = () => {
         </Button>
       </div>
 
-      <div className="max-w-3xl space-y-6 pb-14 border-b border-white/[0.08]">
-        <p className="text-sm font-medium text-[#8429E8]">
+      <div className="max-w-3xl space-y-6 pb-12 border-b border-white/[0.06]">
+        <p className="font-mono-tech text-xs uppercase tracking-[0.16em] text-[#A855F7]">
           Semi-Private Membership
         </p>
         <EditorialReveal personality="luxury">
-          <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
+          <h1 className="font-minecraft text-[clamp(2.35rem,5vw,4.15rem)] font-bold tracking-[-0.01em] leading-[1.02] text-[#F5F3F8]">
             Apply to Join Rivalz SMP
           </h1>
         </EditorialReveal>

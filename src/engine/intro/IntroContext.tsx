@@ -95,11 +95,15 @@ export const IntroProvider: React.FC<{ children: React.ReactNode }> = ({
     assetPreloader.isReturningSession(),
   );
 
-  const [loadingState, setLoadingStateState] = useState<LoadingEngineState>('BOOT');
-  const [statusLabel, setStatusLabel] = useState<LoadingStatusLabel>(
-    'INITIALIZING EXPERIENCE',
+  const [loadingState, setLoadingStateState] = useState<LoadingEngineState>(() =>
+    isHomeEntry ? 'BOOT' : 'COMPLETE',
   );
-  const [loadingPercent, setLoadingPercentState] = useState<number>(0);
+  const [statusLabel, setStatusLabel] = useState<LoadingStatusLabel>(() =>
+    isHomeEntry ? 'INITIALIZING EXPERIENCE' : 'READY',
+  );
+  const [loadingPercent, setLoadingPercentState] = useState<number>(() =>
+    isHomeEntry ? 0 : 100,
+  );
   const [heroReady, setHeroReady] = useState<boolean>(!isHomeEntry);
   const [webglContextLost, setWebglContextLost] = useState<boolean>(false);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
@@ -112,8 +116,8 @@ export const IntroProvider: React.FC<{ children: React.ReactNode }> = ({
     atlasReady: !isHomeEntry,
   }));
 
-  const introProgressRef = useRef<number>(0);
-  const awakeningBeamRef = useRef<number>(0);
+  const introProgressRef = useRef<number>(isHomeEntry ? 0 : 1);
+  const awakeningBeamRef = useRef<number>(isHomeEntry ? 0 : 1);
   const shaderSweepRef = useRef<number>(0);
   const heroEmergeRef = useRef<number>(isHomeEntry ? 0 : 1);
 

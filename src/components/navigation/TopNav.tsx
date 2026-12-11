@@ -244,7 +244,7 @@ export const TopNav: React.FC<TopNavProps> = ({
           setFocusedWithin(false);
         }
       }}
-      className={`fixed top-0 inset-x-0 z-40 h-[calc(56px+var(--safe-top))] sm:h-[calc(72px+var(--safe-top))] pt-[var(--safe-top)] transition-[transform,opacity,background-color,border-color] ${
+      className={`fixed top-0 inset-x-0 z-40 h-[calc(56px+var(--safe-top))] sm:h-[calc(68px+var(--safe-top))] pt-[var(--safe-top)] transition-[transform,opacity,background-color,border-color] ${
         capabilities.reducedMotion ? 'duration-0' : 'duration-300 ease-out'
       } ${
         shouldHide
@@ -252,11 +252,11 @@ export const TopNav: React.FC<TopNavProps> = ({
           : 'translate-y-0 opacity-100'
       } ${
         scrolled
-          ? 'bg-[#08070B]/92 border-b border-white/[0.08]'
-          : 'bg-gradient-to-b from-[#08070B]/75 via-[#08070B]/28 to-transparent border-b border-transparent'
+          ? 'bg-[#07060A]/84 backdrop-blur-md border-b border-white/[0.06]'
+          : 'bg-gradient-to-b from-[#07060A]/70 to-transparent border-b border-transparent'
       }`}
     >
-      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between px-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] md:px-10 gap-4 sm:gap-6">
+      <div className="mx-auto flex h-full max-w-[1360px] items-center justify-between px-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] md:px-10 gap-8">
         {/* Left: Official Rivalz SMP Logo with subtle pointer response */}
         <Link
           to="/"
@@ -282,55 +282,56 @@ export const TopNav: React.FC<TopNavProps> = ({
           </span>
         </Link>
 
-        {/* Right: Concepts, Rules, Menu */}
-        <div className="flex items-center gap-7 md:gap-9 shrink-0">
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-8"
-          >
-            {DESKTOP_LINKS.map((item, idx) => {
-              const active = pathname.startsWith(item.path);
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  onClick={(e) => handleNavClick(e, item.path)}
-                  onMouseEnter={() => {
-                    playSfx('hover');
-                    prefetchRoute(item.path);
-                  }}
-                  onFocus={() => prefetchRoute(item.path)}
-                  data-cursor="navigation"
-                  data-cursor-label={item.label}
-                  className={`group relative py-1.5 text-sm font-medium whitespace-nowrap transition-colors duration-200 rivalz-focus ${
-                    active
-                      ? 'text-[#FFFFFF]'
-                      : 'text-[#E8E6F0]/85 hover:text-[#FFFFFF]'
-                  }`}
-                >
-                  <span className="inline-flex overflow-hidden">
-                    <span
-                      ref={(el) => {
-                        linkInnerRefs.current[idx] = el;
-                      }}
-                      className="inline-block will-change-transform"
-                    >
-                      {item.label}
-                    </span>
-                  </span>
+        {/* Center: Clean single-line navigation links */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden md:flex items-center gap-8"
+        >
+          {DESKTOP_LINKS.map((item, idx) => {
+            const active = pathname.startsWith(item.path);
+            return (
+              <Link
+                key={item.path}
+                to={item.path}
+                onClick={(e) => handleNavClick(e, item.path)}
+                onMouseEnter={() => {
+                  playSfx('hover');
+                  prefetchRoute(item.path);
+                }}
+                onFocus={() => prefetchRoute(item.path)}
+                data-cursor="navigation"
+                data-cursor-label={item.label}
+                className={`group relative py-1.5 text-[13px] font-medium tracking-[0.01em] whitespace-nowrap shrink-0 transition-colors duration-150 rivalz-focus ${
+                  active
+                    ? 'text-[#FFFFFF]'
+                    : 'text-[#A4A0AC] hover:text-[#FFFFFF]'
+                }`}
+              >
+                <span className="inline-flex overflow-hidden">
                   <span
-                    ref={active ? activeIndicatorRef : undefined}
-                    aria-hidden="true"
-                    className={`absolute left-0 right-0 -bottom-0.5 h-[1.5px] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-left ${
-                      active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-75'
-                    }`}
-                    style={{ backgroundColor: '#8429E8' }}
-                  />
-                </Link>
-              );
-            })}
-          </nav>
+                    ref={(el) => {
+                      linkInnerRefs.current[idx] = el;
+                    }}
+                    className="inline-block will-change-transform"
+                  >
+                    {item.label}
+                  </span>
+                </span>
+                <span
+                  ref={active ? activeIndicatorRef : undefined}
+                  aria-hidden="true"
+                  className={`absolute left-0 right-0 -bottom-0.5 h-[1.5px] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] origin-left ${
+                    active ? 'scale-x-100' : 'scale-x-0 group-hover:scale-x-75'
+                  }`}
+                  style={{ backgroundColor: '#9D4EDD' }}
+                />
+              </Link>
+            );
+          })}
+        </nav>
 
+        {/* Right: Search & Spatial Menu */}
+        <div className="flex items-center gap-4 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -341,11 +342,13 @@ export const TopNav: React.FC<TopNavProps> = ({
             data-cursor="navigation"
             data-cursor-label="Search"
             aria-label="Search players and teams"
-            className="inline-flex items-center justify-center gap-1.5 py-2 px-2 text-sm font-medium text-[#E8E6F0]/85 hover:text-[#FFFFFF] transition-colors whitespace-nowrap min-h-[44px] min-w-[44px] rivalz-focus"
+            className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 text-[13px] font-medium text-[#A4A0AC] hover:text-[#FFFFFF] transition-colors whitespace-nowrap shrink-0 min-h-[44px] min-w-[44px] rivalz-focus"
           >
-            <Search size={15} />
+            <Search size={14} />
             <span className="hidden sm:inline">Search</span>
           </button>
+
+          <span className="h-3.5 w-px bg-white/[0.10]" aria-hidden="true" />
 
           <button
             type="button"
@@ -358,7 +361,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             data-cursor-label="Menu"
             aria-label="Open navigation menu"
             aria-expanded={menuOpen}
-            className="inline-flex items-center justify-center gap-2.5 py-2 px-2 text-sm font-medium text-[#FFFFFF] hover:text-[#A4A0AC] transition-colors whitespace-nowrap min-h-[44px] min-w-[44px] rivalz-focus"
+            className="inline-flex items-center justify-center gap-2.5 py-2 pl-2 pr-1 text-[13px] font-medium text-[#F5F3F8] hover:text-[#C084FC] transition-colors whitespace-nowrap shrink-0 min-h-[44px] min-w-[44px] rivalz-focus"
           >
             <span className="flex flex-col gap-1 w-4" aria-hidden="true">
               <span
@@ -371,7 +374,7 @@ export const TopNav: React.FC<TopNavProps> = ({
                 ref={(el) => {
                   menuBarRefs.current[1] = el;
                 }}
-                className="h-[1.5px] w-3 bg-current self-end will-change-transform"
+                className="h-[1.5px] w-2.5 bg-current self-end will-change-transform"
               />
             </span>
             <span className="inline-flex overflow-hidden">

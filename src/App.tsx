@@ -20,6 +20,7 @@ import { PublicLayout } from './layouts/public/PublicLayout';
 import { CinematicLoader } from './components/transitions/CinematicLoader';
 import { CinematicTransitionEngine } from './components/transitions/CinematicTransitionEngine';
 import { RouteTransitionShell } from './components/transitions/RouteTransitionShell';
+import { RouteErrorBoundary } from './components/common/RouteErrorBoundary';
 import { HomePage } from './pages/HomePage';
 
 const ConceptsPage = React.lazy(() =>
@@ -107,6 +108,21 @@ const ActivityCenterPage = React.lazy(() =>
     default: m.ActivityCenterPage,
   })),
 );
+const CommunityPage = React.lazy(() =>
+  import('./pages/CommunityPage').then((m) => ({
+    default: m.CommunityPage,
+  })),
+);
+const EventsPage = React.lazy(() =>
+  import('./pages/EventsPage').then((m) => ({
+    default: m.EventsPage,
+  })),
+);
+const EventDetailPage = React.lazy(() =>
+  import('./pages/EventDetailPage').then((m) => ({
+    default: m.EventDetailPage,
+  })),
+);
 const NotFoundPage = React.lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({
     default: m.NotFoundPage,
@@ -165,13 +181,14 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
 
   return (
     <PublicLayout conceptAttribute={conceptAttr} accentHex={accentHex}>
-      <Suspense fallback={<RouteFallback />}>
-        <RouteTransitionShell
-          key={location.pathname}
-          routeKey={location.pathname}
-          transitionKind={transitionKind}
-        >
-          <Routes location={location}>
+      <RouteErrorBoundary resetKey={`${location.pathname}${location.search}`}>
+        <Suspense fallback={<RouteFallback />}>
+          <RouteTransitionShell
+            key={location.pathname}
+            routeKey={location.pathname}
+            transitionKind={transitionKind}
+          >
+            <Routes location={location}>
             <Route
               path="/"
               element={<HomePage onHeroReady={onHeroReady} />}
@@ -193,21 +210,10 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             <Route path="/apply" element={<ApplyPage />} />
             <Route path="/kit-rules" element={<KitRulesPage />} />
             <Route path="/recipes" element={<RecipesExperiencePage />} />
-            <Route
-              path="/community"
-              element={
-                <PlaceholderRoutePage
-                  title="Community"
-                  eyebrow="Survival · Competition · Community"
-                  summary="Connect with RivalzSmp announcements and competitive coordination on Discord."
-                  facts={[
-                    { label: 'Server Address', value: 'play.rivalzsmp.fun' },
-                    { label: 'Developer', value: 'ANSH9BOSS' },
-                  ]}
-                  showDiscordAction
-                />
-              }
-            />
+            <Route path="/community" element={<CommunityPage />} />
+            <Route path="/community/:channelId" element={<CommunityPage />} />
+            <Route path="/events" element={<EventsPage />} />
+            <Route path="/events/:eventId" element={<EventDetailPage />} />
             <Route
               path="/support"
               element={
@@ -250,9 +256,10 @@ const AppRoutes: React.FC<{ onHeroReady: () => void }> = ({ onHeroReady }) => {
             <Route path="/staff" element={<Navigate to="/" replace />} />
             <Route path="/dashboard" element={<Navigate to="/" replace />} />
             <Route path="*" element={<NotFoundPage />} />
-          </Routes>
-        </RouteTransitionShell>
-      </Suspense>
+            </Routes>
+          </RouteTransitionShell>
+        </Suspense>
+      </RouteErrorBoundary>
     </PublicLayout>
   );
 };

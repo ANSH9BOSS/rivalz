@@ -195,6 +195,87 @@ export class CraftingParticleCloud {
   }
 }
 
+export const BASE_CRAFTING_SLOT_SPREAD = 1.12;
+export const BASE_CRAFTING_SLOT_Y = 0.72;
+export const BASE_CRAFTING_SLOT_SCALE = 1;
+
+export interface SlotTransformSnapshot {
+  lx: number;
+  ly: number;
+  lz: number;
+  scale: number;
+}
+
+/**
+ * Pure deterministic slot transform solver computed from immutable baseline constants
+ * so ingredients ALWAYS return to exact scale = 1.0 and exact matrix coordinates after crafting.
+ */
+export function computeCraftingSlotTransform(params: {
+  phase: RecipeExperiencePhase;
+  targetCoord: { x: number; z: number };
+  fromCoord: { x: number; z: number };
+  itemKind: 'retained' | 'migrated' | 'entering';
+  isSwitching: boolean;
+  switchProgress: number;
+  craftProgress: number;
+  postCraftRestoreProgress: number;
+}): SlotTransformSnapshot {
+  const {
+    phase,
+    targetCoord,
+    fromCoord,
+    itemKind,
+    isSwitching,
+    switchProgress,
+    craftProgress,
+    postCraftRestoreProgress,
+  } = params;
+
+  let lx = targetCoord.x * BASE_CRAFTING_SLOT_SPREAD;
+  let lz = targetCoord.z * BASE_CRAFTING_SLOT_SPREAD;
+  let ly = BASE_CRAFTING_SLOT_Y;
+  let scale = BASE_CRAFTING_SLOT_SCALE;
+
+  if (isSwitching) {
+    const sw = Math.max(0, Math.min(1, switchProgress));
+    const ease = 1 - Math.pow(1 - sw, 3);
+    if (itemKind === 'migrated') {
+      lx = fromCoord.x * BASE_CRAFTING_SLOT_SPREAD + (lx - fromCoord.x * BASE_CRAFTING_SLOT_SPREAD) * ease;
+      lz = fromCoord.z * BASE_CRAFTING_SLOT_SPREAD + (lz - fromCoord.z * BASE_CRAFTING_SLOT_SPREAD) * ease;
+      ly += Math.sin(ease * Math.PI) * 0.24;
+    } else if (itemKind === 'entering') {
+      scale *= Math.max(0.001, ease);
+      ly += (1 - ease) * 0.28;
+    }
+  }
+
+  if (phase === 'CRAFTING_LIFT') {
+    const p = Math.max(0, Math.min(1, craftProgress / 0.28));
+    const liftEase = 1 - Math.pow(1 - p, 2);
+    ly += liftEase * 0.26;
+    scale *= 1 + liftEase * 0.08;
+  } else if (phase === 'CRAFTING_CONVERGE') {
+    const p = Math.max(0, Math.min(1, (craftProgress - 0.28) / 0.42));
+    const convEase = p * p * (3 - 2 * p);
+    lx = lx + (0 - lx) * convEase;
+    lz = lz + (0 - lz) * convEase;
+    ly = ly + 0.26 + (0.94 - (ly + 0.26)) * convEase;
+    const smoothExit = Math.max(0, Math.min(1, (p - 0.52) / (0.96 - 0.52)));
+    const smoothExitHermite = smoothExit * smoothExit * (3 - 2 * smoothExit);
+    scale *= Math.max(0.001, 1 - smoothExitHermite);
+  } else if (phase === 'CRAFTING_MATERIALIZE') {
+    scale *= 0.001;
+  } else if (phase === 'CRAFTED') {
+    // Smoothly re-materialize grid ingredients back to EXACT baseline scale = 1.0 and base Y = 0.72
+    const rp = Math.max(0, Math.min(1, postCraftRestoreProgress));
+    const restoreEase = 1 - Math.pow(1 - rp, 3);
+    scale *= 0.001 + (BASE_CRAFTING_SLOT_SCALE - 0.001) * restoreEase;
+    ly = BASE_CRAFTING_SLOT_Y + (1 - restoreEase) * 0.08;
+  }
+
+  return { lx, ly, lz, scale };
+}
+
 export class RecipeDirector {
   public phase: RecipeExperiencePhase = 'ARRIVAL';
   public reducedMotion: boolean;
@@ -203,6 +284,8 @@ export class RecipeDirector {
 
   public phaseElapsed = 0;
   public craftProgress = 0;
+  public postCraftRestoreElapsed = 0;
+  public readonly postCraftRestoreDuration = 0.24;
   public isInspecting = false;
   public inspectBlend = 0;
   public hoveredSlot: number | null = null;
@@ -231,6 +314,7 @@ export class RecipeDirector {
     this.selectedSlot = null;
     this.isSwitching = !this.reducedMotion;
     this.switchElapsed = 0;
+    this.postCraftRestoreElapsed = this.postCraftRestoreDuration;
     if (this.phase !== 'ARRIVAL' && !this.isInspecting) {
       this.phase = 'READY';
       this.phaseElapsed = 0;
@@ -242,10 +326,12 @@ export class RecipeDirector {
     if (this.isInspecting) {
       this.isInspecting = false;
     }
+    this.postCraftRestoreElapsed = 0;
     if (this.reducedMotion) {
       this.phase = 'CRAFTED';
       this.phaseElapsed = 0;
       this.craftProgress = 1;
+      this.postCraftRestoreElapsed = this.postCraftRestoreDuration;
       return;
     }
     this.phase = 'CRAFTING_LIFT';
@@ -260,6 +346,7 @@ export class RecipeDirector {
     this.phase = 'READY';
     this.phaseElapsed = 0;
     this.craftProgress = 0;
+    this.postCraftRestoreElapsed = this.postCraftRestoreDuration;
   }
 
   public toggleInspect(force?: boolean): boolean {
@@ -270,6 +357,9 @@ export class RecipeDirector {
       this.phase = 'INSPECT';
     } else {
       this.phase = this.craftProgress >= 0.99 ? 'CRAFTED' : 'READY';
+      if (this.phase === 'CRAFTED') {
+        this.postCraftRestoreElapsed = this.postCraftRestoreDuration;
+      }
     }
     return next;
   }
@@ -335,8 +425,18 @@ export class RecipeDirector {
         this.craftProgress = 1;
         this.phase = 'CRAFTED';
         this.phaseElapsed = 0;
+        this.postCraftRestoreElapsed = this.reducedMotion
+          ? this.postCraftRestoreDuration
+          : 0;
         onPhaseChange?.('CRAFTED');
         onCraftCompleted?.();
+      }
+    } else if (this.phase === 'CRAFTED') {
+      if (this.postCraftRestoreElapsed < this.postCraftRestoreDuration) {
+        this.postCraftRestoreElapsed = Math.min(
+          this.postCraftRestoreDuration,
+          this.postCraftRestoreElapsed + dt,
+        );
       }
     }
   }
@@ -348,5 +448,13 @@ export class RecipeDirector {
   public getSwitchProgress(): number {
     if (!this.isSwitching) return 1;
     return Math.max(0, Math.min(1, this.switchElapsed / this.switchDuration));
+  }
+
+  public getPostCraftRestoreProgress(): number {
+    if (this.reducedMotion || this.postCraftRestoreDuration <= 0) return 1;
+    return Math.max(
+      0,
+      Math.min(1, this.postCraftRestoreElapsed / this.postCraftRestoreDuration),
+    );
   }
 }

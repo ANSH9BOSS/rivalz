@@ -286,7 +286,7 @@ export const TeamProfilePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
+    <div className="min-h-screen bg-[#07060A] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-4">
@@ -375,7 +375,7 @@ export const TeamProfilePage: React.FC = () => {
             {/* Interactive 3D Dominion Formation Stage OR Spotlight View + Identity Header */}
             <section
               aria-label="Team Overview"
-              className="border-t border-b border-white/[0.1] bg-[#000000] py-7 space-y-6"
+              className="border-t border-b border-white/[0.08] bg-[#07060A] py-7 space-y-6"
               style={{ borderTop: `1.5px solid ${accentHex}` }}
             >
               <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
@@ -412,7 +412,7 @@ export const TeamProfilePage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <h1 className="mt-2 font-display text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+                    <h1 className="mt-2 font-minecraft text-4xl font-bold tracking-[-0.01em] text-white sm:text-5xl">
                       {team.tag ? `[${team.tag}] ` : ''}
                       {team.name}
                     </h1>

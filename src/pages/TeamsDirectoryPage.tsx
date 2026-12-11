@@ -100,15 +100,15 @@ export const TeamsDirectoryPage: React.FC = () => {
   const total = pageData?.total ?? 0;
 
   return (
-    <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-[#F4F2F7] sm:px-8">
+    <div className="min-h-screen bg-[#07060A] px-4 pt-24 pb-20 text-[#F5F3F8] sm:px-8">
       <div className="mx-auto max-w-[1440px] space-y-6">
-        <div className="flex flex-col gap-4 border-b border-white/10 pb-6 md:flex-row md:items-end md:justify-between">
+        <div className="flex flex-col gap-4 border-b border-white/[0.07] pb-6 md:flex-row md:items-end md:justify-between">
           <div>
-            <div className="mb-2 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-[#A855F7]">
+            <div className="mb-2 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-[#A855F7]">
               <Shield className="h-3.5 w-3.5" />
               <span>Rivalz Core · Team Dominion Directory</span>
             </div>
-            <h1 className="font-display text-4xl font-bold uppercase tracking-tight text-white sm:text-5xl">
+            <h1 className="font-minecraft text-4xl font-bold tracking-[-0.01em] text-white sm:text-5xl">
               Registered Teams
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-[#8E8B98]">
@@ -195,8 +195,46 @@ export const TeamsDirectoryPage: React.FC = () => {
         />
 
         {status !== 'loading' && status !== 'unavailable' && items.length === 0 && (
-          <div className="border border-white/10 bg-[#050408] px-6 py-12 text-center text-sm text-[#8E8B98]">
-            No registered teams matched &ldquo;{debouncedSearch || 'current query'}&rdquo;.
+          <div className="border border-white/10 bg-[#050408] px-6 py-12 text-center">
+            <p className="text-sm text-[#D4D0DE]">
+              {debouncedSearch
+                ? `No registered teams matched "${debouncedSearch}".`
+                : includeArchived
+                  ? 'No registered or archived teams have been recorded on Rivalz Core yet.'
+                  : 'No active registered teams are listed yet on Rivalz Core.'}
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-[#726E7C]">
+              Teams created in-game on play.rivalzsmp.fun appear here automatically once synced.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              {debouncedSearch && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  className="inline-flex min-h-[40px] items-center border border-[#8429E8] bg-[#8429E8]/15 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.14em] text-white hover:bg-[#8429E8]/30"
+                >
+                  Clear Filter
+                </button>
+              )}
+              {!includeArchived && !debouncedSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOffset(0);
+                    setIncludeArchived(true);
+                  }}
+                  className="inline-flex min-h-[40px] items-center border border-white/15 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.14em] text-[#D4D0DE] hover:border-white/35 hover:text-white"
+                >
+                  Check Archived Teams
+                </button>
+              )}
+              <Link
+                to="/players"
+                className="inline-flex min-h-[40px] items-center border border-white/15 px-4 py-1.5 font-mono text-xs uppercase tracking-[0.14em] text-[#D4D0DE] hover:border-[#8429E8] hover:text-white"
+              >
+                Browse Players
+              </Link>
+            </div>
           </div>
         )}
 

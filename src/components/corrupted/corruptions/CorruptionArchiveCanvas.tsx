@@ -157,11 +157,11 @@ const HalftoneBackdropTypography: React.FC<{
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#F1EEF5';
-      ctx.font = '800 280px "Inter Tight", "Manrope", sans-serif';
-      ctx.fillText('CORRUPTED', canvas.width * 0.5, canvas.height * 0.37);
+      ctx.font = '700 260px "Pixelify Sans", "Silkscreen", monospace';
+      ctx.fillText('CORRUPTED', canvas.width * 0.5, canvas.height * 0.37, canvas.width * 0.9);
 
-      ctx.font = '800 220px "Inter Tight", "Manrope", sans-serif';
-      ctx.fillText(subText.toUpperCase(), canvas.width * 0.5, canvas.height * 0.72);
+      ctx.font = '700 200px "Pixelify Sans", "Silkscreen", monospace';
+      ctx.fillText(subText.toUpperCase(), canvas.width * 0.5, canvas.height * 0.72, canvas.width * 0.9);
 
       // Apply subtle halftone dot mask using destination-in compositing
       const patCanvas = document.createElement('canvas');

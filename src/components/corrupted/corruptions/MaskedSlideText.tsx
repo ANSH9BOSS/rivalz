@@ -126,7 +126,7 @@ export const MaskedSlideText: React.FC<MaskedSlideTextProps> = ({
   }, []);
 
   return (
-    <div ref={containerRef} className={`relative overflow-hidden ${className}`}>
+    <div ref={containerRef} className={`relative overflow-hidden py-1 -my-1 px-1 -mx-1 ${className}`}>
       {slots.map((slot) => {
         const isExiting = slot.phase === 'exiting';
         const isEntering = slot.phase === 'entering';

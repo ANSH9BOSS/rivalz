@@ -47,8 +47,8 @@ export class AdaptiveQualityManager {
     if (capabilities.isSoftwareGl || profile.level === 'minimal' || profile.level === 'static') {
       return {
         tier: 'low',
-        fractureFragments: 1200,
-        logoFragments: 420,
+        fractureFragments: 360,
+        logoFragments: 140,
         maxArchiveVisible: 5,
         dpr: 1,
         enableBloom: false,
@@ -76,11 +76,11 @@ export class AdaptiveQualityManager {
       case 'ultra':
         return {
           tier,
-          fractureFragments: 11000,
-          logoFragments: 2200,
+          fractureFragments: 3200,
+          logoFragments: 640,
           maxArchiveVisible: 9,
           dpr: Math.min(2, profile.dpr),
-          enableBloom: profile.bloom && !capabilities.isSoftwareGl,
+          enableBloom: false,
           enableShadows: profile.shadows,
           shadowMapSize: 2048,
           reducedMotion: capabilities.reducedMotion,
@@ -89,8 +89,8 @@ export class AdaptiveQualityManager {
       case 'high':
         return {
           tier,
-          fractureFragments: 7200,
-          logoFragments: 1600,
+          fractureFragments: 2100,
+          logoFragments: 480,
           maxArchiveVisible: 7,
           dpr: Math.min(1.75, profile.dpr),
           enableBloom: false,
@@ -102,8 +102,8 @@ export class AdaptiveQualityManager {
       case 'medium':
         return {
           tier,
-          fractureFragments: 3600,
-          logoFragments: 960,
+          fractureFragments: 1100,
+          logoFragments: 280,
           maxArchiveVisible: 7,
           dpr: Math.min(1.35, profile.dpr),
           enableBloom: false,
@@ -116,8 +116,8 @@ export class AdaptiveQualityManager {
       default:
         return {
           tier: 'low',
-          fractureFragments: 1400,
-          logoFragments: 480,
+          fractureFragments: 420,
+          logoFragments: 150,
           maxArchiveVisible: 5,
           dpr: 1,
           enableBloom: false,

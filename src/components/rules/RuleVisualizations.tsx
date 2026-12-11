@@ -82,7 +82,7 @@ const CombatRulesVisual: React.FC<{ reducedMotion: boolean }> = ({
           <div className="flex items-baseline justify-between gap-4">
             <span
               ref={timerRef}
-              className="font-['Anton',sans-serif] text-5xl md:text-6xl leading-none tracking-[-0.02em] text-[#FFFFFF] tabular-nums"
+              className="font-minecraft font-bold text-5xl md:text-6xl leading-none tracking-[-0.01em] text-[#FFFFFF] tabular-nums"
             >
               60s
             </span>
@@ -128,7 +128,7 @@ const CombatRulesVisual: React.FC<{ reducedMotion: boolean }> = ({
               <PixelHeartIcon state="half" sizeClassName="w-5 h-5" />
             </div>
             <div className="text-right">
-              <div className="font-['Anton',sans-serif] text-2xl tracking-[-0.01em] text-[#FFFFFF] tabular-nums">
+              <div className="font-minecraft font-bold text-2xl tracking-[-0.01em] text-[#FFFFFF] tabular-nums">
                 3.5 HEARTS MAX
               </div>
               <p className="rivalz-rules-copy text-[11px] text-[#A4A0AC]">
@@ -209,7 +209,7 @@ const PlayerProtectionVisual: React.FC = () => (
           </span>
         </div>
 
-        <div className="font-['Anton',sans-serif] text-4xl md:text-5xl leading-none tracking-[-0.02em] text-[#FFFFFF] tabular-nums">
+        <div className="font-minecraft font-bold text-4xl md:text-5xl leading-none tracking-[-0.01em] text-[#FFFFFF] tabular-nums">
           200 × 200
         </div>
 
@@ -237,7 +237,7 @@ const PlayerProtectionVisual: React.FC = () => (
           </span>
         </div>
 
-        <div className="font-['Anton',sans-serif] text-4xl md:text-5xl leading-none tracking-[-0.02em] text-[#FFFFFF] tabular-nums">
+        <div className="font-minecraft font-bold text-4xl md:text-5xl leading-none tracking-[-0.01em] text-[#FFFFFF] tabular-nums">
           30 MIN
         </div>
 

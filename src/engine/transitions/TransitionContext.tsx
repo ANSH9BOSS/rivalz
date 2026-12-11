@@ -496,7 +496,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         sharedElement,
       };
 
-      // Safety ceiling so rapid interruption or failing assets never lock the overlay
+      // Safety ceiling so rapid interruption or slow chunks never lock the overlay
       watchdogRef.current = window.setTimeout(() => {
         if (runIdRef.current !== runId) return;
         opts?.closeMenu?.();
@@ -512,12 +512,12 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
         }
         setPhaseSynced('IDLE');
         setActiveTransition(null);
-      }, 2800);
+      }, 1200);
 
       setActiveTransition(transitionRecord);
 
-      // Begin genuine asset preloading in parallel immediately
-      const preloadPromise = assetPreloader.preloadRoute(targetPath, 1850);
+      // Warm route JS chunk concurrently without blocking on optional media/binaries
+      const preloadPromise = assetPreloader.preloadRouteChunk(targetPath, 260);
 
       const alreadyCovered = phaseRef.current === 'PREPARING';
 
@@ -529,7 +529,6 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
           playSfx('transition');
         }
 
-        // Beat 3: Signal active 3D stage to respond cleanly to navigation vector
         const impulse = globalMotionDirector.emitSceneExitDirection(
           fromPath,
           targetPath,
@@ -540,7 +539,6 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
           heroUiRetractRef.current?.(true);
         }
 
-        // Beats 1 + 2 + 4: Navbar retracts, active typography fragments, and destination transition covers viewport
         await Promise.all([
           !fromMenu && !isLightweight
             ? navbarAnimationController.animateNavbarOut(navbarRefsRef.current, {
@@ -555,12 +553,6 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
               })
             : Promise.resolve(),
           (async () => {
-            if (shouldRetractHomeHero) {
-              await new Promise<void>((r) =>
-                window.setTimeout(r, isMobile ? 55 : 85),
-              );
-              if (runIdRef.current !== runId) return;
-            }
             if (!isLightweight) {
               if (meta.kind === 'corrupted') playSfx('shutter-corrupted');
               else if (meta.kind === 'ranked') playSfx('shutter-ranked');
@@ -582,7 +574,7 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
 
       if (runIdRef.current !== runId) return;
 
-      // PREPARING phase: shutters closed cleanly; await asset readiness & swap React route safely
+      // PREPARING phase: shutters closed; await capped route chunk & swap React route immediately
       setPhaseSynced('PREPARING');
       await preloadPromise;
       if (runIdRef.current !== runId) return;
@@ -595,11 +587,10 @@ export const TransitionProvider: React.FC<{ children: React.ReactNode }> = ({
       prevPathnameRef.current = targetPath;
       navigate(to);
 
-      // Allow destination React tree & scroll state restoration to settle cleanly under shutters
       await new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => {
           restoreScrollForTarget(targetPath, targetPath === '/' && fromPath !== '/');
-          window.setTimeout(resolve, isLightweight ? 20 : 60);
+          resolve();
         });
       });
 

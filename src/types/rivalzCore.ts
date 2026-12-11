@@ -257,6 +257,8 @@ export interface RegisteredPlayerSummary {
   skin: PlayerSkinContract;
   rating: number | null;
   activePlaytimeSeconds: number | null;
+  division?: DivisionDefinition | null;
+  currentTeamName?: string | null;
 }
 
 export interface RegisteredPlayersPage {
@@ -278,6 +280,7 @@ export interface RegisteredTeamSummary {
   teamElo: number | null;
   memberCount: number;
   banner: TeamBannerSpec | null;
+  division?: DivisionDefinition | null;
 }
 
 export interface RegisteredTeamsPage {
@@ -769,4 +772,223 @@ export type RivalzWsEvent =
       type: 'revision_gap';
       revision: number;
       expectedRevision: number;
+    }
+  | {
+      type: 'discord_message_created';
+      revision: number;
+      payload: DiscordMessage;
+    }
+  | {
+      type: 'discord_message_updated';
+      revision: number;
+      payload: DiscordMessage;
+    }
+  | {
+      type: 'discord_message_deleted';
+      revision: number;
+      payload: { channelId: string; messageId: string };
+    }
+  | {
+      type: 'discord_channel_updated';
+      revision: number;
+      payload: DiscordChannelSummary;
+    }
+  | {
+      type: 'discord_pins_updated';
+      revision: number;
+      payload: { channelId: string };
+    }
+  | {
+      type: 'event_created';
+      revision: number;
+      payload: RivalzEventSummary;
+    }
+  | {
+      type: 'event_updated';
+      revision: number;
+      payload: RivalzEventSummary;
     };
+
+export type RivalzEventStatus =
+  | 'upcoming'
+  | 'live'
+  | 'completed'
+  | 'cancelled'
+  | 'archived';
+
+export interface RivalzEventSummary {
+  id: string;
+  slug: string | null;
+  title: string;
+  summary: string | null;
+  category: string;
+  status: RivalzEventStatus;
+  startsAtIso: string | null;
+  endsAtIso: string | null;
+  timezoneLabel: string | null;
+  formatLabel: string | null;
+  locationOrArena: string | null;
+  prizeSummary: string | null;
+  participantCount: number | null;
+  maxParticipants: number | null;
+  featured: boolean;
+  bannerImageUrl: string | null;
+  discordAnnouncementUrl: string | null;
+  rulesUrl: string | null;
+  updatedAtIso: string | null;
+}
+
+export interface RivalzEventDetail extends RivalzEventSummary {
+  description: string | null;
+  rules: string[];
+  bracketsOrPhases: Array<{
+    label: string;
+    timeIso: string | null;
+    note: string | null;
+  }>;
+  participants: Array<{
+    id: string;
+    name: string;
+    kind: 'player' | 'team';
+    seed: number | null;
+    result: string | null;
+  }>;
+  resultsSummary: string | null;
+}
+
+export interface RivalzEventsPage {
+  availability: string;
+  total: number;
+  items: RivalzEventSummary[];
+  freshnessAt: string | null;
+}
+
+export interface DiscordAuthor {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  roleColorHex: string | null;
+  roleLabel: string | null;
+  isBot: boolean;
+  isSystem: boolean;
+}
+
+export interface DiscordAttachment {
+  id: string;
+  filename: string;
+  contentType: string | null;
+  sizeBytes: number | null;
+  url: string | null;
+  proxyUrl: string | null;
+  width: number | null;
+  height: number | null;
+  isImage: boolean;
+  isVideo: boolean;
+}
+
+export interface DiscordEmbedField {
+  name: string;
+  value: string;
+  inline: boolean;
+}
+
+export interface DiscordEmbed {
+  title: string | null;
+  description: string | null;
+  url: string | null;
+  colorHex: string | null;
+  timestampIso: string | null;
+  authorName: string | null;
+  authorIconUrl: string | null;
+  thumbnailUrl: string | null;
+  imageUrl: string | null;
+  footerText: string | null;
+  fields: DiscordEmbedField[];
+}
+
+export interface DiscordReactionCount {
+  emoji: string;
+  emojiUrl: string | null;
+  count: number;
+}
+
+export interface DiscordMessage {
+  id: string;
+  channelId: string;
+  guildId: string;
+  author: DiscordAuthor;
+  content: string;
+  createdAtIso: string;
+  editedAtIso: string | null;
+  pinned: boolean;
+  type: 'default' | 'reply' | 'announcement' | 'system' | string;
+  replyToMessageId: string | null;
+  replyPreview: {
+    authorName: string;
+    excerpt: string;
+  } | null;
+  attachments: DiscordAttachment[];
+  embeds: DiscordEmbed[];
+  reactions: DiscordReactionCount[];
+  discordJumpUrl: string | null;
+}
+
+export interface DiscordChannelSummary {
+  id: string;
+  guildId: string;
+  name: string;
+  topic: string | null;
+  categoryName: string | null;
+  type: 'announcement' | 'text' | 'forum' | string;
+  authorized: boolean;
+  readOnly: boolean;
+  pinnedCount: number | null;
+  lastMessageAtIso: string | null;
+  discordUrl: string;
+  description: string | null;
+  publicLinks: Array<{ label: string; url: string }>;
+}
+
+export interface DiscordMessagePage {
+  channel: DiscordChannelSummary | null;
+  messages: DiscordMessage[];
+  hasMoreBefore: boolean;
+  oldestCursor: string | null;
+  newestCursor: string | null;
+  syncedAtIso: string | null;
+}
+
+export interface DiscordSyncStatus {
+  available: boolean;
+  state: 'ACTIVE' | 'UNAVAILABLE' | 'DISABLED' | 'SYNCING' | string;
+  guildId: string;
+  authorizedChannelIds: string[];
+  lastSyncAtIso: string | null;
+  wsConnected: boolean;
+}
+
+export interface ServerHistoryPoint {
+  timestampIso: string;
+  online: boolean;
+  playersOnline: number;
+  playersMax: number | null;
+  tps: number | null;
+  mspt: number | null;
+}
+
+export interface GlobalActivityItem {
+  id: string;
+  revision: number;
+  category: 'combat' | 'elo' | 'players' | 'teams' | 'server';
+  eventType: string;
+  title: string;
+  detail: string;
+  accentHex: string;
+  timestampIso: string;
+  actorUuid: string | null;
+  actorUsername: string | null;
+  targetPath: string | null;
+  targetLabel: string | null;
+}
+

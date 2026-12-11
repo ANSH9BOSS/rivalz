@@ -53,6 +53,48 @@ function getRouteModuleLoader(targetPath: string): (() => Promise<unknown>) | nu
   if (targetPath === '/recipes') {
     return () => import('../../pages/RecipesExperiencePage');
   }
+  if (targetPath === '/rules') {
+    return () => import('../../pages/RulesPage');
+  }
+  if (targetPath === '/kit-rules') {
+    return () => import('../../pages/KitRulesPage');
+  }
+  if (targetPath === '/leaderboards') {
+    return () => import('../../pages/LeaderboardsPage');
+  }
+  if (targetPath === '/players' || targetPath.startsWith('/players/')) {
+    return () =>
+      targetPath === '/players'
+        ? import('../../pages/PlayersDirectoryPage')
+        : import('../../pages/PlayerProfilePage');
+  }
+  if (targetPath === '/teams' || targetPath.startsWith('/teams/')) {
+    return () =>
+      targetPath === '/teams'
+        ? import('../../pages/TeamsDirectoryPage')
+        : import('../../pages/TeamProfilePage');
+  }
+  if (targetPath === '/compare') {
+    return () => import('../../pages/ComparePage');
+  }
+  if (targetPath === '/hall-of-fame') {
+    return () => import('../../pages/HallOfFamePage');
+  }
+  if (targetPath === '/activity') {
+    return () => import('../../pages/ActivityCenterPage');
+  }
+  if (targetPath === '/status') {
+    return () => import('../../pages/ServerStatusPage');
+  }
+  if (targetPath === '/community' || targetPath.startsWith('/community/')) {
+    return () => import('../../pages/CommunityPage');
+  }
+  if (targetPath === '/events' || targetPath.startsWith('/events/')) {
+    return () =>
+      targetPath === '/events'
+        ? import('../../pages/EventsPage')
+        : import('../../pages/EventDetailPage');
+  }
   if (targetPath !== '/') {
     return () => import('../../pages/PlaceholderRoutePage');
   }
@@ -348,8 +390,16 @@ class IntelligentAssetPreloader {
     ]);
   }
 
+  private shouldSkipHeavyPrefetch(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const navConn = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (navConn?.saveData) return true;
+    if (navConn?.effectiveType === '2g' || navConn?.effectiveType === 'slow-2g') return true;
+    return false;
+  }
+
   /**
-   * Warm cache gently on navigation hover / focus without mutating visible loading state.
+   * Warm cache gently on navigation hover / focus without blocking UI.
    */
   public warmRoute(targetPath: string): void {
     const clean = normalizePath(targetPath);
@@ -357,13 +407,38 @@ class IntelligentAssetPreloader {
     if (modLoader) {
       void modLoader().catch(() => undefined);
     }
+    if (this.shouldSkipHeavyPrefetch()) return;
     const assets = getRouteAssetUrls(clean);
-    for (const imgUrl of assets.images.slice(0, 6)) {
-      void this.loadImageAsset(imgUrl, 2400, 0);
+    for (const imgUrl of assets.images.slice(0, 4)) {
+      void this.loadImageAsset(imgUrl, 1600, 0);
     }
-    for (const binUrl of assets.binaries) {
-      void this.loadBinaryAsset(binUrl, 2600);
+  }
+
+  /**
+   * Fast non-blocking navigation preload: awaits only the JS route chunk (up to maxWaitMs)
+   * while warming essential route images asynchronously in the background.
+   */
+  public async preloadRouteChunk(
+    targetPath: string,
+    maxWaitMs = 280,
+  ): Promise<void> {
+    const clean = normalizePath(targetPath);
+    const modLoader = getRouteModuleLoader(clean);
+    const tasks: Array<Promise<unknown>> = [];
+    if (modLoader) {
+      tasks.push(modLoader().catch(() => undefined));
     }
+    if (!this.shouldSkipHeavyPrefetch()) {
+      const assets = getRouteAssetUrls(clean);
+      for (const imgUrl of assets.images.slice(0, 4)) {
+        void this.loadImageAsset(imgUrl, 1600, 0);
+      }
+    }
+    if (tasks.length === 0) return;
+    await Promise.race([
+      Promise.all(tasks),
+      new Promise<void>((resolve) => window.setTimeout(resolve, maxWaitMs)),
+    ]);
   }
 
   /**

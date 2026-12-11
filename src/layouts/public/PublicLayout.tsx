@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import Lenis from 'lenis';
 import { BRAND_CONFIG } from '../../config/brand';
 import { useCinematicDirector } from '../../engine/director/CinematicDirectorContext';
 import { usePerformance } from '../../engine/performance/PerformanceContext';
@@ -22,6 +21,8 @@ interface PublicLayoutProps {
 const FOOTER_LINKS = [
   { path: '/concepts', label: 'Concepts' },
   { path: '/leaderboards', label: 'Leaderboards' },
+  { path: '/events', label: 'Events' },
+  { path: '/community', label: 'Community' },
   { path: '/compare', label: 'Compare' },
   { path: '/activity', label: 'Activity' },
   { path: '/hall-of-fame', label: 'Hall of Fame' },
@@ -38,12 +39,10 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   conceptAttribute,
   accentHex,
 }) => {
-  const { capabilities } = usePerformance();
   const { navigateWithTransition, prefetchRoute } = useRouteTransition();
   const { menuOpen, setMenuOpen } = useCinematicDirector();
   const [discordDialogOpen, setDiscordDialogOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const lenisRef = useRef<Lenis | null>(null);
   const { copied, copyIp } = useCopyServerIp();
 
   useEffect(() => {
@@ -62,46 +61,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    // Keep native iOS/Android momentum scroll intact on touch/mobile viewports
-    if (
-      capabilities.reducedMotion ||
-      capabilities.isTouchDevice ||
-      capabilities.isMobileViewport ||
-      menuOpen
-    ) {
-      if (lenisRef.current) {
-        lenisRef.current.destroy();
-        lenisRef.current = null;
-      }
-      return;
-    }
-
-    const lenis = new Lenis({
-      duration: 1.05,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-      smoothWheel: true,
-    });
-    lenisRef.current = lenis;
-
-    let rafId = 0;
-    const raf = (time: number) => {
-      lenis.raf(time);
-      rafId = requestAnimationFrame(raf);
-    };
-    rafId = requestAnimationFrame(raf);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      lenis.destroy();
-      lenisRef.current = null;
-    };
-  }, [
-    capabilities.reducedMotion,
-    capabilities.isTouchDevice,
-    capabilities.isMobileViewport,
-    menuOpen,
-  ]);
+  // Native browser scrolling is preserved globally across desktop and mobile without wheel hijacking.
 
   const handleLinkClick = (
     e: React.MouseEvent<HTMLAnchorElement>,
@@ -123,7 +83,7 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
   return (
     <div
       data-concept={conceptAttribute}
-      className="relative min-h-screen flex flex-col overflow-x-clip bg-[#08070B] text-[#F4F2F7]"
+      className="relative min-h-screen flex flex-col overflow-x-clip bg-[#07060A] text-[#F5F3F8]"
     >
       <BackgroundEngine accentHex={accentHex} showHalftone={false} />
 
@@ -153,35 +113,34 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
         {children}
       </main>
 
-      <footer className="relative z-10 border-t border-white/[0.08] bg-[#08070B] pb-[var(--safe-bottom)]">
-        <div className="mx-auto max-w-[1360px] px-5 py-12 md:px-10 md:py-16">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-8 pb-10 border-b border-white/[0.08]">
-            <div className="space-y-2.5">
+      <footer className="relative z-10 border-t border-white/[0.06] bg-[#07060A] pb-[var(--safe-bottom)]">
+        <div className="mx-auto max-w-[1360px] px-5 py-12 md:px-10 md:py-14">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-8 border-b border-white/[0.06]">
+            <div className="flex flex-wrap items-center gap-4">
               <RivalzLogo size="sm" />
-              <p className="text-xs text-[#A4A0AC]">
+              <span className="hidden sm:inline-block h-4 w-px bg-white/[0.10]" aria-hidden="true" />
+              <p className="text-xs text-[#8E8A98]">
                 {BRAND_CONFIG.tagline} · {BRAND_CONFIG.serverType}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-6">
-              <button
-                type="button"
-                onClick={() => void copyIp()}
-                data-cursor="copy"
-                data-cursor-label="Copy IP"
-                className={`font-mono-tech text-xs border-b py-2 min-h-[44px] inline-flex items-center transition-colors rivalz-focus ${
-                  copied
-                    ? 'text-[#A855F7] border-[#A855F7]'
-                    : 'text-[#A4A0AC] hover:text-[#F4F2F7] border-white/15 hover:border-[#8429E8]'
-                }`}
-              >
-                {copied ? 'Copied: ' : ''}
-                {BRAND_CONFIG.serverAddress}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void copyIp()}
+              data-cursor="copy"
+              data-cursor-label="Copy IP"
+              className={`font-mono-tech text-xs px-3.5 py-2 border min-h-[40px] inline-flex items-center transition-colors rivalz-focus ${
+                copied
+                  ? 'text-[#C084FC] border-[#A855F7]/50 bg-[#8429E8]/10'
+                  : 'text-[#C4C0CE] hover:text-[#FFFFFF] border-white/[0.10] hover:border-white/[0.25] bg-[#0C0A11]'
+              }`}
+            >
+              {copied ? 'Copied: ' : ''}
+              {BRAND_CONFIG.serverAddress}
+            </button>
           </div>
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 text-xs text-[#726E7C]">
+          <div className="mt-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 text-xs text-[#726E7C]">
             <nav
               aria-label="Footer navigation"
               className="flex flex-wrap items-center gap-x-6 gap-y-1"
@@ -192,13 +151,13 @@ export const PublicLayout: React.FC<PublicLayoutProps> = ({
                   to={item.path}
                   onMouseEnter={() => prefetchRoute(item.path)}
                   onClick={(e) => handleLinkClick(e, item.path)}
-                  className="inline-flex min-h-[40px] items-center hover:text-[#F4F2F7] transition-colors whitespace-nowrap rivalz-focus"
+                  className="inline-flex min-h-[36px] items-center hover:text-[#F5F3F8] transition-colors whitespace-nowrap rivalz-focus"
                 >
                   {item.label}
                 </Link>
               ))}
             </nav>
-            <p className="text-xs">
+            <p className="text-xs shrink-0 text-[#726E7C]">
               {BRAND_CONFIG.name} · {BRAND_CONFIG.developer}
             </p>
           </div>

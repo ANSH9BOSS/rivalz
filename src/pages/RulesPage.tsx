@@ -65,26 +65,27 @@ const RuleCategoryArticle: React.FC<RuleCategoryArticleProps> = ({
       className={singleMode ? '' : 'border-t border-white/[0.10] pt-12 first:border-t-0 first:pt-0'}
     >
       {/* Category Header Row: Oversized Numeral + Authentic Sprite + Transformed Title */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 border-b border-white/[0.10] pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 border-b border-white/[0.08] pb-6">
         <div className="flex items-end gap-5">
           {singleMode ? (
             <MaskedSlideText
               textKey={category.number}
               direction={navDirection}
               reducedMotion={reducedMotion}
+              className="shrink-0"
             >
-              <span className="block font-['Anton',sans-serif] text-[4.5rem] sm:text-[5.75rem] md:text-[7rem] leading-[0.84] tracking-[-0.02em] text-[#FFFFFF] tabular-nums select-none">
+              <span className="block min-w-[5.25rem] sm:min-w-[6.75rem] py-1.5 px-1.5 font-minecraft font-bold text-[4rem] sm:text-[5rem] md:text-[6.25rem] leading-[1.08] tracking-[-0.02em] text-[#FFFFFF] tabular-nums select-none">
                 {category.number}
               </span>
             </MaskedSlideText>
           ) : (
-            <span className="block font-['Anton',sans-serif] text-[4rem] sm:text-[5rem] leading-[0.84] tracking-[-0.02em] text-[#FFFFFF] tabular-nums select-none">
+            <span className="block shrink-0 min-w-[4.75rem] sm:min-w-[6rem] py-1.5 px-1 font-minecraft font-bold text-[3.5rem] sm:text-[4.5rem] leading-[1.08] tracking-[-0.02em] text-[#FFFFFF] tabular-nums select-none">
               {category.number}
             </span>
           )}
 
           <div className="pb-1">
-            <div className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#A855F7] mb-1.5">
+            <div className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#A855F7] mb-1.5">
               Section {category.number} · {category.subtitle}
             </div>
             {singleMode ? (
@@ -97,7 +98,7 @@ const RuleCategoryArticle: React.FC<RuleCategoryArticleProps> = ({
                   ref={headingRef}
                   id={`rule-heading-${category.slug}`}
                   data-interactive-typo="true"
-                  className="font-display text-2xl sm:text-3xl md:text-4xl font-bold tracking-[-0.025em] text-[#FFFFFF]"
+                  className="font-minecraft text-2xl sm:text-3xl md:text-4xl font-bold tracking-[-0.01em] text-[#FFFFFF]"
                 >
                   <HighlightedRuleText text={category.title} query={searchQuery} />
                 </h2>
@@ -107,7 +108,7 @@ const RuleCategoryArticle: React.FC<RuleCategoryArticleProps> = ({
                 ref={headingRef}
                 id={`rule-heading-${category.slug}`}
                 data-interactive-typo="true"
-                className="font-display text-2xl sm:text-3xl font-bold tracking-[-0.025em] text-[#FFFFFF]"
+                className="font-minecraft text-2xl sm:text-3xl font-bold tracking-[-0.01em] text-[#FFFFFF]"
               >
                 <HighlightedRuleText text={category.title} query={searchQuery} />
               </h2>
@@ -323,24 +324,24 @@ export const RulesPage: React.FC = () => {
   }, [hasActiveSearch, searchMatches]);
 
   return (
-    <div className="min-h-screen bg-[#000000] text-[#F4F2F7]">
+    <div className="min-h-screen bg-[#07060A] text-[#F5F3F8]">
       <DiscordInviteDialog
         open={discordOpen}
         onClose={() => setDiscordOpen(false)}
       />
 
       {/* Compact Editorial Opening — Direct access to rulebook without scroll lock */}
-      <header className="mx-auto max-w-[1360px] px-5 pt-24 pb-8 md:px-10 md:pt-28 md:pb-10 border-b border-white/[0.10]">
+      <header className="mx-auto max-w-[1360px] px-5 pt-24 pb-8 md:px-10 md:pt-28 md:pb-10 border-b border-white/[0.07]">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-4">
             <RivalzLogo size="sm" />
-            <span className="h-4 w-px bg-white/[0.14]" aria-hidden="true" />
-            <span className="font-mono-tech text-[11px] uppercase tracking-[0.18em] text-[#A855F7]">
+            <span className="h-4 w-px bg-white/[0.12]" aria-hidden="true" />
+            <span className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#A855F7]">
               Official Manifesto · 01–15
             </span>
           </div>
 
-          <span className="font-mono-tech text-[11px] uppercase tracking-[0.16em] text-[#726E7C]">
+          <span className="font-mono-tech text-[11px] uppercase tracking-[0.14em] text-[#726E7C]">
             RivalzSmp Competitive Charter
           </span>
         </div>
@@ -353,7 +354,7 @@ export const RulesPage: React.FC = () => {
               personality="experimental"
               splitBy="char"
               staggerSec={0.032}
-              className="font-['Anton',sans-serif] text-[clamp(4.25rem,11vw,8.5rem)] leading-[0.86] tracking-[-0.02em] text-[#FFFFFF] uppercase"
+              className="font-minecraft font-bold text-[clamp(3.75rem,9.5vw,7.5rem)] leading-[1.04] py-1 tracking-[-0.01em] text-[#FFFFFF] uppercase"
               fragmentOnExit
             />
           </div>

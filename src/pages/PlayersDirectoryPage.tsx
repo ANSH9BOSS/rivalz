@@ -105,15 +105,15 @@ export const PlayersDirectoryPage: React.FC = () => {
   const total = pageData?.total ?? 0;
 
   return (
-    <div className="min-h-screen bg-[#000000] px-4 pb-20 pt-24 text-white sm:px-8">
+    <div className="min-h-screen bg-[#07060A] px-4 pb-20 pt-24 text-white sm:px-8">
       <div className="mx-auto max-w-[1440px] space-y-6">
-        <div className="flex flex-col gap-4 border-b border-white/10 pb-6 md:flex-row md:items-end md:justify-between">
+        <div className="flex flex-col gap-4 border-b border-white/[0.07] pb-6 md:flex-row md:items-end md:justify-between">
           <div>
-            <div className="mb-2 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.22em] text-purple-400">
+            <div className="mb-2 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-purple-400">
               <Users className="h-3.5 w-3.5" />
               <span>Rivalz Core · Player Directory</span>
             </div>
-            <h1 className="font-tight text-3xl font-bold tracking-tight sm:text-5xl">
+            <h1 className="font-minecraft text-3xl font-bold tracking-[-0.01em] sm:text-5xl">
               Registered Players
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-zinc-400">

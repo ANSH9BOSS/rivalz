@@ -300,10 +300,10 @@ const RankedHalftoneBackdropText: React.FC<{
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#E2E6EF';
-      ctx.font = '800 280px "Inter Tight", "Manrope", sans-serif';
-      ctx.fillText('RANKED', canvas.width * 0.5, canvas.height * 0.36);
-      ctx.font = '800 180px "Inter Tight", "Manrope", sans-serif';
-      ctx.fillText('HIERARCHY', canvas.width * 0.5, canvas.height * 0.72);
+      ctx.font = '700 260px "Pixelify Sans", "Silkscreen", monospace';
+      ctx.fillText('RANKED', canvas.width * 0.5, canvas.height * 0.36, canvas.width * 0.9);
+      ctx.font = '700 168px "Pixelify Sans", "Silkscreen", monospace';
+      ctx.fillText('HIERARCHY', canvas.width * 0.5, canvas.height * 0.72, canvas.width * 0.9);
 
       const patCanvas = document.createElement('canvas');
       patCanvas.width = 12;

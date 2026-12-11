@@ -4,6 +4,11 @@ import type {
   CombatEncounterSummary,
   CompetitiveConfigSnapshot,
   CompetitivePolicySnapshot,
+  DiscordChannelSummary,
+  DiscordMessage,
+  DiscordMessagePage,
+  DiscordSyncStatus,
+  GlobalActivityItem,
   GlobalSearchResults,
   HallOfFameBundle,
   HallOfFameEntry,
@@ -20,11 +25,18 @@ import type {
   RankedLeaderboardBundle,
   RegisteredPlayersPage,
   RegisteredTeamsPage,
+  RivalzEventDetail,
+  RivalzEventsPage,
+  ServerHistoryPoint,
   TeamComparisonBundle,
   TeamMemberProfileRef,
   TeamProfileFull,
 } from '../types/rivalzCore';
-import { clampPagination, sanitizeIdentifier } from '../utils/security';
+import {
+  clampPagination,
+  sanitizeDiscordSnowflake,
+  sanitizeIdentifier,
+} from '../utils/security';
 import {
   RIVALZ_API_PATHS,
   RIVALZ_CORE_CONFIG,
@@ -35,7 +47,15 @@ import {
   assembleTeamProfileFromEndpoints,
   validateCompetitiveConfig,
   validateCompetitivePolicy,
+  validateDiscordChannelSummary,
+  validateDiscordChannelsList,
+  validateDiscordMessage,
+  validateDiscordMessagePage,
+  validateDiscordSyncStatus,
   validateEncounterSummary,
+  validateEventDetail,
+  validateEventsPage,
+  validateGlobalActivityItems,
   validateHallOfFameBundle,
   validateIntegrationCapabilities,
   validateLeaderboardPlayersEnvelope,
@@ -44,10 +64,12 @@ import {
   validateRegisteredPlayersPage,
   validateRegisteredTeamsPage,
   validateSearchResultsFromPages,
+  validateServerHistoryPoints,
   validateServerTelemetry,
   validateSkinContract,
   validateStatisticsRegistry,
 } from './rivalzValidators';
+import { OFFICIAL_RIVALZ_CONFIG } from '../config/officialConfig';
 
 interface CacheEntry<T> {
   value: T;
@@ -231,7 +253,10 @@ class RivalzApiClient {
           retryDelayMs = retryMs;
         } else if (!response.ok) {
           lastError = `Backend responded with HTTP ${response.status}.`;
-          if (response.status >= 400 && response.status < 500) {
+          if (
+            (response.status >= 400 && response.status < 500) ||
+            response.status === 501
+          ) {
             return {
               ok: false,
               status: response.status,
@@ -854,26 +879,31 @@ class RivalzApiClient {
       };
     }
 
-    const uuid = await this.resolvePlayerUuid(identifier, signal);
-    if (!uuid) {
-      return {
-        ok: false,
-        status: 'not_found',
-        data: null,
-        errorMessage: `Player "${identifier}" was not found on Rivalz Core.`,
-        meta: this.makeMeta(
-          this.lastKnownRevision,
-          new Date().toISOString(),
-          false,
-          'live-api',
-        ),
-      };
+    const existingFlight = this.inFlight.get(cacheKey) as
+      | Promise<ApiResult<PlayerProfileFull>>
+      | undefined;
+    if (existingFlight) {
+      return this.raceWithAbortSignal(existingFlight, signal);
     }
 
-    const coreRes = await this.fetchRawJson(
-      RIVALZ_API_PATHS.playerProfile(uuid),
-      signal,
-    );
+    const runProfileFetch = async (): Promise<ApiResult<PlayerProfileFull>> => {
+      const uuid = await this.resolvePlayerUuid(identifier);
+      if (!uuid) {
+        return {
+          ok: false,
+          status: 'not_found',
+          data: null,
+          errorMessage: `Player "${identifier}" was not found on Rivalz Core.`,
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'live-api',
+          ),
+        };
+      }
+
+      const coreRes = await this.fetchRawJson(RIVALZ_API_PATHS.playerProfile(uuid));
     if (coreRes.status === 404) {
       return {
         ok: false,
@@ -932,34 +962,19 @@ class RivalzApiClient {
       rivalriesRes,
       policyRes,
     ] = await Promise.allSettled([
-      this.fetchRawJson(RIVALZ_API_PATHS.playerStatistics(uuid, 500, 0), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerCombat(uuid, 25, 0), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerPlaytime(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerAdvancements(uuid, 200, 0), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerRankHistory(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerEloHistory(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerTeamHistory(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerRecords(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerAnalytics(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerCompetitive(uuid), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.playerRivalries(uuid), signal),
-      this.getCompetitivePolicy(signal),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerStatistics(uuid, 500, 0)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerCombat(uuid, 25, 0)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerPlaytime(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerAdvancements(uuid, 200, 0)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerRankHistory(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerEloHistory(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerTeamHistory(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerRecords(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerAnalytics(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerCompetitive(uuid)),
+      this.fetchRawJson(RIVALZ_API_PATHS.playerRivalries(uuid)),
+      this.getCompetitivePolicy(),
     ]);
-
-    if (signal?.aborted) {
-      return {
-        ok: false,
-        status: 'unavailable',
-        data: null,
-        errorMessage: 'Aborted',
-        meta: this.makeMeta(
-          this.lastKnownRevision,
-          new Date().toISOString(),
-          false,
-          'unavailable',
-        ),
-      };
-    }
 
     const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
       r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
@@ -1013,13 +1028,20 @@ class RivalzApiClient {
       revision: rev,
     });
 
-    return {
-      ok: true,
-      status: 'ready',
-      data: assembled,
-      errorMessage: null,
-      meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
+      return {
+        ok: true,
+        status: 'ready',
+        data: assembled,
+        errorMessage: null,
+        meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
+      };
     };
+
+    const sharedPromise = runProfileFetch().finally(() => {
+      this.inFlight.delete(cacheKey);
+    });
+    this.inFlight.set(cacheKey, sharedPromise);
+    return this.raceWithAbortSignal(sharedPromise, signal);
   }
 
   public async getEncounterDetail(
@@ -1109,119 +1131,130 @@ class RivalzApiClient {
       };
     }
 
-    const coreRes = await this.fetchRawJson(
-      RIVALZ_API_PATHS.teamProfile(teamId),
-      signal,
-    );
-    if (coreRes.status === 404) {
-      return {
-        ok: false,
-        status: 'not_found',
-        data: null,
-        errorMessage: `Team "${teamId}" was not found.`,
-        meta: this.makeMeta(
-          this.lastKnownRevision,
-          new Date().toISOString(),
-          false,
-          'live-api',
-        ),
-      };
-    }
-    if (!coreRes.ok) {
-      return {
-        ok: false,
-        status: 'unavailable',
-        data: null,
-        errorMessage: coreRes.errorMessage ?? 'Unable to load team profile.',
-        meta: this.makeMeta(
-          this.lastKnownRevision,
-          new Date().toISOString(),
-          false,
-          'unavailable',
-        ),
-      };
+    const existingTeamFlight = this.inFlight.get(cacheKey) as
+      | Promise<ApiResult<TeamProfileFull>>
+      | undefined;
+    if (existingTeamFlight) {
+      return this.raceWithAbortSignal(existingTeamFlight, signal);
     }
 
-    const [
-      membersRes,
-      statsRes,
-      combatRes,
-      eloHistRes,
-      mhRes,
-      rivalriesRes,
-      analyticsRes,
-      compRes,
-    ] = await Promise.allSettled([
-      this.fetchRawJson(RIVALZ_API_PATHS.teamMembers(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamStatistics(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamCombat(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamEloHistory(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamMembershipHistory(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamRivalries(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamAnalytics(teamId), signal),
-      this.fetchRawJson(RIVALZ_API_PATHS.teamCompetitive(teamId), signal),
-    ]);
+    const runTeamFetch = async (): Promise<ApiResult<TeamProfileFull>> => {
+      const coreRes = await this.fetchRawJson(RIVALZ_API_PATHS.teamProfile(teamId));
+      if (coreRes.status === 404) {
+        return {
+          ok: false,
+          status: 'not_found',
+          data: null,
+          errorMessage: `Team "${teamId}" was not found.`,
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'live-api',
+          ),
+        };
+      }
+      if (!coreRes.ok) {
+        if (cached) {
+          return {
+            ok: true,
+            status: 'stale',
+            data: cached.value,
+            errorMessage: coreRes.errorMessage,
+            meta: this.makeMeta(
+              cached.revision,
+              new Date(cached.fetchedAtMs).toISOString(),
+              true,
+              'live-api',
+            ),
+          };
+        }
+        return {
+          ok: false,
+          status: 'unavailable',
+          data: null,
+          errorMessage: coreRes.errorMessage ?? 'Unable to load team profile.',
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'unavailable',
+          ),
+        };
+      }
 
-    if (signal?.aborted) {
+      const [
+        membersRes,
+        statsRes,
+        combatRes,
+        eloHistRes,
+        mhRes,
+        rivalriesRes,
+        analyticsRes,
+        compRes,
+      ] = await Promise.allSettled([
+        this.fetchRawJson(RIVALZ_API_PATHS.teamMembers(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamStatistics(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamCombat(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamEloHistory(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamMembershipHistory(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamRivalries(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamAnalytics(teamId)),
+        this.fetchRawJson(RIVALZ_API_PATHS.teamCompetitive(teamId)),
+      ]);
+
+      const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
+        r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
+
+      const assembled = assembleTeamProfileFromEndpoints({
+        core: coreRes.data,
+        members: unwrap(membersRes),
+        statistics: unwrap(statsRes),
+        combat: unwrap(combatRes),
+        eloHistory: unwrap(eloHistRes),
+        membershipHistory: unwrap(mhRes),
+        rivalries: unwrap(rivalriesRes),
+        analytics: unwrap(analyticsRes),
+        competitive: unwrap(compRes),
+      });
+
+      if (!assembled) {
+        return {
+          ok: false,
+          status: 'error',
+          data: null,
+          errorMessage: 'Team payload failed validation.',
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'unavailable',
+          ),
+        };
+      }
+
+      const rev = ++this.lastKnownRevision;
+      const now = Date.now();
+      this.cache.set(cacheKey, {
+        value: assembled,
+        fetchedAtMs: now,
+        revision: rev,
+      });
+
       return {
-        ok: false,
-        status: 'unavailable',
-        data: null,
-        errorMessage: 'Aborted',
-        meta: this.makeMeta(
-          this.lastKnownRevision,
-          new Date().toISOString(),
-          false,
-          'unavailable',
-        ),
+        ok: true,
+        status: 'ready',
+        data: assembled,
+        errorMessage: null,
+        meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
       };
-    }
-
-    const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
-      r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
-
-    const assembled = assembleTeamProfileFromEndpoints({
-      core: coreRes.data,
-      members: unwrap(membersRes),
-      statistics: unwrap(statsRes),
-      combat: unwrap(combatRes),
-      eloHistory: unwrap(eloHistRes),
-      membershipHistory: unwrap(mhRes),
-      rivalries: unwrap(rivalriesRes),
-      analytics: unwrap(analyticsRes),
-      competitive: unwrap(compRes),
-    });
-
-    if (!assembled) {
-      return {
-        ok: false,
-        status: 'error',
-        data: null,
-        errorMessage: 'Team payload failed validation.',
-        meta: this.makeMeta(
-          this.lastKnownRevision,
-          new Date().toISOString(),
-          false,
-          'unavailable',
-        ),
-      };
-    }
-
-    const rev = ++this.lastKnownRevision;
-    const now = Date.now();
-    this.cache.set(cacheKey, {
-      value: assembled,
-      fetchedAtMs: now,
-      revision: rev,
-    });
-
-    return {
-      ok: true,
-      status: 'ready',
-      data: assembled,
-      errorMessage: null,
-      meta: this.makeMeta(rev, new Date(now).toISOString(), false, 'live-api'),
     };
+
+    const sharedTeamPromise = runTeamFetch().finally(() => {
+      this.inFlight.delete(cacheKey);
+    });
+    this.inFlight.set(cacheKey, sharedTeamPromise);
+    return this.raceWithAbortSignal(sharedTeamPromise, signal);
   }
 
   /**
@@ -1830,6 +1863,207 @@ class RivalzApiClient {
       ),
     };
   }
+
+  public async getServerHistory(
+    hours = 24,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<ServerHistoryPoint[]>> {
+    return this.fetchWithRetry(
+      `server:history:${hours}`,
+      RIVALZ_API_PATHS.serverHistory(hours),
+      validateServerHistoryPoints,
+      { signal, bypassCache, ttlMs: 30_000 },
+    );
+  }
+
+  public async getGlobalActivity(
+    category = 'all',
+    limit = 50,
+    offset = 0,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<GlobalActivityItem[]>> {
+    return this.fetchWithRetry(
+      `activity:${category}:${limit}:${offset}`,
+      RIVALZ_API_PATHS.activityFeed(category, limit, offset),
+      validateGlobalActivityItems,
+      { signal, bypassCache, ttlMs: 12_000 },
+    );
+  }
+
+  public async getEvents(
+    status?: string,
+    limit = 40,
+    offset = 0,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<RivalzEventsPage>> {
+    return this.fetchWithRetry(
+      `events:list:${status || 'all'}:${limit}:${offset}`,
+      RIVALZ_API_PATHS.events(status, limit, offset),
+      validateEventsPage,
+      { signal, bypassCache, ttlMs: 15_000 },
+    );
+  }
+
+  public async getEventDetail(
+    eventId: string,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<RivalzEventDetail>> {
+    const cleanId = sanitizeIdentifier(eventId);
+    if (!cleanId) {
+      return {
+        ok: false,
+        status: 'not_found',
+        data: null,
+        errorMessage: 'Invalid event identifier.',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+    return this.fetchWithRetry(
+      `events:detail:${cleanId}`,
+      RIVALZ_API_PATHS.eventDetail(cleanId),
+      validateEventDetail,
+      { signal, bypassCache, ttlMs: 15_000 },
+    );
+  }
+
+  public invalidateDiscordCaches(channelId?: string): void {
+    if (!channelId) {
+      this.invalidateCache('discord:');
+      return;
+    }
+    this.invalidateCache(`discord:messages:${channelId}`);
+    this.invalidateCache(`discord:pins:${channelId}`);
+    this.invalidateCache(`discord:channel:${channelId}`);
+    this.invalidateCache('discord:search:');
+  }
+
+  public async getDiscordStatus(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<DiscordSyncStatus>> {
+    return this.fetchWithRetry(
+      'discord:status',
+      RIVALZ_API_PATHS.discord.status,
+      validateDiscordSyncStatus,
+      { signal, bypassCache, ttlMs: 15_000 },
+    );
+  }
+
+  public async getDiscordChannels(
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<DiscordChannelSummary[]>> {
+    return this.fetchWithRetry(
+      'discord:channels',
+      RIVALZ_API_PATHS.discord.channels,
+      validateDiscordChannelsList,
+      { signal, bypassCache, ttlMs: 20_000 },
+    );
+  }
+
+  public async getDiscordChannel(
+    channelId: string,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<DiscordChannelSummary>> {
+    const cleanId =
+      sanitizeDiscordSnowflake(channelId) ||
+      OFFICIAL_RIVALZ_CONFIG.discord.initialAuthorizedChannelId;
+    return this.fetchWithRetry(
+      `discord:channel:${cleanId}`,
+      RIVALZ_API_PATHS.discord.channel(cleanId),
+      validateDiscordChannelSummary,
+      { signal, bypassCache, ttlMs: 20_000 },
+    );
+  }
+
+  public async getDiscordChannelMessages(
+    channelId: string,
+    before?: string | null,
+    limit = 50,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<DiscordMessagePage>> {
+    const cleanId =
+      sanitizeDiscordSnowflake(channelId) ||
+      OFFICIAL_RIVALZ_CONFIG.discord.initialAuthorizedChannelId;
+    const cleanBefore = before ? sanitizeDiscordSnowflake(before) || null : null;
+    return this.fetchWithRetry(
+      `discord:messages:${cleanId}:${cleanBefore ?? 'latest'}:${limit}`,
+      RIVALZ_API_PATHS.discord.channelMessages(cleanId, cleanBefore, limit),
+      validateDiscordMessagePage,
+      { signal, bypassCache, ttlMs: 10_000 },
+    );
+  }
+
+  public async getDiscordChannelPins(
+    channelId: string,
+    signal?: AbortSignal,
+    bypassCache = false,
+  ): Promise<ApiResult<DiscordMessage[]>> {
+    const cleanId =
+      sanitizeDiscordSnowflake(channelId) ||
+      OFFICIAL_RIVALZ_CONFIG.discord.initialAuthorizedChannelId;
+    return this.fetchWithRetry(
+      `discord:pins:${cleanId}`,
+      RIVALZ_API_PATHS.discord.channelPins(cleanId),
+      (raw) => {
+        const page = validateDiscordMessagePage(
+          Array.isArray(raw) ? { messages: raw } : raw,
+        );
+        return page ? page.messages : null;
+      },
+      { signal, bypassCache, ttlMs: 15_000 },
+    );
+  }
+
+  public async searchDiscordMessages(
+    query: string,
+    channelId?: string | null,
+    limit = 30,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<DiscordMessage[]>> {
+    const cleaned = query.trim();
+    if (!cleaned) {
+      return {
+        ok: true,
+        status: 'ready',
+        data: [],
+        errorMessage: null,
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'live-api',
+        ),
+      };
+    }
+    const cleanChannel = channelId ? sanitizeDiscordSnowflake(channelId) || null : null;
+    return this.fetchWithRetry(
+      `discord:search:${cleanChannel ?? 'all'}:${cleaned.toLowerCase()}:${limit}`,
+      RIVALZ_API_PATHS.discord.search(cleaned, cleanChannel, limit),
+      (raw) => {
+        if (Array.isArray(raw)) {
+          return raw
+            .map(validateDiscordMessage)
+            .filter((m): m is DiscordMessage => m !== null);
+        }
+        const page = validateDiscordMessagePage(raw);
+        return page ? page.messages : null;
+      },
+      { signal, ttlMs: 10_000 },
+    );
+  }
 }
 
 export const rivalzApiClient = new RivalzApiClient();
+

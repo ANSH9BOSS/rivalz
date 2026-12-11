@@ -361,7 +361,7 @@ export const CinematicTransitionEngine: React.FC = () => {
         }
 
         const spec = TRANSITION_VISUALS[kind] || TRANSITION_VISUALS.luxury;
-        const speed = isMobile ? 0.82 : 1;
+        const speed = isMobile ? 0.36 : 0.42;
 
         return new Promise((resolve) => {
           const pA = panelARef.current;
@@ -777,7 +777,7 @@ export const CinematicTransitionEngine: React.FC = () => {
         }
 
         const spec = TRANSITION_VISUALS[kind] || TRANSITION_VISUALS.luxury;
-        const speed = isMobile ? 0.82 : 1;
+        const speed = isMobile ? 0.38 : 0.45;
 
         return new Promise((resolve) => {
           const pA = panelARef.current;

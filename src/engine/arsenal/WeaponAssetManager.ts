@@ -12,7 +12,7 @@ import {
   type WeaponPresentationUniforms,
 } from './WeaponShaderLibrary';
 
-export const MAX_SURFACE_SAMPLES = 11000;
+export const MAX_SURFACE_SAMPLES = 3200;
 const MAX_CACHED_MASTERS = 14;
 const SHARED_GLTF_LOADER = new GLTFLoader();
 const SCRATCH_COLOR = new THREE.Color();
@@ -1071,7 +1071,7 @@ class WeaponAssetManagerClass {
           const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 3.1 + layer.phaseOffset);
           layer.material.emissive.copy(SCRATCH_COLOR);
           layer.material.emissiveIntensity =
-            layer.baseEmissiveIntensity * 0.45 + pulse * 0.42;
+            layer.baseEmissiveIntensity * 0.35 + pulse * 0.24;
         }
       }
     };

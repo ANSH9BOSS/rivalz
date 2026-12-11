@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { WeaponFractureMotionParams } from '../../data/arsenalProfilesRegistry';
 import type { SurfaceFragmentCloud } from './WeaponAssetManager';
 
-export const FRACTURE_POOL_CAPACITY = 11000;
+export const FRACTURE_POOL_CAPACITY = 3200;
 
 const FRACTURE_VERTEX_SHADER = /* glsl */ `
   attribute vec3 aStartPos;
@@ -162,10 +162,10 @@ const FRACTURE_VERTEX_SHADER = /* glsl */ `
       }
 
       basePos += disp;
-      boxScale *= (0.35 + env * 1.15);
-      vEmissivePeak = env * 0.68;
+      boxScale *= (0.32 + env * 0.92);
+      vEmissivePeak = env * 0.48;
       // Clean fade in/out right near endpoints so voxel burst seamlessly leaves solid GLB mesh
-      alpha = smoothstep(0.0, 0.12, burst);
+      alpha = smoothstep(0.0, 0.14, burst) * 0.84;
     }
 
     vec3 localVertex = position * boxScale;
@@ -411,7 +411,7 @@ export function createRealityFractureEngine(): RealityFractureResources {
     u.uVerticalLift.value = params.fracture.verticalLift;
     u.uSnappingSharpness.value = params.fracture.snappingSharpness;
     u.uTurbulenceFreq.value = params.fracture.turbulenceFreq;
-    u.uPixelSize.value = params.isArrivalMode ? 0.029 : 0.022;
+    u.uPixelSize.value = params.isArrivalMode ? 0.024 : 0.018;
     (u.uAccentColor.value as THREE.Color).set(params.accentHex);
     (u.uGlowColor.value as THREE.Color).set(params.glowHex);
     u.uIsArrivalMode.value = params.isArrivalMode ? 1 : 0;

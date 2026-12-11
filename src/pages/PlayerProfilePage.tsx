@@ -465,7 +465,7 @@ export const PlayerProfilePage: React.FC = () => {
   }, [profile]);
 
   return (
-    <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
+    <div className="min-h-screen bg-[#07060A] px-4 pt-24 pb-20 text-zinc-100 sm:px-8">
       <div className="mx-auto max-w-7xl space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -532,7 +532,7 @@ export const PlayerProfilePage: React.FC = () => {
             {/* Hero Identity Header + 3D Character */}
             <section
               aria-label="Player Identity Summary"
-              className="grid grid-cols-1 gap-8 border-t border-b border-white/[0.1] bg-[#000000] py-7 lg:grid-cols-12"
+              className="grid grid-cols-1 gap-8 border-t border-b border-white/[0.08] bg-[#07060A] py-7 lg:grid-cols-12"
               style={{ borderTop: `1.5px solid ${accentTheme.hex}` }}
             >
               <div className="space-y-3 lg:col-span-4">
@@ -685,7 +685,7 @@ export const PlayerProfilePage: React.FC = () => {
                     )}
                   </div>
 
-                  <h1 className="mt-2 font-tight text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
+                  <h1 className="mt-2 font-minecraft text-4xl font-bold tracking-[-0.01em] text-white sm:text-5xl">
                     {profile.username}
                   </h1>
 

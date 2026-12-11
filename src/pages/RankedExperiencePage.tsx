@@ -774,7 +774,7 @@ export const RankedExperiencePage: React.FC = () => {
               ref={arrivalTitleRef}
               data-interactive-typo="true"
               data-motion-fragment-text="true"
-              className="font-display text-3xl sm:text-5xl font-bold tracking-[0.22em] text-[#E2E6EF] uppercase will-change-transform"
+              className="font-minecraft text-3xl sm:text-5xl font-bold tracking-[0.06em] text-[#E2E6EF] uppercase will-change-transform"
             >
               RANKED SMP
             </p>

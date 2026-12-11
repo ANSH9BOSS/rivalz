@@ -150,10 +150,10 @@ export const CinematicLoader: React.FC = () => {
         return () => window.clearTimeout(t);
       }
 
-      const beat = isFast ? 0.04 : 0.12;
-      const sweepDur = isFast ? 0.22 : 0.42;
-      const revealDur = isFast ? 0.24 : 0.48;
-      const ceilingMs = Math.round((beat + Math.max(sweepDur, revealDur) + 0.25) * 1000);
+      const beat = isFast ? 0.01 : 0.04;
+      const sweepDur = isFast ? 0.16 : 0.24;
+      const revealDur = isFast ? 0.18 : 0.28;
+      const ceilingMs = Math.round((beat + Math.max(sweepDur, revealDur) + 0.12) * 1000);
       const revealCeiling = window.setTimeout(() => {
         finalizeComplete();
       }, ceilingMs);
@@ -200,7 +200,7 @@ export const CinematicLoader: React.FC = () => {
             playSfx('intro-enter');
           },
           undefined,
-          beat + sweepDur * 0.55,
+          beat + sweepDur * 0.5,
         );
     },
     [
@@ -247,9 +247,13 @@ export const CinematicLoader: React.FC = () => {
     runRevealSequence(true);
   }, [continueRecoveryToken, runRevealSequence]);
 
-  // Deterministic Loading Engine Pipeline (re-runs on mount or explicit Retry)
+  // Fast non-blocking entry reveal (subpages bypass completely; Home reveals within ~300ms)
   useEffect(() => {
     if (completedRef.current) return;
+    if (!isHomeEntry) {
+      finalizeComplete();
+      return;
+    }
 
     const runId = ++runIdRef.current;
     abortRef.current?.abort();
@@ -259,202 +263,52 @@ export const CinematicLoader: React.FC = () => {
     killActiveTimeline();
 
     const isReduced = capabilities.reducedMotion;
-    const isMobile = capabilities.isMobileViewport;
-    const speedFactor = isMobile ? 0.8 : 1.0;
-    const fastMode = isReturningVisitor && isHomeEntry;
+    const fastMode = isReturningVisitor;
 
-    introProgressRef.current = isHomeEntry ? (fastMode ? 0.54 : 0.02) : 1;
-    awakeningBeamRef.current = fastMode ? 1 : 0;
+    introProgressRef.current = fastMode ? 0.64 : 0.25;
+    awakeningBeamRef.current = 1;
     shaderSweepRef.current = 0;
-    heroEmergeRef.current = isHomeEntry ? 0 : 1;
-    setHudVisible(true);
+    heroEmergeRef.current = 0;
+    setHudVisible(!fastMode && !isReduced);
 
     const isStale = () => runId !== runIdRef.current || controller.signal.aborted;
 
     const executePipeline = async () => {
-      // 1. BOOT -> INITIALIZING + Stage 01 Awakening (on Home)
       setLoadingState('INITIALIZING');
-      setStatusLabel('INITIALIZING EXPERIENCE');
-      setLoadingPercent(isReduced ? 20 : 6);
+      setStatusLabel('READY');
+      setLoadingPercent(100);
 
-      if (isHomeEntry && !isReduced) {
-        playSfx('intro-awakening');
-        const awakeTl = gsap.timeline();
-        activeTlRef.current = awakeTl;
-        awakeTl
-          .to(
-            awakeningBeamRef,
-            {
-              current: 1,
-              duration: (fastMode ? 0.14 : 0.42) * speedFactor,
-              ease: 'power2.inOut',
-            },
-            0,
-          )
-          .to(
-            introProgressRef,
-            {
-              current: fastMode ? 0.68 : 0.24,
-              duration: (fastMode ? 0.14 : 0.42) * speedFactor,
-              ease: 'power2.out',
-              onUpdate: () => {
-                if (isStaticVisualRef.current) {
-                  setStaticRevealRatio(introProgressRef.current);
-                }
-              },
-            },
-            0,
-          );
+      // Warm initial Home assets silently in background; race against a tight ceiling
+      await Promise.race([
+        assetPreloader.preloadInitialEntry(entryPath, {
+          signal: controller.signal,
+          essentialTimeoutMs: 400,
+          optionalTimeoutMs: 400,
+          maxRetries: 0,
+        }),
+        new Promise<void>((resolve) =>
+          window.setTimeout(resolve, isReduced ? 20 : fastMode ? 60 : 180),
+        ),
+      ]);
+
+      if (isStale()) return;
+
+      // Wait briefly only if first-frame WebGL materials aren't marked ready yet
+      if (!isReduced && !isStaticVisualRef.current && !scenePrepRef.current.materialsReady) {
         await new Promise<void>((resolve) => {
-          awakeTl.eventCallback('onComplete', () => resolve());
-        });
-      } else {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, isReduced ? 10 : 40));
-      }
-
-      if (isStale()) return;
-
-      // 2. ASSET_LOADING + Stage 02 Materialization tracking real tasks
-      setLoadingState('ASSET_LOADING');
-      setStatusLabel('LOADING WORLD ASSETS');
-      setLoadingPercent(18);
-
-      const preloadResult = await assetPreloader.preloadInitialEntry(entryPath, {
-        signal: controller.signal,
-        essentialTimeoutMs: 4200,
-        optionalTimeoutMs: 2200,
-        maxRetries: 2,
-        onProgress: (loaded, total) => {
-          if (isStale()) return;
-          const ratio = total > 0 ? loaded / total : 1;
-          const pct = 18 + ratio * 44; // [18% .. 62%] real asset progress
-          setLoadingPercent(pct);
-
-          if (isHomeEntry && !isReduced) {
-            const targetRecon = fastMode ? 0.74 : 0.24 + ratio * 0.36;
-            gsap.to(introProgressRef, {
-              current: Math.max(introProgressRef.current, targetRecon),
-              duration: 0.22 * speedFactor,
-              ease: 'power2.out',
-              overwrite: true,
-              onUpdate: () => {
-                if (isStaticVisualRef.current) {
-                  setStaticRevealRatio(introProgressRef.current);
-                }
-              },
-            });
-          }
-        },
-      });
-
-      if (isStale()) return;
-
-      if (preloadResult.failedOptionalCount > 0) {
-        console.warn(
-          `[CinematicLoader] ${preloadResult.failedOptionalCount} optional asset(s) failed to preload cleanly; continuing with fallback surface.`,
-        );
-      }
-
-      if (preloadResult.essentialFailed) {
-        setErrorDetail(
-          `Could not verify required resources (${preloadResult.failedEssentialUrls.join(', ')}).`,
-        );
-        setStatusLabel('RECOVERY REQUIRED');
-        setLoadingState('ERROR');
-        return;
-      }
-
-      // 3. SCENE_PREPARATION (Materials -> Shaders -> Establishing Scene)
-      setLoadingState('SCENE_PREPARATION');
-
-      const waitForSubstage = (
-        label: LoadingStatusLabel,
-        targetPct: number,
-        targetIntroP: number,
-        predicate: () => boolean,
-        maxWaitMs: number,
-      ) =>
-        new Promise<void>((resolve) => {
-          if (isStale()) {
-            resolve();
-            return;
-          }
-          setStatusLabel(label);
-          setLoadingPercent(targetPct);
-
-          if (isHomeEntry && !isReduced) {
-            gsap.to(introProgressRef, {
-              current: Math.max(introProgressRef.current, targetIntroP),
-              duration: (fastMode ? 0.1 : 0.24) * speedFactor,
-              ease: 'power2.out',
-              overwrite: true,
-              onUpdate: () => {
-                if (isStaticVisualRef.current) {
-                  setStaticRevealRatio(introProgressRef.current);
-                }
-              },
-            });
-          }
-
-          if (predicate()) {
-            if (isReduced) {
-              resolve();
-              return;
-            }
-            window.setTimeout(resolve, fastMode ? 12 : 85);
-            return;
-          }
-
           const startedAt = performance.now();
+          const maxWait = fastMode ? 100 : 220;
           const poll = window.setInterval(() => {
-            if (isStale()) {
-              window.clearInterval(poll);
-              resolve();
-              return;
-            }
-            if (predicate() || performance.now() - startedAt >= maxWaitMs) {
+            if (isStale() || scenePrepRef.current.materialsReady || performance.now() - startedAt >= maxWait) {
               window.clearInterval(poll);
               resolve();
             }
-          }, 28);
+          }, 20);
         });
-
-      const prepLimit = isReduced ? 150 : fastMode ? 420 : 950;
-      const compLimit = isReduced ? 150 : prepLimit + 250;
-
-      await waitForSubstage(
-        'PREPARING MATERIALS',
-        72,
-        0.64,
-        () => !isHomeEntry || isStaticVisualRef.current || scenePrepRef.current.materialsReady,
-        prepLimit,
-      );
-      if (isStale()) return;
-
-      if (isHomeEntry && !isReduced) {
-        playSfx('intro-assemble');
       }
 
-      await waitForSubstage(
-        'COMPILING SHADERS',
-        84,
-        0.74,
-        () => !isHomeEntry || isStaticVisualRef.current || scenePrepRef.current.shadersCompiled,
-        compLimit,
-      );
       if (isStale()) return;
-
-      await waitForSubstage(
-        'ESTABLISHING SCENE',
-        94,
-        0.8,
-        () => !isHomeEntry || isStaticVisualRef.current || scenePrepRef.current.atlasReady,
-        prepLimit,
-      );
-      if (isStale()) return;
-
-      // 4. READY -> Stage 04 CINEMATIC_REVEAL -> COMPLETE
-      runRevealSequence(fastMode || !isHomeEntry);
+      runRevealSequence(true);
     };
 
     void executePipeline();
@@ -466,17 +320,15 @@ export const CinematicLoader: React.FC = () => {
   }, [
     retryToken,
     awakeningBeamRef,
-    capabilities.isMobileViewport,
     capabilities.reducedMotion,
     entryPath,
+    finalizeComplete,
     heroEmergeRef,
     introProgressRef,
     isHomeEntry,
     isReturningVisitor,
     killActiveTimeline,
-    playSfx,
     runRevealSequence,
-    setErrorDetail,
     setLoadingPercent,
     setLoadingState,
     setStatusLabel,
@@ -605,10 +457,7 @@ export const CinematicLoader: React.FC = () => {
                 >
                   {theme.eyebrow}
                 </p>
-                <p
-                  className="text-2xl md:text-3xl tracking-[0.04em] uppercase text-[#F1EEF5]"
-                  style={{ fontFamily: "'Anton', var(--font-display)" }}
-                >
+                <p className="font-minecraft text-2xl md:text-3xl font-bold tracking-[0.02em] text-[#F5F3F8]">
                   {theme.title}
                 </p>
               </div>
@@ -657,42 +506,9 @@ export const CinematicLoader: React.FC = () => {
           className="relative z-20 flex flex-col items-center gap-3 w-full max-w-[340px]"
         >
           {!isError ? (
-            <>
-              <p className="font-mono-tech text-[10px] tracking-[0.26em] uppercase text-[#8D8996]">
-                {isHomeEntry ? 'BUILT FOR RIVALS.' : theme.title}
-              </p>
-
-              {/* Thin Horizontal Progress Line */}
-              <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={loadingPercent}
-                aria-label="Initialization progress"
-                className="w-[min(68vw,260px)] h-[2px] bg-white/10 overflow-hidden"
-              >
-                <div
-                  className="h-full w-full origin-left transition-transform duration-150 ease-out"
-                  style={{
-                    backgroundColor: theme.accent,
-                    transform: `scaleX(${Math.max(0.02, loadingPercent / 100)})`,
-                  }}
-                />
-              </div>
-
-              {/* Real Initialization Task Label + Exact Percentage */}
-              <div className="flex items-center justify-between w-[min(68vw,260px)] font-mono-tech text-[10px] tracking-[0.16em] uppercase">
-                <span className="text-[#A8A3B5]" data-testid="loader-status-label">
-                  {statusLabel}
-                </span>
-                <span
-                  className="text-[#F1EEF5] tabular-nums"
-                  data-testid="loader-percent"
-                >
-                  {loadingPercent}%
-                </span>
-              </div>
-            </>
+            <p className="font-mono-tech text-[10px] tracking-[0.26em] uppercase text-[#8D8996]">
+              {isHomeEntry ? 'BUILT FOR RIVALS.' : theme.title}
+            </p>
           ) : (
             /* Accessible Recovery Controls when Essential Resources Fail */
             <div

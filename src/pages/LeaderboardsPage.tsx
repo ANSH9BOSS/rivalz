@@ -245,6 +245,11 @@ export const LeaderboardsPage: React.FC = () => {
   const wheelAccumRef = useRef(0);
   const wheelLockUntilRef = useRef(0);
   const touchSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const userNavSeqRef = useRef(0);
+  const [userNavSeq, setUserNavSeq] = useState(0);
+  const wsResyncTimerRef = useRef<number | null>(null);
+  const teamFetchedAtRef = useRef<Record<string, number>>({});
+  const teamProfileCacheRef = useRef<Record<string, TeamProfileFull>>({});
 
   const mapRegisteredTeamToEntry = useCallback(
     (t: RegisteredTeamSummary, idx: number): LeaderboardTeamEntry => {
@@ -390,31 +395,191 @@ export const LeaderboardsPage: React.FC = () => {
     return () => ctrl.abort();
   }, [category, fetchLeaderboard, updatePreservedState]);
 
-  // Real-time WebSocket reconciliation + 30s passive REST sync while visible
+  // Real-time WebSocket surgical patching + coalesced REST reconciliation
   useEffect(() => {
+    const scheduleResync = (delayMs = 400) => {
+      if (wsResyncTimerRef.current !== null) {
+        window.clearTimeout(wsResyncTimerRef.current);
+      }
+      wsResyncTimerRef.current = window.setTimeout(() => {
+        wsResyncTimerRef.current = null;
+        rivalzApiClient.invalidateCache('lb:');
+        void fetchLeaderboard(category, true);
+      }, delayMs);
+    };
+
     const unsubState = rivalzWsClient.subscribeState((s) => setWsState(s));
     const unsubEvents = rivalzWsClient.subscribeEvents((ev) => {
-      if (
-        ev.type === 'ranked_update' ||
-        ev.type === 'elo_update' ||
-        ev.type === 'team_elo_update' ||
-        ev.type === 'team_membership' ||
-        ev.type === 'player_presence' ||
-        ev.type === 'revision_gap'
-      ) {
-        rivalzApiClient.invalidateCache('lb:');
+      if (ev.type === 'player_presence') {
+        const targetUuid = ev.payload.uuid.toLowerCase();
+        setPlayerEntries((prev) =>
+          prev.map((p) =>
+            p.uuid.toLowerCase() === targetUuid
+              ? { ...p, online: ev.payload.online }
+              : p,
+          ),
+        );
+        setActiveTeamProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                roster: prev.roster.map((m) =>
+                  m.uuid.toLowerCase() === targetUuid
+                    ? { ...m, online: ev.payload.online }
+                    : m,
+                ),
+              }
+            : prev,
+        );
+        return;
+      }
+
+      if (ev.type === 'elo_update') {
+        const targetUuid = ev.payload.uuid.toLowerCase();
+        setPlayerEntries((prev) => {
+          const exists = prev.some((p) => p.uuid.toLowerCase() === targetUuid);
+          if (!exists) {
+            scheduleResync(450);
+            return prev;
+          }
+          const updated = prev.map((p) =>
+            p.uuid.toLowerCase() === targetUuid
+              ? {
+                  ...p,
+                  playerElo: ev.payload.newElo,
+                  division: ev.payload.division ?? p.division,
+                }
+              : p,
+          );
+          if (category === 'elo') {
+            updated.sort((a, b) => (b.playerElo ?? -Infinity) - (a.playerElo ?? -Infinity));
+            return updated.map((p, idx) => ({ ...p, position: idx + 1 }));
+          }
+          return updated;
+        });
+        return;
+      }
+
+      if (ev.type === 'team_elo_update') {
+        const targetTeamId = ev.payload.teamId.toLowerCase();
+        let matched = false;
+        setTeamEntries((prev) => {
+          const exists = prev.some((t) => t.teamId.toLowerCase() === targetTeamId);
+          if (!exists) return prev;
+          matched = true;
+          const updated = prev.map((t) =>
+            t.teamId.toLowerCase() === targetTeamId
+              ? {
+                  ...t,
+                  teamElo: ev.payload.newTeamElo,
+                  division: ev.payload.division ?? t.division,
+                }
+              : t,
+          );
+          if (category === 'team_elo') {
+            updated.sort((a, b) => (b.teamElo ?? -Infinity) - (a.teamElo ?? -Infinity));
+            return updated.map((t, idx) => ({ ...t, position: idx + 1 }));
+          }
+          return updated;
+        });
+        setDirectoryTeams((prev) =>
+          prev.map((t) =>
+            t.teamId.toLowerCase() === targetTeamId
+              ? {
+                  ...t,
+                  teamElo: ev.payload.newTeamElo,
+                  division: ev.payload.division ?? t.division,
+                }
+              : t,
+          ),
+        );
+        setTeamProfileCache((prev) => {
+          const existing = prev[ev.payload.teamId];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            [ev.payload.teamId]: {
+              ...existing,
+              teamElo: ev.payload.newTeamElo,
+              division: ev.payload.division ?? existing.division,
+            },
+          };
+        });
+        if (!matched && category === 'team_elo') {
+          scheduleResync(450);
+        }
+        return;
+      }
+
+      if (ev.type === 'ranked_update') {
+        const targetUuid = ev.payload.uuid.toLowerCase();
+        const toPos = ev.payload.toPosition;
+        setPlayerEntries((prev) => {
+          const exists = prev.some((p) => p.uuid.toLowerCase() === targetUuid);
+          if (!exists) {
+            scheduleResync(400);
+            return prev;
+          }
+          const updated = prev.map((p) =>
+            p.uuid.toLowerCase() === targetUuid
+              ? {
+                  ...p,
+                  rankedPosition: toPos,
+                  position: category === 'ranked' ? toPos : p.position,
+                }
+              : p,
+          );
+          if (category === 'ranked') {
+            updated.sort((a, b) => a.position - b.position);
+          }
+          return updated;
+        });
+        setRankedSlots((prev) => {
+          if (prev.length === 0) return prev;
+          const prevHolder = prev.find((s) => s.holderUuid?.toLowerCase() === targetUuid);
+          return prev.map((s) => {
+            if (s.position === toPos) {
+              return {
+                ...s,
+                occupied: true,
+                holderUuid: ev.payload.uuid,
+                holderUsername: ev.payload.username,
+                skin: prevHolder?.skin ?? s.skin,
+              };
+            }
+            if (s.holderUuid?.toLowerCase() === targetUuid) {
+              return {
+                ...s,
+                occupied: false,
+                holderUuid: null,
+                holderUsername: null,
+              };
+            }
+            return s;
+          });
+        });
+        return;
+      }
+
+      if (ev.type === 'team_membership' || ev.type === 'revision_gap') {
         rivalzApiClient.invalidateCache('team-full:');
         rivalzApiClient.invalidateCache('team:members:');
-        void fetchLeaderboard(category, true);
+        teamFetchedAtRef.current = {};
+        scheduleResync(350);
       }
     });
+
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void fetchLeaderboard(category, true);
       }
-    }, 30_000);
+    }, 60_000);
     return () => {
       window.clearInterval(timer);
+      if (wsResyncTimerRef.current !== null) {
+        window.clearTimeout(wsResyncTimerRef.current);
+        wsResyncTimerRef.current = null;
+      }
       unsubState();
       unsubEvents();
     };
@@ -591,16 +756,20 @@ export const LeaderboardsPage: React.FC = () => {
 
   const activeEntry = dominionEntries[safeIndex] ?? null;
 
-  // Keep active row scrolled inside right standings column
+  // Keep active row scrolled inside right standings column ONLY on explicit user navigation
   useEffect(() => {
-    if (inspecting || showStandingsDrawer || !activeEntry) return;
+    if (userNavSeq === 0 || inspecting || showStandingsDrawer || !activeEntry) return;
     const rowEl = dirRowRefs.current[activeEntry.key];
     if (rowEl) {
       rowEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
-  }, [activeEntry, inspecting, showStandingsDrawer, category, rankedViewMode]);
+  }, [userNavSeq, activeEntry, inspecting, showStandingsDrawer]);
 
-  // Hydrate full team roster & member skins when a team is selected
+  useEffect(() => {
+    teamProfileCacheRef.current = teamProfileCache;
+  }, [teamProfileCache]);
+
+  // Hydrate full team roster & member skins when a team is selected (cached cleanly across switches)
   useEffect(() => {
     if (!activeEntry || activeEntry.kind !== 'team') {
       setActiveTeamProfile(null);
@@ -608,11 +777,16 @@ export const LeaderboardsPage: React.FC = () => {
     }
 
     const teamId = activeEntry.entry.teamId;
-    const cached = teamProfileCache[teamId] ?? null;
+    const cached = teamProfileCacheRef.current[teamId] ?? null;
     if (cached) {
       setActiveTeamProfile(cached);
     } else {
       setActiveTeamProfile(null);
+    }
+
+    const lastFetched = teamFetchedAtRef.current[teamId] ?? 0;
+    if (cached && Date.now() - lastFetched < 25_000) {
+      return;
     }
 
     const ctrl = new AbortController();
@@ -625,6 +799,7 @@ export const LeaderboardsPage: React.FC = () => {
 
         if (profileRes.ok && profileRes.data) {
           const profile = profileRes.data;
+          teamFetchedAtRef.current[teamId] = Date.now();
           setActiveTeamProfile(profile);
           setTeamProfileCache((prev) => ({ ...prev, [teamId]: profile }));
 
@@ -667,7 +842,6 @@ export const LeaderboardsPage: React.FC = () => {
       cancelled = true;
       ctrl.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeEntry?.kind, activeEntry?.key]);
 
   const activeTeamRoster = useMemo(() => {
@@ -692,6 +866,8 @@ export const LeaderboardsPage: React.FC = () => {
       setSelectedKey(target.key);
       setSelectedVacantRank(null);
       setFocusedMemberUuid(null);
+      userNavSeqRef.current += 1;
+      setUserNavSeq(userNavSeqRef.current);
       playSfx('click');
       if (typeof openInspect === 'boolean') {
         setInspecting(openInspect);
@@ -723,6 +899,8 @@ export const LeaderboardsPage: React.FC = () => {
     setRankedViewMode('holders');
     setShowTeamRosterModal(false);
     setSelectedKey(null);
+    userNavSeqRef.current += 1;
+    setUserNavSeq(userNavSeqRef.current);
     setIsCharacterRotated(false);
     setCameraPreset('hero');
     setZoomFactor(1);
@@ -1275,32 +1453,8 @@ export const LeaderboardsPage: React.FC = () => {
   return (
     <div
       onWheel={handleStageWheel}
-      className="relative min-h-[100dvh] w-full overflow-x-clip bg-[#000000] text-[#F4F2F7] lg:h-[100dvh] lg:overflow-hidden"
+      className="relative min-h-[100dvh] w-full overflow-x-clip bg-[#07060A] text-[#F5F3F8] lg:h-[100dvh] lg:overflow-hidden"
     >
-      {/* LAYER 1: Oversized Editorial Rank Typography positioned cleanly BEHIND the 3D Minecraft character (desktop) */}
-      {activeEntry && !selectedVacantRank && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[1] hidden items-center justify-center overflow-hidden select-none lg:flex"
-        >
-          <MaskedSlideText
-            textKey={`bg-rank-${activeEntry.key}-${category}`}
-            direction={direction}
-            reducedMotion={reduced}
-          >
-            <div
-              className="font-display text-[22vw] font-extrabold leading-[0.82] tracking-[-0.06em] tabular-nums"
-              style={{
-                color: rankAccent,
-                opacity: inspecting ? 0.04 : 0.075,
-              }}
-            >
-              {String(activeEntry.rank).padStart(2, '0')}
-            </div>
-          </MaskedSlideText>
-        </div>
-      )}
-
       {/* TOP: Minimal Category Navigation & Utility Links */}
       <header
         className={`relative z-20 mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 pt-[calc(72px+var(--safe-top))] transition-opacity duration-200 sm:px-6 md:px-10 lg:px-14 lg:pt-[84px] ${
@@ -1308,8 +1462,8 @@ export const LeaderboardsPage: React.FC = () => {
         }`}
       >
         <div className="flex flex-wrap items-center gap-4 lg:gap-9">
-          <span className="hidden sm:inline font-mono text-[10px] uppercase tracking-[0.26em] text-[#726E7C]">
-            Dominion V2
+          <span className="hidden sm:inline font-minecraft text-xs tracking-[0.16em] uppercase text-[#A4A0AC]">
+            Dominion
           </span>
           <nav
             aria-label="Leaderboard categories"

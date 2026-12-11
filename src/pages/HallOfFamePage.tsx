@@ -73,27 +73,43 @@ export const HallOfFamePage: React.FC = () => {
     bundle.entries[selectedIndex] ?? bundle.entries[0] ?? null;
 
   return (
-    <div className="min-h-screen bg-[#000000] px-4 pt-24 pb-20 text-[#F4F2F7] sm:px-8">
+    <div className="min-h-screen bg-[#07060A] px-4 pt-24 pb-20 text-[#F5F3F8] sm:px-8">
       <div className="mx-auto max-w-6xl space-y-8">
-        <header className="border-b border-white/10 pb-6">
-          <button
-            type="button"
-            onClick={() => navigateWithTransition('/leaderboards')}
-            className="mb-3 inline-flex min-h-[44px] items-center gap-2 font-mono text-xs uppercase tracking-[0.18em] text-[#8E8B98] transition-colors hover:text-white"
+        <header className="flex flex-col gap-6 border-b border-white/[0.07] pb-6 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <button
+              type="button"
+              onClick={() => navigateWithTransition('/leaderboards')}
+              className="mb-3 inline-flex min-h-[44px] items-center gap-2 font-mono text-xs uppercase tracking-[0.16em] text-[#8E8B98] transition-colors hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Dominion
+            </button>
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#F2BC45]">
+              Rivalz Core · Verified Historical Archive
+            </p>
+            <h1 className="mt-1.5 flex items-center gap-3 font-minecraft text-4xl font-bold tracking-[-0.01em] text-white sm:text-5xl">
+              <ConceptMark id="ranked" sizeClassName="w-9 h-9 shrink-0" />
+              Hall of Fame &amp; Records
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm text-[#8E8B98]">
+              Verified Rivalz SMP record holders. Empty categories remain unclaimed until recorded by Rivalz Core.
+            </p>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="relative hidden h-28 w-28 shrink-0 items-center justify-center sm:flex"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Dominion
-          </button>
-          <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#F2BC45]">
-            Rivalz Core · Verified Historical Archive
-          </p>
-          <h1 className="mt-1.5 flex items-center gap-3 font-display text-4xl font-bold uppercase tracking-tight text-white sm:text-5xl">
-            <ConceptMark id="ranked" sizeClassName="w-9 h-9 shrink-0" />
-            Hall of Fame &amp; Records
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-[#8E8B98]">
-            Verified Rivalz SMP record holders. Empty categories remain unclaimed until recorded by Rivalz Core.
-          </p>
+            <div className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(242,188,69,0.22)_0%,transparent_70%)]" />
+            <img
+              src="/assets/aistudio/image_4d91798e.png"
+              alt=""
+              width={112}
+              height={112}
+              className="relative h-24 w-24 object-contain mix-blend-screen select-none"
+            />
+          </div>
         </header>
 
         <BackendStateNotice
@@ -107,6 +123,17 @@ export const HallOfFamePage: React.FC = () => {
         {/* Featured 3D / Banner Spotlight for selected verified holder */}
         {featured && (
           <section className="relative overflow-hidden border border-white/10 bg-[#040308] p-6 sm:p-8">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-12 right-6 h-52 w-52 opacity-25"
+            >
+              <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(242,188,69,0.28)_0%,transparent_72%)]" />
+              <img
+                src="/assets/aistudio/image_4d91798e.png"
+                alt=""
+                className="h-full w-full object-contain mix-blend-screen select-none"
+              />
+            </div>
 
             <div className="relative z-10 grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               <div className="lg:col-span-5">
@@ -128,8 +155,16 @@ export const HallOfFamePage: React.FC = () => {
                     />
                   </div>
                 ) : (
-                  <div className="flex h-[260px] items-center justify-center border border-white/10 bg-[#07060B] font-mono text-xs uppercase tracking-[0.2em] text-[#726E7C]">
-                    Verified Archive Holder
+                  <div className="relative flex h-[260px] flex-col items-center justify-center border border-white/10 bg-[#07060B] p-6">
+                    <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle,rgba(242,188,69,0.16)_0%,transparent_65%)]" />
+                    <img
+                      src="/assets/aistudio/image_4d91798e.png"
+                      alt="Rivalz Golden Trophy"
+                      className="relative h-28 w-28 object-contain mix-blend-screen select-none"
+                    />
+                    <span className="mt-3 font-mono text-xs uppercase tracking-[0.2em] text-[#726E7C]">
+                      Verified Archive Holder
+                    </span>
                   </div>
                 )}
               </div>
@@ -289,8 +324,18 @@ export const HallOfFamePage: React.FC = () => {
           status !== 'unavailable' &&
           bundle.entries.length === 0 &&
           bundle.emptyCategories.length === 0 && (
-            <div className="border border-white/10 bg-[#050408] p-12 text-center font-mono text-xs uppercase tracking-[0.16em] text-[#8E8B98]">
-              0 Hall of Fame records recorded yet on Rivalz Core.
+            <div className="relative flex flex-col items-center justify-center gap-4 border border-white/10 bg-[#050408] p-12 text-center">
+              <div className="pointer-events-none relative flex h-28 w-28 items-center justify-center">
+                <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(242,188,69,0.22)_0%,transparent_70%)]" />
+                <img
+                  src="/assets/aistudio/image_4d91798e.png"
+                  alt="Rivalz Golden Trophy"
+                  className="relative h-24 w-24 object-contain mix-blend-screen select-none"
+                />
+              </div>
+              <p className="font-mono text-xs uppercase tracking-[0.16em] text-[#8E8B98]">
+                0 Hall of Fame records recorded yet on Rivalz Core.
+              </p>
             </div>
           )}
 

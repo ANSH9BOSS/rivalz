@@ -23,9 +23,18 @@ export const CorruptionSelector: React.FC<CorruptionSelectorProps> = ({
   accentHex,
 }) => {
   const { playSfx } = useAudio();
+  const selectedBtnRef = React.useRef<HTMLButtonElement | null>(null);
   const safeIndex =
     ((activeIndex % CORRUPTION_ENTRIES.length) + CORRUPTION_ENTRIES.length) %
     CORRUPTION_ENTRIES.length;
+
+  React.useEffect(() => {
+    selectedBtnRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  }, [safeIndex]);
 
   const indicatorX = safeIndex * (SLOT_SIZE_PX + SLOT_GAP_PX);
 
@@ -48,9 +57,9 @@ export const CorruptionSelector: React.FC<CorruptionSelectorProps> = ({
         <ChevronLeft className="w-4 h-4" />
       </button>
 
-      <div className="relative overflow-x-auto no-scrollbar">
+      <div className="relative h-[44px] flex items-center overflow-x-auto overflow-y-hidden no-scrollbar">
         <div
-          className="relative flex items-center"
+          className="relative flex h-[42px] items-center shrink-0"
           style={{ gap: `${SLOT_GAP_PX}px` }}
         >
           <div
@@ -70,6 +79,7 @@ export const CorruptionSelector: React.FC<CorruptionSelectorProps> = ({
               <button
                 key={entry.id}
                 type="button"
+                ref={isSelected ? selectedBtnRef : undefined}
                 onClick={() => {
                   playSfx('click');
                   onSelectIndex(idx);

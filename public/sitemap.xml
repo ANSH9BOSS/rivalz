@@ -2,8 +2,13 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://rivalzsmp.fun/</loc></url>
   <url><loc>https://rivalzsmp.fun/leaderboards</loc></url>
+  <url><loc>https://rivalzsmp.fun/events</loc></url>
+  <url><loc>https://rivalzsmp.fun/community</loc></url>
+  <url><loc>https://rivalzsmp.fun/players</loc></url>
+  <url><loc>https://rivalzsmp.fun/teams</loc></url>
   <url><loc>https://rivalzsmp.fun/hall-of-fame</loc></url>
   <url><loc>https://rivalzsmp.fun/compare</loc></url>
+  <url><loc>https://rivalzsmp.fun/activity</loc></url>
   <url><loc>https://rivalzsmp.fun/status</loc></url>
   <url><loc>https://rivalzsmp.fun/concepts</loc></url>
   <url><loc>https://rivalzsmp.fun/concepts/corrupted</loc></url>

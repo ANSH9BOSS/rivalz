@@ -94,7 +94,7 @@ export const RankedNavRail: React.FC<RankedNavRailProps> = ({
       {/* Mobile Compact Horizontal Chapter Strip cleanly below TopNav */}
       <nav
         aria-label="Mobile Ranked SMP chapters"
-        className={`lg:hidden absolute top-[56px] inset-x-0 z-30 border-b border-white/[0.08] bg-[#050507]/90 backdrop-blur-sm overflow-x-auto transition-opacity duration-300 ${
+        className={`lg:hidden absolute top-[56px] inset-x-0 z-30 border-b border-white/[0.08] bg-[#050507]/90 backdrop-blur-sm overflow-x-auto overflow-y-hidden no-scrollbar transition-opacity duration-300 ${
           visible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >

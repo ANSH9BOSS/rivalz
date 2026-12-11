@@ -76,7 +76,7 @@ export async function downloadPlayerVersusPoster(
   if (!ctx) return false;
 
   // Background
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = '#07060A';
   ctx.fillRect(0, 0, W, H);
 
   // Subtle side lighting ambience
@@ -122,7 +122,7 @@ export async function downloadPlayerVersusPoster(
   // Center VS watermark
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(244, 242, 247, 0.08)';
-  ctx.font = '800 138px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 138px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText('VS', W / 2, 340);
 
   const [leftSkin, rightSkin] = await Promise.all([
@@ -138,7 +138,7 @@ export async function downloadPlayerVersusPoster(
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#F4F2F7';
-  ctx.font = '800 38px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 38px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText(bundle.left.username, 164, 152);
   ctx.fillStyle = '#A855F7';
   ctx.font = '600 14px "IBM Plex Mono", monospace';
@@ -155,7 +155,7 @@ export async function downloadPlayerVersusPoster(
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#F4F2F7';
-  ctx.font = '800 38px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 38px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText(bundle.right.username, W - 164, 152);
   ctx.fillStyle = '#F2BC45';
   ctx.font = '600 14px "IBM Plex Mono", monospace';
@@ -286,7 +286,7 @@ export async function downloadTeamVersusPoster(
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
 
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = '#07060A';
   ctx.fillRect(0, 0, W, H);
 
   if (stageSnapshotDataUrl) {
@@ -324,7 +324,7 @@ export async function downloadTeamVersusPoster(
   drawMinecraftFace(ctx, lCanvas, 56, 108, 72);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#F4F2F7';
-  ctx.font = '800 34px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 34px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText(bundle.left.name, 146, 144);
   ctx.fillStyle = '#A855F7';
   ctx.font = '600 13px "IBM Plex Mono", monospace';
@@ -337,7 +337,7 @@ export async function downloadTeamVersusPoster(
   drawMinecraftFace(ctx, rCanvas, W - 56 - 72, 108, 72);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#F4F2F7';
-  ctx.font = '800 34px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 34px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText(bundle.right.name, W - 146, 144);
   ctx.fillStyle = '#F2BC45';
   ctx.font = '600 13px "IBM Plex Mono", monospace';
@@ -349,7 +349,7 @@ export async function downloadTeamVersusPoster(
 
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(244, 242, 247, 0.08)';
-  ctx.font = '800 120px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 120px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText('VS', W / 2, 330);
 
   ctx.fillStyle = 'rgba(8, 7, 11, 0.92)';
@@ -472,7 +472,7 @@ export async function downloadPlayerCareerCard(
   const ctx = canvas.getContext('2d');
   if (!ctx) return false;
 
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = '#07060A';
   ctx.fillRect(0, 0, W, H);
 
   const glow = ctx.createRadialGradient(W / 2, 340, 30, W / 2, 340, 420);
@@ -502,7 +502,7 @@ export async function downloadPlayerCareerCard(
   ctx.font = '600 13px "IBM Plex Mono", monospace';
   ctx.fillText('RIVALZ SMP · CAREER RECORD', 150, 82);
   ctx.fillStyle = '#F4F2F7';
-  ctx.font = '800 38px "Manrope", system-ui, sans-serif';
+  ctx.font = '700 38px "Pixelify Sans", "Silkscreen", monospace';
   ctx.fillText(profile.username, 150, 124);
 
   ctx.fillStyle = 'rgba(8, 7, 11, 0.94)';

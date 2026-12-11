@@ -84,7 +84,7 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
                 Concept {theme.code}
               </p>
               <EditorialReveal personality={theme.motionPersonality}>
-                <h1 className="font-display text-[clamp(2.5rem,5.5vw,4.5rem)] font-bold tracking-[-0.025em] leading-[0.98] text-[#F4F2F7]">
+                <h1 className="font-minecraft text-[clamp(2.35rem,5vw,4.15rem)] font-bold tracking-[-0.01em] leading-[1.02] text-[#F5F3F8]">
                   {theme.name}
                 </h1>
               </EditorialReveal>
@@ -95,11 +95,11 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
             {theme.visualDirection}
           </p>
 
-          <div className="pt-2 flex flex-wrap items-center gap-3">
+          <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-x-6 gap-y-3">
             {sprites.map((item) => (
               <div
                 key={item.id}
-                className="inline-flex items-center gap-2.5 border border-white/[0.1] bg-[#0B0A10] px-3 py-2"
+                className="inline-flex items-center gap-2.5 py-1"
               >
                 <img
                   src={minecraftAssetEngine.getSpriteUrl(item.id)}

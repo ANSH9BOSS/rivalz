@@ -82,7 +82,7 @@ function circularDelta(index: number, floatPos: number, count: number): number {
 }
 
 const HALO_SEGMENTS = 16;
-const CRYSTAL_COUNT = 24;
+const CRYSTAL_COUNT = 8;
 
 const AtmosphericBackdrop: React.FC<{
   activeWeapon: WeaponReconstructionSpec;
@@ -364,7 +364,7 @@ const FloatingCrystalClusters: React.FC<{
       <meshStandardMaterial
         color={accentHex}
         emissive={accentHex}
-        emissiveIntensity={0.62}
+        emissiveIntensity={0.42}
         roughness={0.2}
         metalness={0.45}
       />

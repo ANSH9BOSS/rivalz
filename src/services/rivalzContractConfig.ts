@@ -167,4 +167,55 @@ export const RIVALZ_API_PATHS = {
   compareTeams: (teamA: string, teamB: string) =>
     `/api/v1/comparisons/teams?a=${encodeURIComponent(teamA)}&b=${encodeURIComponent(teamB)}`,
   hallOfFame: '/api/v1/hall-of-fame',
+
+  serverHistory: (hours = 24) => {
+    const safeHours = Number.isFinite(hours)
+      ? Math.max(1, Math.min(168, Math.floor(hours)))
+      : 24;
+    return `/api/v1/server/history?hours=${safeHours}`;
+  },
+  activityFeed: (category = 'all', limit = 50, offset = 0) => {
+    const p = clampPagination(limit, offset, 100, 50);
+    const params = new URLSearchParams();
+    if (category && category !== 'all') params.set('category', category);
+    params.set('limit', String(p.limit));
+    params.set('offset', String(p.offset));
+    return `/api/v1/activity?${params.toString()}`;
+  },
+
+  events: (status?: string, limit = 40, offset = 0) => {
+    const p = clampPagination(limit, offset, 100, 40);
+    const params = new URLSearchParams();
+    if (status && status !== 'all') params.set('status', status);
+    params.set('limit', String(p.limit));
+    params.set('offset', String(p.offset));
+    return `/api/v1/events?${params.toString()}`;
+  },
+  eventDetail: (eventId: string) =>
+    `/api/v1/events/${encodeURIComponent(sanitizeIdentifier(eventId) || eventId)}`,
+
+  discord: {
+    status: '/api/v1/discord/status',
+    channels: '/api/v1/discord/channels',
+    channel: (channelId: string) =>
+      `/api/v1/discord/channels/${encodeURIComponent(channelId)}`,
+    channelMessages: (channelId: string, before?: string | null, limit = 50) => {
+      const p = clampPagination(limit, 0, 100, 50);
+      const params = new URLSearchParams();
+      params.set('limit', String(p.limit));
+      if (before) params.set('before', before);
+      return `/api/v1/discord/channels/${encodeURIComponent(channelId)}/messages?${params.toString()}`;
+    },
+    channelPins: (channelId: string) =>
+      `/api/v1/discord/channels/${encodeURIComponent(channelId)}/pins`,
+    search: (query: string, channelId?: string | null, limit = 30) => {
+      const p = clampPagination(limit, 0, 50, 30);
+      const params = new URLSearchParams();
+      params.set('q', query.trim().slice(0, 80));
+      if (channelId) params.set('channelId', channelId);
+      params.set('limit', String(p.limit));
+      return `/api/v1/discord/search?${params.toString()}`;
+    },
+  },
 };
+

@@ -129,6 +129,8 @@ const SPATIAL_MENU_ENTRIES: SpatialMenuItem[] = [
 ];
 
 const SECONDARY_LINKS = [
+  { path: '/events', label: 'Events' },
+  { path: '/community', label: 'Community' },
   { path: '/players', label: 'Players' },
   { path: '/teams', label: 'Teams' },
   { path: '/hall-of-fame', label: 'Hall of Fame' },
@@ -291,7 +293,7 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
           {/* Subtle grain layer */}
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 rivalz-grain opacity-50"
+            className="pointer-events-none fixed inset-0 rivalz-grain opacity-25"
           />
 
           {/* Top accent hairline */}
@@ -352,7 +354,7 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
 
                   const rowContent = (
                     <div
-                      className="flex items-baseline justify-between gap-4 py-3.5 border-b border-white/[0.08] transition-colors"
+                      className="flex items-baseline justify-between gap-4 py-3 border-b border-white/[0.06] transition-colors"
                       style={{
                         borderBottomColor: isHovered
                           ? `${entry.accentHex}70`
@@ -365,12 +367,12 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                         </span>
                         <span className="inline-block overflow-hidden pr-6">
                           <span
-                            className="inline-block font-display text-3xl sm:text-4xl md:text-[44px] leading-[1.08] font-bold tracking-[-0.025em] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
+                            className="inline-block font-minecraft text-3xl sm:text-4xl md:text-[42px] leading-[1.08] font-bold tracking-[-0.01em] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform"
                             style={{
                               color:
                                 isHovered || active
                                   ? entry.accentHex
-                                  : '#F4F2F7',
+                                  : '#F5F3F8',
                               transform: isHovered
                                 ? !reduced
                                   ? `perspective(900px) translate3d(8px, 0, 0) rotateY(${(pointer.x * 2.5).toFixed(2)}deg)`
@@ -492,27 +494,17 @@ export const FullscreenMenu: React.FC<FullscreenMenuProps> = ({
                 })}
               </nav>
 
-              {/* Right: Restrained Interactive Spatial Concept Preview (No cards, no castle backgrounds) */}
-              <div className="hidden lg:flex lg:col-span-5 flex-col justify-between min-h-[380px] pl-10 border-l border-white/[0.08]">
+              {/* Right: Restrained Interactive Spatial Concept Preview */}
+              <div className="hidden lg:flex lg:col-span-5 flex-col justify-between min-h-[380px] pl-10 border-l border-white/[0.06]">
                 <div className="relative flex-1 flex flex-col items-center justify-center py-6">
-                  {/* Subtle orbital atmospheric ring responding to pointer */}
+                  {/* Single ultra-clean orbital halo */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute w-64 h-64 rounded-full border transition-all duration-500 ease-out"
+                    className="pointer-events-none absolute w-60 h-60 rounded-full border transition-all duration-500 ease-out"
                     style={{
-                      borderColor: `${activeEntry.accentHex}30`,
+                      borderColor: `${activeEntry.accentHex}24`,
                       transform: !reduced
-                        ? `translate3d(${(pointer.x * -10).toFixed(1)}px, ${(pointer.y * -8).toFixed(1)}px, 0) scale(${activeEntry.conceptId ? 1.06 : 0.96})`
-                        : undefined,
-                    }}
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute w-48 h-48 rounded-full border border-dashed transition-all duration-700 ease-out"
-                    style={{
-                      borderColor: `${activeEntry.accentHex}22`,
-                      transform: !reduced
-                        ? `translate3d(${(pointer.x * 6).toFixed(1)}px, ${(pointer.y * 6).toFixed(1)}px, 0) rotate(${hoveredIndex * 28}deg)`
+                        ? `translate3d(${(pointer.x * -8).toFixed(1)}px, ${(pointer.y * -6).toFixed(1)}px, 0) scale(${activeEntry.conceptId ? 1.05 : 0.96})`
                         : undefined,
                     }}
                   />

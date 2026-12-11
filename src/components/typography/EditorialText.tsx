@@ -122,7 +122,7 @@ export const CharacterReveal: React.FC<CharacterRevealProps> = ({
         <span
           key={`${idx}-${tok}`}
           aria-hidden="true"
-          className="inline-block overflow-hidden align-top"
+          className="inline-block overflow-hidden align-top py-[0.08em] -my-[0.08em] px-[0.04em] -mx-[0.04em]"
           style={
             splitBy === 'word' && idx < tokens.length - 1
               ? { marginRight: '0.28em' }
