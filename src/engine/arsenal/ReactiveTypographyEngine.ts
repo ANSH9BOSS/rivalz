@@ -190,7 +190,7 @@ export function createReactiveTypographyEngine(): ReactiveTypographyResources {
       uMap: { value: initialTex },
       uVelocity: { value: 0 },
       uPointer: { value: new THREE.Vector2(0, 0) },
-      uAccentColor: { value: new THREE.Color('#FF6B24') },
+      uAccentColor: { value: new THREE.Color('#E0A45B') },
       uTransition: { value: 1 },
       uOpacity: { value: 0 },
       uDepthBend: { value: 0 },

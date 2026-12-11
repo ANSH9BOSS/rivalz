@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { CONCEPT_LIST, CONCEPT_THEMES } from '../design-system/themes/concepts';
 import { useCinematicDirector } from '../engine/director/CinematicDirectorContext';
 import { minecraftAssetEngine } from '../engine/minecraft/MinecraftAssetRegistry';
+import { ConceptLogo3DViewport } from '../components/brand/ConceptLogo3DViewport';
 import { ConceptMark } from '../components/brand/ConceptMark';
 import { EditorialReveal } from '../components/typography/EditorialText';
 import { Button } from '../components/ui/Button';
@@ -115,7 +116,12 @@ export const ConceptDetailPage: React.FC<{ conceptId: ConceptId }> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-5 space-y-10 lg:pt-8">
+        <div className="lg:col-span-5 space-y-8">
+          <ConceptLogo3DViewport
+            conceptId={conceptId}
+            className="w-full aspect-[4/3] sm:aspect-square"
+          />
+
           <div className="border-t border-white/[0.08] pt-6 space-y-6 text-sm">
             <div>
               <p className="text-xs text-[#726E7C]">Primary Material</p>

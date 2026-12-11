@@ -528,7 +528,7 @@ const ArsenalSceneContent: React.FC<{
           pointerX: pointerNdc.x,
           pointerY: pointerNdc.y,
           transitionProgress: reveal,
-          accentHex: '#FF6B24',
+          accentHex: '#E0A45B',
           opacity: reveal * passThroughFade * 0.92,
           depthBend: -0.35,
         });
@@ -726,7 +726,7 @@ const ArsenalSceneContent: React.FC<{
         angle={0.44}
         penumbra={0.72}
         distance={16}
-        color="#FF6B24"
+        color="#E0A45B"
         intensity={0}
       />
       <ambientLight ref={ambientLightRef} intensity={0.14} />

@@ -40,9 +40,9 @@ const CONCEPT_DESCRIPTIONS: Record<string, string> = {
   corrupted:
     'Nine Corruptions, the dynamic Watt Engine (-3 to +5), Mythical Arsenal, and Obsidian Rebirth Altar.',
   ranked:
-    'Precision competitive survival calibrated with brushed silver architecture and strict seasonal brackets.',
+    'Competitive seasons calibrated with metallic silver precision, trophy gold hierarchy, and the Dragon Egg.',
   weapons:
-    'Dark forged combat weaponry beneath low amber ember lighting with approved custom mace kits.',
+    'Forged metallic silver blades and restrained amber weaponry inside the ARSENAL X spatial exhibition.',
 };
 
 export const HomePage: React.FC<{
@@ -372,6 +372,13 @@ export const HomePage: React.FC<{
               activeConceptIndex={activeConceptIndex}
               conceptFloatRef={conceptFloatRef}
               onSelectConcept={selectConcept}
+              onOpenActiveConcept={(conceptId) => {
+                if (!conceptInteractive) return;
+                navigateWithTransition(`/concepts/${conceptId}`, {
+                  realmCameraHint: conceptId,
+                  sharedLogoId: conceptId,
+                });
+              }}
               onTimelineFrame={handleTimelineFrame}
               onSceneReady={handleSceneReady}
             />
@@ -488,7 +495,7 @@ export const HomePage: React.FC<{
             }`}
             style={{ opacity: 0, visibility: 'hidden' }}
           >
-            <div className="flex items-center gap-2.5 mb-2">
+            <div className="flex items-center gap-3 mb-2">
               <span
                 className="inline-block h-[2px] w-5 transition-colors duration-300"
                 style={{ backgroundColor: activeConceptLighting.accent }}

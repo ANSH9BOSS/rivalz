@@ -44,10 +44,11 @@ import {
 } from '../components/ranked/chapters/HierarchyHammerChapterHud';
 import { DiamondSpearChapterHud } from '../components/ranked/chapters/DiamondSpearChapterHud';
 import { DragonEggChapterHud } from '../components/ranked/chapters/DragonEggChapterHud';
-import type {
-  DragonEggLiveFrame,
-  DragonEggViewMode,
-} from '../components/ranked/dragon-egg/DragonEggChapter3D';
+import {
+  computeDragonEggLocatorState,
+  wrapAngleDeg,
+  type DragonEggLocatorFrame,
+} from '../components/ranked/dragon-egg/dragonEggLocator';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -122,13 +123,16 @@ export const RankedExperiencePage: React.FC = () => {
   const [spearInspectOrbit, setSpearInspectOrbit] = useState(false);
   const [spearInHandPreview, setSpearInHandPreview] = useState(false);
 
-  const [eggViewMode, setEggViewMode] = useState<DragonEggViewMode>('world');
-  const [eggSelectedPlayerIdx, setEggSelectedPlayerIdx] = useState(0);
-  const [eggHidePlayers, setEggHidePlayers] = useState(false);
+  const eggTargetYawRef = useRef(0);
   const [eggResetSignal, setEggResetSignal] = useState(0);
-  const [eggMaterialized, setEggMaterialized] = useState(false);
-  const eggMarkerRefs = useRef<Array<HTMLSpanElement | null>>([]);
-  const lastEggMaterializedRef = useRef(false);
+  const [eggLocatorFrame, setEggLocatorFrame] = useState<DragonEggLocatorFrame>(() => ({
+    ...computeDragonEggLocatorState(0, 0),
+    titleReveal: 0,
+    eggEmergence: 0,
+    locatorReveal: 0,
+    indicatorReveal: 0,
+    interactiveReady: false,
+  }));
 
   // 20 TPS Ability Simulation Engine
   const simEngine = useMemo(() => new AbilitySimulationEngine(1337), []);
@@ -149,9 +153,6 @@ export const RankedExperiencePage: React.FC = () => {
     spearInspectMode: false,
     spearInHandPreview: false,
     lungePulseTime: -99999,
-    eggViewMode: 'world',
-    eggSelectedPlayerIdx: 0,
-    eggHidePlayers: false,
     eggResetSignal: 0,
     revealFrame: 0,
     revealRunning: false,
@@ -166,9 +167,6 @@ export const RankedExperiencePage: React.FC = () => {
     cur.hammerZoom = hammerZoom;
     cur.spearInspectMode = spearInspectOrbit;
     cur.spearInHandPreview = spearInHandPreview;
-    cur.eggViewMode = eggViewMode;
-    cur.eggSelectedPlayerIdx = eggSelectedPlayerIdx;
-    cur.eggHidePlayers = eggHidePlayers;
     cur.eggResetSignal = eggResetSignal;
   }, [
     tiers,
@@ -177,9 +175,6 @@ export const RankedExperiencePage: React.FC = () => {
     hammerZoom,
     spearInspectOrbit,
     spearInHandPreview,
-    eggViewMode,
-    eggSelectedPlayerIdx,
-    eggHidePlayers,
     eggResetSignal,
   ]);
 
@@ -424,11 +419,13 @@ export const RankedExperiencePage: React.FC = () => {
     [emitClickFeedback, tiers],
   );
 
-  // Horizontal drag + pointer parallax + keyboard controls (active during Chapter 02 Hierarchy)
+  // Horizontal drag + pointer parallax + keyboard controls (Chapter 02 Hierarchy & Chapter 05 Dragon Egg viewing direction)
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (activeChapterIndex !== 1 || menuOpen) return;
+    if ((activeChapterIndex !== 1 && activeChapterIndex !== 4) || menuOpen) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if ((e.target as HTMLElement).closest('button, input, select, a, label')) return;
+    if ((e.target as HTMLElement).closest('button, input, select, a, label, [role="slider"]')) {
+      return;
+    }
 
     const meta = dragMetaRef.current;
     meta.active = true;
@@ -440,8 +437,10 @@ export const RankedExperiencePage: React.FC = () => {
     meta.totalMovePx = 0;
     meta.horizontalLocked = false;
 
-    hierarchyEngineRef.current.dragging = true;
-    hierarchyEngineRef.current.dragVelocity = 0;
+    if (activeChapterIndex === 1) {
+      hierarchyEngineRef.current.dragging = true;
+      hierarchyEngineRef.current.dragVelocity = 0;
+    }
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -470,8 +469,11 @@ export const RankedExperiencePage: React.FC = () => {
         meta.horizontalLocked = true;
         setTransientInteraction({
           mode: 'horizontal-dragging',
-          accentHex: tiers[selectedRankIndex]?.gradient.from ?? '#F2BC45',
-          label: 'Drag',
+          accentHex:
+            activeChapterIndex === 4
+              ? '#9D5CFF'
+              : tiers[selectedRankIndex]?.gradient.from ?? '#F2BC45',
+          label: activeChapterIndex === 4 ? 'View' : 'Drag',
           source: 'ranked-drag',
         });
       } else {
@@ -487,6 +489,15 @@ export const RankedExperiencePage: React.FC = () => {
     meta.lastTime = now;
 
     const stageWidth = rect?.width || 1000;
+
+    if (activeChapterIndex === 4) {
+      const degPerPx = 180 / Math.max(240, stageWidth * 0.45);
+      eggTargetYawRef.current = wrapAngleDeg(
+        eggTargetYawRef.current + dx * degPerPx,
+      );
+      return;
+    }
+
     const pxPerSlot = capabilities.isMobileViewport
       ? Math.max(96, stageWidth * 0.24)
       : Math.max(120, stageWidth * 0.125);
@@ -503,6 +514,8 @@ export const RankedExperiencePage: React.FC = () => {
     clearTransientIfSource('ranked-drag');
     if (!meta.active) return;
     meta.active = false;
+
+    if (activeChapterIndex !== 1) return;
 
     const eng = hierarchyEngineRef.current;
     eng.dragging = false;
@@ -531,8 +544,36 @@ export const RankedExperiencePage: React.FC = () => {
     stepHierarchyCarousel(raw > 0 ? 1 : -1);
   };
 
+  // Chapter 05 Dragon Egg 60 FPS Locator synchronization & smooth reset
+  const handleEggLocatorFrame = useCallback((frame: DragonEggLocatorFrame) => {
+    setEggLocatorFrame(frame);
+  }, []);
+
+  const handleDragEggYaw = useCallback((deltaDeg: number) => {
+    eggTargetYawRef.current = wrapAngleDeg(eggTargetYawRef.current + deltaDeg);
+  }, []);
+
+  const handleResetDragonEgg = useCallback(() => {
+    eggTargetYawRef.current = 0;
+    setEggResetSignal((s) => s + 1);
+  }, []);
+
   const handleStageKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (activeChapterIndex !== 1 || menuOpen) return;
+    if (menuOpen) return;
+    if (activeChapterIndex === 4) {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        eggTargetYawRef.current = wrapAngleDeg(eggTargetYawRef.current + 12);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        eggTargetYawRef.current = wrapAngleDeg(eggTargetYawRef.current - 12);
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        handleResetDragonEgg();
+      }
+      return;
+    }
+    if (activeChapterIndex !== 1) return;
     if (e.key === 'ArrowRight') {
       e.preventDefault();
       stepHierarchyCarousel(1);
@@ -638,31 +679,6 @@ export const RankedExperiencePage: React.FC = () => {
     }
   }, [simEngine]);
 
-  // Chapter 05 Dragon Egg 60 FPS Locator DOM synchronization & reset
-  const handleEggLocatorFrame = useCallback((frame: DragonEggLiveFrame) => {
-    const nowMat = frame.worldAssemble >= 0.25;
-    if (lastEggMaterializedRef.current !== nowMat) {
-      lastEggMaterializedRef.current = nowMat;
-      setEggMaterialized(nowMat);
-    }
-
-    for (let i = 0; i < frame.markers.length; i++) {
-      const m = frame.markers[i];
-      const el = eggMarkerRefs.current[i];
-      if (!el) continue;
-      el.style.left = `${m.barPercent.toFixed(2)}%`;
-      el.style.opacity = m.visible ? (m.isBehind ? '0.45' : '1') : '0';
-      const scale = m.isCarrier && Math.abs(m.barPercent - 50) < 6 ? 1.18 : 1.0;
-      el.style.transform = `translate(-50%, -50%) scale(${scale})`;
-    }
-  }, []);
-
-  const handleResetDragonEgg = useCallback(() => {
-    setEggViewMode('world');
-    setEggSelectedPlayerIdx(0);
-    setEggHidePlayers(false);
-    setEggResetSignal((s) => s + 1);
-  }, []);
 
   // Right-click shortcut for Sentencing in Chapter 03 Sentencing view
   const handleCanvasContextMenu = useCallback(
@@ -727,12 +743,9 @@ export const RankedExperiencePage: React.FC = () => {
             hierarchyEngineRef={hierarchyEngineRef}
             diamondRef={diamondRef}
             simEngine={simEngine}
+            eggTargetYawRef={eggTargetYawRef}
             onSyncHudSnapshot={handleSyncHudSnapshot}
             onSelectRankFrom3D={handleSelectRankFrom3D}
-            onSelectEggPlayerFrom3D={(idx) => {
-              setEggSelectedPlayerIdx(idx);
-              setEggViewMode('player');
-            }}
             onEggLocatorFrame={handleEggLocatorFrame}
             inspectOrbitActive={inspectOrbitActive}
             isVisible={stageVisible && !menuOpen}
@@ -750,7 +763,11 @@ export const RankedExperiencePage: React.FC = () => {
           className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-end pb-16 sm:pb-20 will-change-[opacity]"
         >
           <div className="flex flex-col items-center gap-3 text-center">
-            <div data-cursor="logo-interaction" className="pointer-events-auto">
+            <div
+              data-shared-target="ranked"
+              data-cursor="logo-interaction"
+              className="pointer-events-auto"
+            >
               <ConceptMark id="ranked" sizeClassName="w-16 h-16 sm:w-20 sm:h-20" />
             </div>
             <p
@@ -864,15 +881,11 @@ export const RankedExperiencePage: React.FC = () => {
 
           {activeChapterIndex === 4 && (
             <DragonEggChapterHud
-              isMaterialized={eggMaterialized}
-              viewMode={eggViewMode}
-              onChangeViewMode={setEggViewMode}
-              selectedPlayerIdx={eggSelectedPlayerIdx}
-              onSelectPlayerIdx={setEggSelectedPlayerIdx}
-              hidePlayers={eggHidePlayers}
-              onToggleHidePlayers={() => setEggHidePlayers((v) => !v)}
-              onReset={handleResetDragonEgg}
-              markerRefs={eggMarkerRefs}
+              visible={activeChapterIndex === 4}
+              locatorFrame={eggLocatorFrame}
+              onDragYawDelta={handleDragEggYaw}
+              onStepYaw={handleDragEggYaw}
+              onResetView={handleResetDragonEgg}
             />
           )}
         </div>

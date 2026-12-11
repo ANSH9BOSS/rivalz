@@ -39,7 +39,7 @@ const DIRECT_CONCEPT_THEME: Record<
     eyebrow: 'Calibrating Competitive Format',
   },
   weapons: {
-    accent: '#FF6B24',
+    accent: '#E0A45B',
     title: 'Weapons SMP',
     eyebrow: 'Forging Arsenal Stage',
   },
@@ -581,7 +581,7 @@ export const CinematicLoader: React.FC = () => {
                 <>
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute w-[min(78vw,460px)] h-[1.5px] -rotate-12 bg-gradient-to-r from-transparent via-[#FF6B24] to-transparent opacity-80"
+                    className="pointer-events-none absolute w-[min(78vw,460px)] h-[1.5px] -rotate-12 bg-gradient-to-r from-transparent via-[#E0A45B] to-transparent opacity-80"
                   />
                   <ConceptMark
                     id="weapons"

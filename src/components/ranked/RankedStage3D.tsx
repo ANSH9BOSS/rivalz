@@ -25,16 +25,16 @@ import {
   shortestRankLoopDelta,
   wrapRankRelativeIndex,
 } from './rankedArchiveMath';
-import { RANKED_BACKDROP_FRAG, RANKED_BACKDROP_VERT } from './rankedShaders';
 import {
-  DragonEggChapter3D,
-  type DragonEggLiveFrame,
-  type DragonEggViewMode,
-} from './dragon-egg/DragonEggChapter3D';
+  createConceptLogo3D,
+  type ConceptLogo3DHandle,
+} from '../../engine/branding/ConceptLogo3DEngine';
+import { RANKED_BACKDROP_FRAG, RANKED_BACKDROP_VERT } from './rankedShaders';
+import { DragonEggChapter3D } from './dragon-egg/DragonEggChapter3D';
+import type { DragonEggLocatorFrame } from './dragon-egg/dragonEggLocator';
 import {
   createMinecraftPlayerRig,
   createPureRankNumeralTexture,
-  createRankedShieldCrownEmblem,
   loadDebrisVariantMeshData,
   loadDiamondSpear3D,
   loadHierarchyHammer3D,
@@ -73,9 +73,6 @@ export interface RankedStageInteractiveState {
   spearInspectMode: boolean;
   spearInHandPreview: boolean;
   lungePulseTime: number;
-  eggViewMode: DragonEggViewMode;
-  eggSelectedPlayerIdx: number;
-  eggHidePlayers: boolean;
   eggResetSignal: number;
   revealFrame: number;
   revealRunning: boolean;
@@ -89,10 +86,10 @@ interface RankedStage3DProps {
   hierarchyEngineRef: React.MutableRefObject<HierarchyArchiveEngineState>;
   diamondRef: React.RefObject<HTMLDivElement | null>;
   simEngine: AbilitySimulationEngine;
+  eggTargetYawRef: React.MutableRefObject<number>;
   onSyncHudSnapshot: () => void;
   onSelectRankFrom3D: (index: number, direction: 1 | -1) => void;
-  onSelectEggPlayerFrom3D?: (playerIdx: number) => void;
-  onEggLocatorFrame?: (frame: DragonEggLiveFrame) => void;
+  onEggLocatorFrame?: (frame: DragonEggLocatorFrame) => void;
   inspectOrbitActive: boolean;
   isVisible: boolean;
   isMobile: boolean;
@@ -390,10 +387,10 @@ const RankedUnifiedRig: React.FC<{
   hierarchyEngineRef: React.MutableRefObject<HierarchyArchiveEngineState>;
   diamondRef: React.RefObject<HTMLDivElement | null>;
   simEngine: AbilitySimulationEngine;
+  eggTargetYawRef: React.MutableRefObject<number>;
   onSyncHudSnapshot: () => void;
   onSelectRankFrom3D: (index: number, direction: 1 | -1) => void;
-  onSelectEggPlayerFrom3D?: (playerIdx: number) => void;
-  onEggLocatorFrame?: (frame: DragonEggLiveFrame) => void;
+  onEggLocatorFrame?: (frame: DragonEggLocatorFrame) => void;
   inspectOrbitActive: boolean;
   isMobile: boolean;
   isSoftwareGl: boolean;
@@ -406,9 +403,9 @@ const RankedUnifiedRig: React.FC<{
   hierarchyEngineRef,
   diamondRef,
   simEngine,
+  eggTargetYawRef,
   onSyncHudSnapshot,
   onSelectRankFrom3D,
-  onSelectEggPlayerFrom3D,
   onEggLocatorFrame,
   inspectOrbitActive,
   isMobile,
@@ -416,7 +413,7 @@ const RankedUnifiedRig: React.FC<{
   reducedMotion,
   zoomDistance,
 }) => {
-  const { camera, size } = useThree();
+  const { camera, scene, size } = useThree();
   const controlsRef = useRef<OrbitControlsImpl>(null);
   const lastHudSyncRef = useRef(0);
   const lastReportedRankRef = useRef(interactiveRef.current.selectedRankIndex);
@@ -424,19 +421,11 @@ const RankedUnifiedRig: React.FC<{
   const pointerNdcRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [eggChapterVisuals, setEggChapterVisuals] = useState<{
     active: boolean;
-    progress: number;
     enterWeight: number;
-    viewMode: DragonEggViewMode;
-    selectedPlayerIdx: number;
-    hidePlayers: boolean;
     resetSignal: number;
   }>({
     active: false,
-    progress: 0,
     enterWeight: 0,
-    viewMode: 'world',
-    selectedPlayerIdx: 0,
-    hidePlayers: false,
     resetSignal: 0,
   });
 
@@ -483,9 +472,9 @@ const RankedUnifiedRig: React.FC<{
     return { archiveParams: p, archiveTable: t };
   }, [widthBucket, heightBucket, isMobile, fovDeg, camDist]);
 
-  // Chapter 01 Arrival Sculpted Shield-Crown Emblem
+  // Chapter 01 Arrival Official 3D Ranked Trophy Emblem
   const arrivalEmblemMountRef = useRef<THREE.Group>(null);
-  const arrivalEmblem = useMemo(() => createRankedShieldCrownEmblem(), []);
+  const arrivalLogoHandleRef = useRef<ConceptLogo3DHandle | null>(null);
 
   // Chapter 03 Arena Player Rigs (with headPivot + right-hand GLB hammer)
   const arenaAttackerMountRef = useRef<THREE.Group>(null);
@@ -526,11 +515,20 @@ const RankedUnifiedRig: React.FC<{
   useEffect(() => {
     let cancelled = false;
 
-    arrivalEmblemMountRef.current?.add(arrivalEmblem.group);
     arenaAttackerMountRef.current?.add(arenaAttackerRig.root);
     arenaTargetMountRef.current?.add(arenaTargetRig.root);
 
     const loadedGroups: THREE.Group[] = [];
+
+    void createConceptLogo3D('ranked', 1.88).then((handle) => {
+      if (cancelled) {
+        handle.dispose();
+        return;
+      }
+      arrivalLogoHandleRef.current = handle;
+      arrivalEmblemMountRef.current?.clear();
+      arrivalEmblemMountRef.current?.add(handle.group);
+    });
 
     void loadHierarchyHammer3D().then(({ group }) => {
       if (cancelled) {
@@ -594,11 +592,13 @@ const RankedUnifiedRig: React.FC<{
       interactionBus.clearTransientIfSource('ranked-numeral');
       interactionBus.clearTransientIfSource('ranked-orbit');
       loadedGroups.forEach((g) => disposeObject3D(g));
-      disposeObject3D(arrivalEmblem.group);
+      arrivalEmblemMountRef.current?.clear();
+      arrivalLogoHandleRef.current?.dispose();
+      arrivalLogoHandleRef.current = null;
       disposeObject3D(arenaAttackerRig.root);
       disposeObject3D(arenaTargetRig.root);
     };
-  }, [arrivalEmblem, arenaAttackerRig, arenaTargetRig]);
+  }, [arenaAttackerRig, arenaTargetRig]);
 
   useEffect(() => {
     return () => {
@@ -649,16 +649,24 @@ const RankedUnifiedRig: React.FC<{
     const ch = dir.activeChapterIndex;
     const w = dir.weights;
 
-    // Dynamic directional key light & studio rim illumination (handoff cleanly to Ch. 05 dedicated lighting)
+    // Dynamic directional key light & studio rim illumination (handoff cleanly to Ch. 05 pure black Dragon Egg lighting)
     const eggWeight = w[4];
-    const sharedLightMul = Math.max(0, 1 - eggWeight * 1.15);
+    const sharedLightMul = Math.max(0, 1 - eggWeight * 1.25);
+
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.setRGB(
+        0.0196 * (1 - eggWeight),
+        0.0196 * (1 - eggWeight),
+        0.0275 * (1 - eggWeight),
+      );
+    }
 
     if (hemiLightRef.current) {
       hemiLightRef.current.intensity = 0.56 * sharedLightMul;
     }
 
     if (studioFloorGroupRef.current) {
-      studioFloorGroupRef.current.visible = eggWeight < 0.35;
+      studioFloorGroupRef.current.visible = eggWeight < 0.22;
     }
 
     if (keyLightRef.current) {
@@ -710,7 +718,7 @@ const RankedUnifiedRig: React.FC<{
       );
     }
 
-    // 2. CHAPTER 01 — ARRIVAL (Darkness -> Directional Reveal -> Morph to Hierarchy)
+    // 2. CHAPTER 01 — ARRIVAL (Official 3D Ranked Trophy Logo -> Morph to Hierarchy)
     if (ch1ArrivalGroupRef.current) {
       const arrivalW = dir.arrivalWeight;
       ch1ArrivalGroupRef.current.visible = arrivalW > 0.01;
@@ -718,14 +726,10 @@ const RankedUnifiedRig: React.FC<{
         const autoSweep = reducedMotion ? 1.0 : Math.min(1.0, t / 2.2);
         const sweepT = Math.max(autoSweep, dir.arrivalSweep);
 
-        // Staggered materialization of bezel -> crown -> spine
-        arrivalEmblem.bezelMat.opacity =
-          THREE.MathUtils.smoothstep(sweepT, 0.08, 0.52) * arrivalW;
-        arrivalEmblem.crownMat.opacity =
-          THREE.MathUtils.smoothstep(sweepT, 0.28, 0.72) * arrivalW;
-        arrivalEmblem.spineMat.opacity =
-          THREE.MathUtils.smoothstep(sweepT, 0.45, 0.92) * arrivalW;
-        arrivalEmblem.crownMat.emissiveIntensity = 0.12 + sweepT * 0.24;
+        arrivalLogoHandleRef.current?.setOpacity(
+          THREE.MathUtils.smoothstep(sweepT, 0.08, 0.72) * arrivalW,
+        );
+        arrivalLogoHandleRef.current?.setHoverIntensity(sweepT * 0.45);
 
         const t12 = dir.t12;
         const driftZ = -t12 * 3.1;
@@ -736,7 +740,7 @@ const RankedUnifiedRig: React.FC<{
         );
         ch1ArrivalGroupRef.current.rotation.y = THREE.MathUtils.damp(
           ch1ArrivalGroupRef.current.rotation.y,
-          (reducedMotion ? 0 : Math.sin(t * 0.45) * 0.12) + eng.pointerNdc.x * 0.34,
+          (reducedMotion ? 0 : Math.sin(t * 0.45) * 0.14) + eng.pointerNdc.x * 0.34,
           7,
           dt,
         );
@@ -993,20 +997,12 @@ const RankedUnifiedRig: React.FC<{
     const eggActiveNow = ch === 4;
     if (
       eggChapterVisuals.active !== eggActiveNow ||
-      Math.abs(eggChapterVisuals.progress - dir.progress) > 0.002 ||
       Math.abs(eggChapterVisuals.enterWeight - w[4]) > 0.01 ||
-      eggChapterVisuals.viewMode !== inter.eggViewMode ||
-      eggChapterVisuals.selectedPlayerIdx !== inter.eggSelectedPlayerIdx ||
-      eggChapterVisuals.hidePlayers !== inter.eggHidePlayers ||
       eggChapterVisuals.resetSignal !== inter.eggResetSignal
     ) {
       setEggChapterVisuals({
         active: eggActiveNow,
-        progress: dir.progress,
         enterWeight: w[4],
-        viewMode: inter.eggViewMode,
-        selectedPlayerIdx: inter.eggSelectedPlayerIdx,
-        hidePlayers: inter.eggHidePlayers,
         resetSignal: inter.eggResetSignal,
       });
     }
@@ -1283,20 +1279,15 @@ const RankedUnifiedRig: React.FC<{
         <group ref={spearInHandMountRef} position={[0, 1.42, 0]} visible={false} />
       </group>
 
-      {/* CHAPTER 05 — RECONSTRUCTED DRAGON EGG STUDIO EXHIBITION & MINIATURE WORLD */}
+      {/* CHAPTER 05 — PURE BLACK DRAGON EGG SHOWCASE */}
       <DragonEggChapter3D
         active={eggChapterVisuals.active}
-        progress={eggChapterVisuals.progress}
         enterWeight={eggChapterVisuals.enterWeight}
-        viewMode={eggChapterVisuals.viewMode}
-        selectedPlayerIdx={eggChapterVisuals.selectedPlayerIdx}
-        hidePlayers={eggChapterVisuals.hidePlayers}
+        targetYawDegRef={eggTargetYawRef}
         resetSignal={eggChapterVisuals.resetSignal}
         pointerNdcRef={pointerNdcRef}
         isMobile={isMobile}
-        isSoftwareGl={isSoftwareGl}
         reducedMotion={reducedMotion}
-        onSelectPlayerFrom3D={(idx) => onSelectEggPlayerFrom3D?.(idx)}
         onLocatorFrame={(frame) => onEggLocatorFrame?.(frame)}
         desiredCamPosOut={_eggDesiredCamPos}
         desiredLookOut={_eggDesiredLook}
@@ -1365,7 +1356,7 @@ const RankedUnifiedRig: React.FC<{
   );
 };
 
-export const RankedStage3D: React.FC<RankedStage3DProps> = (props) => {
+export const RankedStage3D: React.FC<RankedStage3DProps> = React.memo((props) => {
   const { isVisible, isMobile, isSoftwareGl, reducedMotion } = props;
 
   const fallback = (
@@ -1407,9 +1398,9 @@ export const RankedStage3D: React.FC<RankedStage3DProps> = (props) => {
           hierarchyEngineRef={props.hierarchyEngineRef}
           diamondRef={props.diamondRef}
           simEngine={props.simEngine}
+          eggTargetYawRef={props.eggTargetYawRef}
           onSyncHudSnapshot={props.onSyncHudSnapshot}
           onSelectRankFrom3D={props.onSelectRankFrom3D}
-          onSelectEggPlayerFrom3D={props.onSelectEggPlayerFrom3D}
           onEggLocatorFrame={props.onEggLocatorFrame}
           inspectOrbitActive={props.inspectOrbitActive}
           isMobile={isMobile}
@@ -1421,4 +1412,4 @@ export const RankedStage3D: React.FC<RankedStage3DProps> = (props) => {
       </Canvas>
     </WebGLErrorBoundary>
   );
-};
+});

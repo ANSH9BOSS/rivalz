@@ -88,7 +88,7 @@ export const CONCEPT_CURSOR_PROFILES: Record<
   },
   weapons: {
     identity: 'weapons',
-    defaultAccentHex: '#FF6B24',
+    defaultAccentHex: '#E0A45B',
     secondaryHex: '#FFFFFF',
     baseSizePx: 22,
     strokeWidth: 1.35,

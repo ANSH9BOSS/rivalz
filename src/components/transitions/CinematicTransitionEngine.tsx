@@ -47,14 +47,14 @@ const TRANSITION_VISUALS: Record<TransitionKind, ShutterVisualConfig> = {
     coverMode: 'corrupted-fracture',
   },
   ranked: {
-    accentHex: '#F2BC45',
-    secondaryHex: '#C7AB6C',
+    accentHex: '#E2E6EF',
+    secondaryHex: '#F2BC45',
     label: 'Ranked SMP',
     coverMode: 'silver-gates',
   },
   weapons: {
-    accentHex: '#FF6B24',
-    secondaryHex: '#7C2D12',
+    accentHex: '#E0A45B',
+    secondaryHex: '#4A361E',
     label: 'ARSENAL X',
     coverMode: 'reality-fracture',
   },
@@ -198,14 +198,14 @@ function renderPixelFractureCanvas(
 
     ctx.globalAlpha = alpha;
     if (s.isEmber && ((mode === 'cover' && e < 0.94) || (mode === 'reveal' && e > 0.06))) {
-      ctx.fillStyle = '#FF6B24';
+      ctx.fillStyle = '#E0A45B';
     } else {
       ctx.fillStyle = '#000000';
     }
     ctx.fillRect(Math.round(drawX), Math.round(drawY), bw, bh);
 
     if (s.isEmber && mode === 'reveal' && e < 0.8) {
-      ctx.fillStyle = 'rgba(255, 107, 36, 0.32)';
+      ctx.fillStyle = 'rgba(224, 164, 91, 0.28)';
       ctx.fillRect(Math.round(drawX) - 4, Math.round(drawY), bw + 8, 2);
     }
   }
@@ -1218,8 +1218,8 @@ export const CinematicTransitionEngine: React.FC = () => {
           className="pointer-events-none absolute inset-y-0 w-[38vw] opacity-0 -skew-x-12 will-change-transform"
           style={{
             background: isRealityFracture
-              ? 'linear-gradient(90deg, transparent, rgba(255, 107, 36, 0.24), rgba(255, 231, 217, 0.14), transparent)'
-              : 'linear-gradient(90deg, transparent, rgba(242, 188, 69, 0.24), rgba(255, 255, 255, 0.16), transparent)',
+              ? 'linear-gradient(90deg, transparent, rgba(224, 164, 91, 0.22), rgba(243, 236, 224, 0.14), transparent)'
+              : 'linear-gradient(90deg, transparent, rgba(226, 230, 239, 0.24), rgba(242, 188, 69, 0.16), transparent)',
           }}
         />
       )}

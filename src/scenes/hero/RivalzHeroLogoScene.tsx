@@ -17,6 +17,7 @@ import {
   type LogoBoxBounds,
   type LogoDragControlState,
 } from '../logo/RivalzLogo3D';
+import type { ConceptId } from '../../types/brand';
 import { HeroAtmosphericParticles } from './HeroAtmosphericParticles';
 import {
   HERO_CONCEPT_LIGHTING,
@@ -232,6 +233,7 @@ interface HeroSceneCoreProps {
   activeConceptIndex: number;
   conceptFloatRef: React.MutableRefObject<number>;
   onSelectConcept: (index: number) => void;
+  onOpenActiveConcept?: (id: ConceptId) => void;
   onTimelineFrame?: (state: HeroTimelineState) => void;
   onClickLogo: () => void;
   onReady?: () => void;
@@ -251,6 +253,7 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
   activeConceptIndex,
   conceptFloatRef,
   onSelectConcept,
+  onOpenActiveConcept,
   onTimelineFrame,
   onClickLogo,
   onReady,
@@ -548,6 +551,7 @@ const HeroSceneCore: React.FC<HeroSceneCoreProps> = ({
         isMobileViewport={isMobileViewport}
         reducedMotion={reducedMotion}
         onSelectConcept={onSelectConcept}
+        onOpenActiveConcept={onOpenActiveConcept}
       />
     </>
   );
@@ -570,6 +574,7 @@ interface RivalzHeroLogoSceneProps {
   activeConceptIndex?: number;
   conceptFloatRef?: React.MutableRefObject<number>;
   onSelectConcept?: (index: number) => void;
+  onOpenActiveConcept?: (id: ConceptId) => void;
   onTimelineFrame?: (state: HeroTimelineState) => void;
   onSceneReady?: () => void;
 }
@@ -581,6 +586,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
   activeConceptIndex = 0,
   conceptFloatRef: externalConceptFloatRef,
   onSelectConcept,
+  onOpenActiveConcept,
   onTimelineFrame,
   onSceneReady,
 }) => {
@@ -831,6 +837,7 @@ export const RivalzHeroLogoScene: React.FC<RivalzHeroLogoSceneProps> = ({
             activeConceptIndex={activeConceptIndex}
             conceptFloatRef={resolvedConceptFloatRef}
             onSelectConcept={resolvedSelectConcept}
+            onOpenActiveConcept={onOpenActiveConcept}
             onTimelineFrame={onTimelineFrame}
             onClickLogo={handleClickLogo}
             onReady={onSceneReady}

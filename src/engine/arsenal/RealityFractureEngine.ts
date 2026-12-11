@@ -258,7 +258,7 @@ export function createRealityFractureEngine(): RealityFractureResources {
       uSnappingSharpness: { value: 2.0 },
       uTurbulenceFreq: { value: 3.0 },
       uPixelSize: { value: 0.024 },
-      uAccentColor: { value: new THREE.Color('#FF6B24') },
+      uAccentColor: { value: new THREE.Color('#E0A45B') },
       uGlowColor: { value: new THREE.Color('#FFE7D9') },
       uIsArrivalMode: { value: 0 },
       uArrivalShatter: { value: 0 },

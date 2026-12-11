@@ -15,6 +15,7 @@ import {
   type CorruptedChamberDef,
   type CorruptedDirectorState,
 } from '../components/corrupted/corruptedTimelineConfig';
+import { ConceptMark } from '../components/brand/ConceptMark';
 import { CorruptedNavRail } from '../components/corrupted/shared/CorruptedNavRail';
 import { CorruptionV5Experience } from '../components/corrupted/v5/CorruptionV5Experience';
 import { MythicalWeaponsExhibition } from '../components/corrupted/weapons/MythicalWeaponsExhibition';
@@ -304,6 +305,14 @@ export const CorruptedExperiencePage: React.FC = () => {
 
       {/* SINGLE PERSISTENT VIEWPORT STAGE */}
       <div className="sticky top-0 h-[100svh] min-h-[360px] lg:min-h-[620px] w-full overflow-hidden bg-[#000000]">
+        {/* Subtle Official Corrupted Identity Mark (also anchors shared route transitions) */}
+        <div
+          data-shared-target="corrupted"
+          className="pointer-events-none hidden lg:flex items-center gap-2.5 fixed top-[84px] left-5 z-20 opacity-75"
+        >
+          <ConceptMark id="corrupted" sizeClassName="w-6 h-6" />
+        </div>
+
         {/* Persistent 01..03 Chamber Navigator */}
         <CorruptedNavRail
           activeChapterIndex={activeChapterIndex}

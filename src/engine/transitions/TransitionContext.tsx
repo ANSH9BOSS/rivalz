@@ -111,7 +111,7 @@ const ROUTE_ACCENT_HEX: Record<TransitionKind, string> = {
   concepts: '#8429E8',
   corrupted: '#9B1DF5',
   ranked: '#F2BC45',
-  weapons: '#FF6B24',
+  weapons: '#E0A45B',
   rules: '#A855F7',
   'kit-rules': '#DF38FA',
   recipes: '#9B1DF5',

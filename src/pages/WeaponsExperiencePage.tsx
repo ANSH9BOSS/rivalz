@@ -33,6 +33,7 @@ import { hapticFeedbackController } from '../engine/interaction/HapticFeedbackCo
 import { useInteractionDirector } from '../engine/interaction/InteractionDirector';
 import { bindInteractiveDisplayHeading } from '../engine/interaction/InteractiveTypographyController';
 import { usePerformance } from '../engine/performance/PerformanceContext';
+import { ConceptMark } from '../components/brand/ConceptMark';
 import { ArsenalDirectoryOverlay } from '../components/weapons/ArsenalDirectoryOverlay';
 import { WeaponInfoOverlay } from '../components/weapons/WeaponInfoOverlay';
 import { WeaponsStage3D } from '../components/weapons/WeaponsStage3D';
@@ -406,10 +407,13 @@ export const WeaponsExperiencePage: React.FC = () => {
       {/* Minimal Architectural Header Row Below Global TopNav */}
       <div className="absolute top-[80px] inset-x-0 z-20 px-5 md:px-10 flex items-center justify-between pointer-events-none">
         <div className="flex items-center gap-3">
+          <div data-shared-target="weapons" className="shrink-0">
+            <ConceptMark id="weapons" sizeClassName="w-6 h-6" />
+          </div>
           <span className="text-[11px] font-mono-tech uppercase tracking-[0.28em] text-[#A29DAA]">
             WEAPONS SMP
           </span>
-          <span className="text-[11px] font-mono-tech uppercase tracking-[0.22em] text-[#5B5763]">
+          <span className="text-[11px] font-mono-tech uppercase tracking-[0.22em] text-[#E0A45B]">
             ARSENAL X
           </span>
         </div>
