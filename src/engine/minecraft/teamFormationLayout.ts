@@ -24,13 +24,6 @@ export interface TeamFormationLayout {
     depth: number;
     radius: number;
   };
-  bannerPos: {
-    x: number;
-    y: number;
-    z: number;
-    yaw: number;
-    scale: number;
-  };
   plinthRadius: number;
 }
 
@@ -72,8 +65,7 @@ export function computeTeamFormationLayout(
     return {
       slots: [],
       bounds: { minX: -0.5, maxX: 0.5, minZ: -0.5, maxZ: 0.5, halfWidth: 0.5, depth: 1, radius: 0.8 },
-      bannerPos: { x: 0, y: 0, z: -1.0, yaw: 0, scale: 1.05 },
-      plinthRadius: 1.45,
+      plinthRadius: 1.05,
     };
   }
 
@@ -174,20 +166,7 @@ export function computeTeamFormationLayout(
 
   const halfWidth = Math.max(Math.abs(minX), Math.abs(maxX));
   const depth = Math.max(1.0, maxZ - minZ);
-  const soloMember = slots.length === 1;
-
-  const bannerPos = soloMember
-    ? { x: -0.84, y: 0, z: -0.54, yaw: 0.26, scale: 1.0 }
-    : {
-        x: 0,
-        y: 0,
-        z: minZ - 0.92,
-        yaw: 0,
-        scale: slots.length >= 5 ? 1.24 : 1.12,
-      };
-
-  const bannerDistance = Math.hypot(bannerPos.x, bannerPos.z) + 0.45;
-  const plinthRadius = Math.max(1.48, maxRadius + 0.42, bannerDistance + 0.2);
+  const plinthRadius = Math.max(1.02, maxRadius + 0.34);
 
   return {
     slots,
@@ -200,7 +179,6 @@ export function computeTeamFormationLayout(
       depth,
       radius: maxRadius,
     },
-    bannerPos,
     plinthRadius,
   };
 }

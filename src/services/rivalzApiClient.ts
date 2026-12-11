@@ -125,7 +125,7 @@ class RivalzApiClient {
 
     for (let attempt = 0; attempt <= RIVALZ_CORE_CONFIG.maxRetries; attempt++) {
       if (signal?.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
+        return { ok: false, status: 0, data: null, errorMessage: 'Aborted' };
       }
 
       const timeoutCtrl = new AbortController();
@@ -180,7 +180,9 @@ class RivalzApiClient {
         window.clearTimeout(timer);
         signal?.removeEventListener('abort', onExternalAbort);
         if (err instanceof DOMException && err.name === 'AbortError') {
-          if (signal?.aborted) throw err;
+          if (signal?.aborted) {
+            return { ok: false, status: 0, data: null, errorMessage: 'Aborted' };
+          }
           lastError = 'Request timed out contacting Rivalz Core API.';
         } else {
           lastError =
@@ -188,9 +190,27 @@ class RivalzApiClient {
         }
       }
 
+      if (signal?.aborted) {
+        return { ok: false, status: 0, data: null, errorMessage: 'Aborted' };
+      }
+
       if (attempt < RIVALZ_CORE_CONFIG.maxRetries) {
         const delay = retryDelayMs ?? 300 * Math.pow(2, attempt);
-        await new Promise<void>((r) => window.setTimeout(r, delay));
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) {
+            resolve();
+            return;
+          }
+          const onAbortSleep = () => {
+            window.clearTimeout(sleepTimer);
+            resolve();
+          };
+          const sleepTimer = window.setTimeout(() => {
+            signal?.removeEventListener('abort', onAbortSleep);
+            resolve();
+          }, delay);
+          signal?.addEventListener('abort', onAbortSleep, { once: true });
+        });
       }
     }
 
@@ -269,7 +289,37 @@ class RivalzApiClient {
     }
 
     const runRequest = async (): Promise<ApiResult<T>> => {
+      if (options?.signal?.aborted) {
+        return {
+          ok: false,
+          status: 'unavailable',
+          data: null,
+          errorMessage: 'Aborted',
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'unavailable',
+          ),
+        };
+      }
+
       const res = await this.fetchRawJson(path, options?.signal);
+
+      if (options?.signal?.aborted) {
+        return {
+          ok: false,
+          status: 'unavailable',
+          data: null,
+          errorMessage: 'Aborted',
+          meta: this.makeMeta(
+            this.lastKnownRevision,
+            new Date().toISOString(),
+            false,
+            'unavailable',
+          ),
+        };
+      }
 
       if (res.status === 404) {
         return {
@@ -847,6 +897,21 @@ class RivalzApiClient {
       this.getCompetitivePolicy(signal),
     ]);
 
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Aborted',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
     const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
       r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
 
@@ -1048,6 +1113,21 @@ class RivalzApiClient {
       this.fetchRawJson(RIVALZ_API_PATHS.teamCompetitive(teamId), signal),
     ]);
 
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Aborted',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
+
     const unwrap = (r: PromiseSettledResult<{ ok: boolean; data: unknown }>) =>
       r.status === 'fulfilled' && r.value.ok ? r.value.data : undefined;
 
@@ -1118,6 +1198,7 @@ class RivalzApiClient {
     if (needsAnyRating) {
       try {
         const pageRes = await this.getPlayersList('', 100, 0, signal);
+        if (signal?.aborted) return roster;
         if (pageRes.ok && pageRes.data) {
           for (const item of pageRes.data.items) {
             ratingIndex.set(item.uuid.toLowerCase(), {
@@ -1127,12 +1208,12 @@ class RivalzApiClient {
             });
           }
         }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      } catch {
+        if (signal?.aborted) return roster;
       }
     }
 
-    const results: TeamMemberProfileRef[] = new Array(roster.length);
+    const results: TeamMemberProfileRef[] = [...roster];
     const concurrency = 4;
     let cursor = 0;
 
@@ -1150,14 +1231,15 @@ class RivalzApiClient {
             member.username,
             signal,
           );
+          if (signal?.aborted) return;
           if (skinRes.ok && skinRes.data) {
             nextSkin = {
               ...skinRes.data,
               username: member.username || skinRes.data.username,
             };
           }
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        } catch {
+          if (signal?.aborted) return;
         }
 
         let nextElo = member.playerElo ?? summary?.rating ?? null;
@@ -1177,6 +1259,7 @@ class RivalzApiClient {
               RIVALZ_API_PATHS.playerProfile(member.uuid),
               signal,
             );
+            if (signal?.aborted) return;
             if (core.ok && core.data && typeof core.data === 'object') {
               const obj = core.data as Record<string, unknown>;
               const eloObj =
@@ -1194,8 +1277,8 @@ class RivalzApiClient {
                 nextRank = rankedObj.currentRank;
               }
             }
-          } catch (err) {
-            if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          } catch {
+            if (signal?.aborted) return;
           }
         }
 
@@ -1262,6 +1345,21 @@ class RivalzApiClient {
       this.getPlayerProfile(uuidA, signal),
       this.getPlayerProfile(uuidB, signal),
     ]);
+
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Aborted',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
 
     if (!leftProf.data || !rightProf.data) {
       return {
@@ -1344,6 +1442,21 @@ class RivalzApiClient {
       this.getTeamProfile(leftId, signal),
       this.getTeamProfile(rightId, signal),
     ]);
+
+    if (signal?.aborted) {
+      return {
+        ok: false,
+        status: 'unavailable',
+        data: null,
+        errorMessage: 'Aborted',
+        meta: this.makeMeta(
+          this.lastKnownRevision,
+          new Date().toISOString(),
+          false,
+          'unavailable',
+        ),
+      };
+    }
 
     if (!leftTeam.data || !rightTeam.data) {
       return {

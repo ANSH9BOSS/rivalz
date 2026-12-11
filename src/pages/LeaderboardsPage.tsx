@@ -444,15 +444,15 @@ export const LeaderboardsPage: React.FC = () => {
     let cancelled = false;
 
     const loadTeamShowcase = async () => {
-      const profileRes = await rivalzApiClient.getTeamProfile(teamId, ctrl.signal);
-      if (cancelled || ctrl.signal.aborted) return;
+      try {
+        const profileRes = await rivalzApiClient.getTeamProfile(teamId, ctrl.signal);
+        if (cancelled || ctrl.signal.aborted) return;
 
-      if (profileRes.ok && profileRes.data) {
-        const profile = profileRes.data;
-        setActiveTeamProfile(profile);
-        setTeamProfileCache((prev) => ({ ...prev, [teamId]: profile }));
+        if (profileRes.ok && profileRes.data) {
+          const profile = profileRes.data;
+          setActiveTeamProfile(profile);
+          setTeamProfileCache((prev) => ({ ...prev, [teamId]: profile }));
 
-        try {
           const enrichedRoster = await rivalzApiClient.enrichTeamShowcaseMembers(
             profile.roster,
             ctrl.signal,
@@ -475,8 +475,14 @@ export const LeaderboardsPage: React.FC = () => {
           };
           setActiveTeamProfile(hydratedProfile);
           setTeamProfileCache((prev) => ({ ...prev, [teamId]: hydratedProfile }));
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
+        }
+      } catch (err) {
+        if (
+          cancelled ||
+          ctrl.signal.aborted ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
         }
       }
     };

@@ -5,7 +5,6 @@ import type {
   LeaderboardCategory,
   LeaderboardPlayerEntry,
   LeaderboardTeamEntry,
-  TeamBannerSpec,
   TeamMemberProfileRef,
 } from '../../types/rivalzCore';
 import {
@@ -13,7 +12,6 @@ import {
   type CharacterPoseMode,
   type MinecraftSkinRigHandle,
 } from '../../engine/minecraft/MinecraftSkinEngine';
-import { getMinecraftBannerTexture } from '../../engine/minecraft/MinecraftBannerTexture';
 import {
   computeTeamFormationLayout,
   type TeamFormationLayout,
@@ -137,72 +135,6 @@ export function buildFallbackRosterFromTeamEntry(
 
   return Array.from(map.values());
 }
-
-interface TeamBannerStandard3DProps {
-  banner: TeamBannerSpec | null;
-  posX: number;
-  posZ: number;
-  yaw: number;
-  bannerScale: number;
-  reducedMotion: boolean;
-}
-
-const TeamBannerStandard3D: React.FC<TeamBannerStandard3DProps> = ({
-  banner,
-  posX,
-  posZ,
-  yaw,
-  bannerScale,
-  reducedMotion,
-}) => {
-  const rootRef = useRef<THREE.Group>(null);
-  const clothRef = useRef<THREE.Mesh>(null);
-  const texture = useMemo(() => getMinecraftBannerTexture(banner), [banner]);
-
-  useFrame((state, delta) => {
-    const dt = Math.min(0.05, Math.max(0.001, delta));
-    if (rootRef.current) {
-      if (reducedMotion) {
-        rootRef.current.position.set(posX, 0, posZ);
-        rootRef.current.rotation.y = yaw;
-        rootRef.current.scale.setScalar(bannerScale);
-      } else {
-        rootRef.current.position.x = THREE.MathUtils.damp(rootRef.current.position.x, posX, 7, dt);
-        rootRef.current.position.z = THREE.MathUtils.damp(rootRef.current.position.z, posZ, 7, dt);
-        rootRef.current.rotation.y = THREE.MathUtils.damp(rootRef.current.rotation.y, yaw, 7, dt);
-        const s = THREE.MathUtils.damp(rootRef.current.scale.x, bannerScale, 7, dt);
-        rootRef.current.scale.setScalar(s);
-      }
-    }
-    if (clothRef.current && !reducedMotion) {
-      clothRef.current.rotation.x = Math.sin(state.clock.elapsedTime * 1.45) * 0.028;
-    }
-  });
-
-  return (
-    <group ref={rootRef} position={[posX, 0, posZ]} rotation={[0, yaw, 0]} scale={bannerScale}>
-      {/* Grounded matte obsidian base & upright pole (flush at y=0) */}
-      <mesh position={[0, 0.02, 0]} receiveShadow>
-        <cylinderGeometry args={[0.11, 0.13, 0.04, 8]} />
-        <meshStandardMaterial color="#100F16" roughness={0.65} metalness={0.35} />
-      </mesh>
-      <mesh position={[0, 1.08, 0]} castShadow>
-        <cylinderGeometry args={[0.024, 0.027, 2.12, 8]} />
-        <meshStandardMaterial color="#1B1924" roughness={0.45} metalness={0.6} />
-      </mesh>
-      {/* Crossbar */}
-      <mesh position={[0, 2.1, 0.02]} castShadow>
-        <boxGeometry args={[0.68, 0.038, 0.038]} />
-        <meshStandardMaterial color="#272434" roughness={0.4} metalness={0.65} />
-      </mesh>
-      {/* Woven Banner Cloth */}
-      <mesh ref={clothRef} position={[0, 1.46, 0.038]} castShadow>
-        <boxGeometry args={[0.6, 1.24, 0.02]} />
-        <meshStandardMaterial map={texture} roughness={0.84} metalness={0.04} />
-      </mesh>
-    </group>
-  );
-};
 
 interface MemberRigNode {
   uuid: string;
@@ -869,7 +801,7 @@ const DominionScene: React.FC<DominionSceneProps> = ({
       const tanHalfV = Math.tan(vFovRad / 2);
       const tanHalfH = tanHalfV * aspect;
 
-      // Span across all members + banner width/depth
+      // Span cleanly across all members in formation
       const requiredHalfW = Math.max(1.25, teamLayout.bounds.halfWidth + 0.72);
       const fitHorizontalDist = requiredHalfW / Math.max(0.28, tanHalfH * (isDesktop ? 0.56 : 0.88));
       const baseDist = Math.max(4.75, fitHorizontalDist + Math.abs(teamLayout.bounds.minZ) * 0.42);
@@ -1000,18 +932,6 @@ const DominionScene: React.FC<DominionSceneProps> = ({
             opacity={0.26}
           />
         </mesh>
-
-        {/* Team Banner Standard heroically behind formation when viewing Team ELO */}
-        {activeEntry.kind === 'team' && teamLayout && (
-          <TeamBannerStandard3D
-            banner={activeEntry.entry.banner}
-            posX={teamLayout.bannerPos.x}
-            posZ={teamLayout.bannerPos.z}
-            yaw={teamLayout.bannerPos.yaw}
-            bannerScale={teamLayout.bannerPos.scale}
-            reducedMotion={reducedMotion}
-          />
-        )}
 
         {/* Articulated Character Formation Mount */}
         <group ref={rigMountRef} />
